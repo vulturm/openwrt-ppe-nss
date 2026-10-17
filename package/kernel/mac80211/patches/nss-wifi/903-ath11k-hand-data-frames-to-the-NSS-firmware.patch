@@ -62,7 +62,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +	struct rate_info rxrate;
  	u64 rx_duration;
  	u64 tx_duration;
- 	u8 rssi_comb;
+ 	u32 tx_retries;
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
 @@ -5,6 +5,7 @@

@@ -26,7 +26,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +	u64 nss_rx_bytes;
  	u64 rx_duration;
  	u64 tx_duration;
- 	u8 rssi_comb;
+ 	u32 tx_retries;
 --- a/drivers/net/wireless/ath/ath11k/dp.c
 +++ b/drivers/net/wireless/ath/ath11k/dp.c
 @@ -999,6 +999,54 @@ static void ath11k_nss_link_desc_return(
