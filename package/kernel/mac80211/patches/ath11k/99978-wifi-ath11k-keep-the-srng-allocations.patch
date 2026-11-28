@@ -90,7 +90,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	ret = ath11k_dp_alloc(ab);
  	if (ret) {
  		ath11k_err(ab, "failed to init DP: %d\n", ret);
-@@ -2487,27 +2489,25 @@ static int ath11k_core_reconfigure_on_cr
+@@ -2487,6 +2489,7 @@ static int ath11k_core_reconfigure_on_cr
  	ath11k_dp_pdev_free(ab);
  	ath11k_cfr_deinit(ab);
  	ath11k_spectral_deinit(ab);
@@ -98,8 +98,9 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	ath11k_ce_cleanup_pipes(ab);
  	ath11k_wmi_detach(ab);
  	ath11k_dp_pdev_reo_cleanup(ab);
- 	mutex_unlock(&ab->core_lock);
+@@ -2494,21 +2497,18 @@ static int ath11k_core_reconfigure_on_cr
  
+ 	ath11k_dp_tx_free_pending(ab);
  	ath11k_dp_free(ab);
 +	clear_bit(ATH11K_FLAG_CE_RINGS_SETUP, &ab->dev_flags);
  	ath11k_hal_srng_clear(ab);
@@ -123,7 +124,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  void ath11k_core_halt(struct ath11k *ar)
 --- a/drivers/net/wireless/ath/ath11k/core.h
 +++ b/drivers/net/wireless/ath/ath11k/core.h
-@@ -291,6 +291,7 @@ enum ath11k_dev_flags {
+@@ -292,6 +292,7 @@ enum ath11k_dev_flags {
  	ATH11K_FLAG_DEVICE_INIT_DONE,
  	ATH11K_FLAG_MULTI_MSI_VECTORS,
  	ATH11K_FLAG_FTM_SEGMENTED,

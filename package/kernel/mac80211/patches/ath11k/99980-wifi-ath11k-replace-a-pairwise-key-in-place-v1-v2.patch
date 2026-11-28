@@ -14,7 +14,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
 --- a/drivers/net/wireless/ath/ath11k/core.h
 +++ b/drivers/net/wireless/ath/ath11k/core.h
-@@ -583,6 +583,7 @@ struct ath11k_sta {
+@@ -584,6 +584,7 @@ struct ath11k_sta {
  	 */
  	bool ptk_clear_pending;
  	u8 ptk_clear_idx;
@@ -24,7 +24,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	/* Protected with ar->data_lock */
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
-@@ -3327,6 +3327,10 @@ static int ath11k_dp_rx_h_verify_tkip_mi
+@@ -3452,6 +3452,10 @@ static int ath11k_dp_rx_h_verify_tkip_mi
  		key_idx = peer->mcast_keyidx;
  
  	key_conf = peer->keys[key_idx];
@@ -37,7 +37,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	data_len = msdu->len - head_len - tail_len;
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -4516,6 +4516,7 @@ static int ath11k_mac_clear_ptk(struct a
+@@ -4517,6 +4517,7 @@ static int ath11k_mac_clear_ptk(struct a
  	struct ieee80211_key_conf key = {
  		.cipher = arsta->ptk_clear_cipher,
  		.keyidx = arsta->ptk_clear_idx,
@@ -45,7 +45,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		.flags = IEEE80211_KEY_FLAG_PAIRWISE,
  	};
  	int ret;
-@@ -4649,12 +4650,12 @@ static int ath11k_mac_op_set_key(struct
+@@ -4650,12 +4651,12 @@ static int ath11k_mac_op_set_key(struct
  	 * every unicast frame to the peer. mac80211 replaces a PTK by
  	 * DISABLE_KEY on the old key and SET_KEY on the new one, so keep
  	 * the old key until the new one overwrites it in place. Frames
@@ -63,7 +63,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  	if (!keep_ptk &&
  	    (flags == WMI_KEY_PAIRWISE || cmd == SET_KEY || is_ap_with_no_sta)) {
-@@ -4710,6 +4711,7 @@ static int ath11k_mac_op_set_key(struct
+@@ -4711,6 +4712,7 @@ static int ath11k_mac_op_set_key(struct
  		if (flags == WMI_KEY_PAIRWISE) {
  			arsta->ptk_clear_pending = keep_ptk;
  			arsta->ptk_clear_idx = key->keyidx;
@@ -71,9 +71,9 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			arsta->ptk_clear_cipher = key->cipher;
  		}
  
-@@ -10685,8 +10687,12 @@ static int __ath11k_mac_register(struct
- 
- 	wiphy_ext_feature_set(ar->hw->wiphy, NL80211_EXT_FEATURE_CQM_RSSI_LIST);
+@@ -10812,8 +10814,12 @@ static int __ath11k_mac_register(struct
+ 	wiphy_ext_feature_set(ar->hw->wiphy,
+ 			      NL80211_EXT_FEATURE_AIRTIME_FAIRNESS);
  	wiphy_ext_feature_set(ar->hw->wiphy, NL80211_EXT_FEATURE_STA_TX_PWR);
 -	wiphy_ext_feature_set(ar->hw->wiphy,
 -			      NL80211_EXT_FEATURE_CAN_REPLACE_PTK0);
