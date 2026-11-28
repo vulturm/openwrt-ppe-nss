@@ -147,7 +147,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
 @@ -6767,6 +6767,17 @@ static void ath11k_mac_op_tx(struct ieee
- 		return;
+ 		return ret;
  	}
  
 +	/* The transmit ring belongs to the firmware, which reaps its own
@@ -158,7 +158,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +	 */
 +	if (ar->ab->nss_offload) {
 +		ieee80211_free_txskb(ar->hw, skb);
-+		return;
++		return 0;
 +	}
 +
  	if (control->sta)

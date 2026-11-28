@@ -38,4 +38,4 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +					   NL80211_IFTYPE_AP :
  					   NL80211_IFTYPE_STATION)) {
  			ieee80211_free_txskb(ar->hw, skb);
- 			return;
+ 			return 0;

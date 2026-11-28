@@ -45,9 +45,9 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +			ar->ab->wmi_ab.svc_map);
 +}
 +
- static void ath11k_mac_op_tx(struct ieee80211_hw *hw,
- 			     struct ieee80211_tx_control *control,
- 			     struct sk_buff *skb)
+ static int ath11k_mac_tx(struct ieee80211_hw *hw,
+ 			 struct ieee80211_tx_control *control,
+ 			 struct sk_buff *skb)
 @@ -6799,7 +6815,8 @@ static void ath11k_mac_op_tx(struct ieee
  
  	if (info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP) {

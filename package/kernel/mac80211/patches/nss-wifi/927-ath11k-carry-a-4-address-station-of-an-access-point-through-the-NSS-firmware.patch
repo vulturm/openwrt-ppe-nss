@@ -616,9 +616,9 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +	return arvif->nss_ifnum;
 +}
 +
- static void ath11k_mac_op_tx(struct ieee80211_hw *hw,
- 			     struct ieee80211_tx_control *control,
- 			     struct sk_buff *skb)
+ static int ath11k_mac_tx(struct ieee80211_hw *hw,
+ 			 struct ieee80211_tx_control *control,
+ 			 struct sk_buff *skb)
 @@ -6916,6 +7043,16 @@ static void ath11k_mac_op_tx(struct ieee
  	if (ar->ab->nss_offload && !ath11k_nss_host_tx) {
  		struct sk_buff *orig = skb;
@@ -630,14 +630,14 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +		if (!(info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP) && !key &&
 +		    ieee80211_has_protected(hdr->frame_control)) {
 +			ieee80211_free_txskb(ar->hw, skb);
-+			return;
++			return 0;
 +		}
 +
  		/* Taken apart as the receiver would. A 4-address frame is
  		 * one only a station-side receiver takes, whichever end
  		 * sends it.
 @@ -6943,7 +7080,8 @@ static void ath11k_mac_op_tx(struct ieee
- 				return;
+ 				return 0;
  		}
  
 -		if (nss_wifi_vdev_tx(arvif->nss_ifnum, skb)) {

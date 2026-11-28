@@ -73,16 +73,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  #include <net/cfg80211.h>
  #include <linux/etherdevice.h>
  #include <linux/bitfield.h>
-@@ -229,6 +230,7 @@ ath11k_phymodes[NUM_NL80211_BANDS][ATH11
- const struct htt_rx_ring_tlv_filter ath11k_mac_mon_status_filter_default = {
- 	.rx_filter = HTT_RX_FILTER_TLV_FLAGS_MPDU_START |
- 		     HTT_RX_FILTER_TLV_FLAGS_PPDU_END |
-+		     HTT_RX_FILTER_TLV_FLAGS_PPDU_END_USER_STATS |
- 		     HTT_RX_FILTER_TLV_FLAGS_PPDU_END_STATUS_DONE,
- 	.pkt_filter_flags0 = HTT_RX_FP_MGMT_FILTER_FLAGS0,
- 	.pkt_filter_flags1 = HTT_RX_FP_MGMT_FILTER_FLAGS1,
 @@ -6767,14 +6769,57 @@ static void ath11k_mac_op_tx(struct ieee
- 		return;
+ 		return ret;
  	}
  
 -	/* The transmit ring belongs to the firmware, which reaps its own
@@ -122,7 +114,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +		    ieee80211_data_to_8023(skb, hdr->addr1,
 +					   NL80211_IFTYPE_STATION)) {
 +			ieee80211_free_txskb(ar->hw, skb);
-+			return;
++			return 0;
 +		}
 +
 +		/* The firmware returns a frame without saying whether it was
@@ -135,7 +127,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +			skb = skb_clone(orig, GFP_ATOMIC);
 +			ieee80211_free_txskb(ar->hw, orig);
 +			if (!skb)
-+				return;
++				return 0;
 +		}
 +
 +		if (nss_wifi_vdev_tx(arvif->nss_ifnum, skb)) {
@@ -144,7 +136,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +			else
 +				dev_kfree_skb_any(skb);
 +		}
- 		return;
+ 		return 0;
  	}
  
 @@ -7083,6 +7128,61 @@ static int ath11k_mac_setup_vdev_create_
@@ -418,7 +410,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +			ath11k_dp_rx_update_peer_rxrate(arsta, ppdu_info);
  		ath11k_dp_rx_update_peer_stats(arsta, ppdu_info);
  
- 		if (ath11k_debugfs_is_pktlog_peer_valid(ar, peer->addr))
+ 		/* Charged once per PPDU with the measured duration, as on
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.h
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.h
 @@ -100,4 +100,9 @@ int ath11k_dp_rx_pktlog_stop(struct ath1

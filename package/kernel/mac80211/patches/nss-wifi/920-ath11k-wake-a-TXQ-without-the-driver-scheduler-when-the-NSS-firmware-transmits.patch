@@ -1,0 +1,36 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] ath11k: wake a TXQ without the driver scheduler when the NSS firmware transmits
+
+The driver TXQ scheduler ends a round when the TCL ring or the MSDU idr
+has no room, and only a host tx completion restarts it. With nss_offload
+the NSS firmware owns the TCL rings: the host never fills them, so their
+host pointers say nothing about the room in them, and no host tx
+completion arrives. A round can then stop for good, and with no frame
+pending on the host it retries the check without end in softirq.
+
+Wake a TXQ through ieee80211_handle_wake_tx_queue() while the offload is
+on, whatever nss_host_tx says: ath11k_mac_tx() then frees data frames
+rather than putting them on the firmware's ring.
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -10622,7 +10622,18 @@ static void ath11k_mac_schedule_txq(stru
+ static void ath11k_mac_op_wake_tx_queue(struct ieee80211_hw *hw,
+ 					struct ieee80211_txq *txq)
+ {
+-	ath11k_mac_schedule_txq(hw->priv, txq->ac);
++	struct ath11k *ar = hw->priv;
++
++	/* The scheduler sizes a round by the TCL ring and the MSDU idr, which
++	 * the NSS firmware owns while it transmits, and is restarted by host
++	 * tx completions that do not arrive then.
++	 */
++	if (ar->ab->nss_offload) {
++		ieee80211_handle_wake_tx_queue(hw, txq);
++		return;
++	}
++
++	ath11k_mac_schedule_txq(ar, txq->ac);
+ }
+ 
+ void ath11k_mac_tx_push_pending(struct ath11k *ar, u8 ac)

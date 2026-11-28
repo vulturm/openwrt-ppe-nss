@@ -95,8 +95,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +
  	for (i = 0; i < ab->hw_params.hal_params->num_tx_rings; i++) {
  		if (BIT(ab->hw_params.hal_params->tcl2wbm_rbm_map[i].wbm_ring_num) &
- 		    ab->hw_params.ring_mask->tx[grp_id])
-@@ -852,16 +880,6 @@ int ath11k_dp_service_srng(struct ath11k
+ 		    ab->hw_params.ring_mask->tx[grp_id]) {
+@@ -858,16 +886,6 @@ int ath11k_dp_service_srng(struct ath11k
  
  			if (budget <= 0)
  				goto done;
