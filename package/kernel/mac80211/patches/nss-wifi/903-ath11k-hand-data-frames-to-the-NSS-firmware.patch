@@ -44,7 +44,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  #define ATH11K_SCAN_TIMEOUT_HZ (20 * HZ)
  
-@@ -379,6 +380,9 @@ struct ath11k_vif {
+@@ -380,6 +381,9 @@ struct ath11k_vif {
  	u8 hal_addr_search_flags;
  	u8 search_type;
  
@@ -54,7 +54,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	struct ath11k *ar;
  	struct ieee80211_vif *vif;
  
-@@ -563,6 +567,8 @@ struct ath11k_sta {
+@@ -564,6 +568,8 @@ struct ath11k_sta {
  	struct rate_info txrate;
  	u32 peer_nss;
  	struct rate_info last_txrate;
@@ -73,16 +73,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  #include <net/cfg80211.h>
  #include <linux/etherdevice.h>
  #include <linux/bitfield.h>
-@@ -229,6 +230,7 @@ ath11k_phymodes[NUM_NL80211_BANDS][ATH11
- const struct htt_rx_ring_tlv_filter ath11k_mac_mon_status_filter_default = {
- 	.rx_filter = HTT_RX_FILTER_TLV_FLAGS_MPDU_START |
- 		     HTT_RX_FILTER_TLV_FLAGS_PPDU_END |
-+		     HTT_RX_FILTER_TLV_FLAGS_PPDU_END_USER_STATS |
- 		     HTT_RX_FILTER_TLV_FLAGS_PPDU_END_STATUS_DONE,
- 	.pkt_filter_flags0 = HTT_RX_FP_MGMT_FILTER_FLAGS0,
- 	.pkt_filter_flags1 = HTT_RX_FP_MGMT_FILTER_FLAGS1,
-@@ -6622,14 +6624,57 @@ static void ath11k_mac_op_tx(struct ieee
- 		return;
+@@ -6633,14 +6634,57 @@ static int ath11k_mac_tx(struct ieee8021
+ 		return ret;
  	}
  
 -	/* The transmit ring belongs to the firmware, which reaps its own
@@ -122,7 +114,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +		    ieee80211_data_to_8023(skb, hdr->addr1,
 +					   NL80211_IFTYPE_STATION)) {
 +			ieee80211_free_txskb(ar->hw, skb);
-+			return;
++			return 0;
 +		}
 +
 +		/* The firmware returns a frame without saying whether it was
@@ -135,7 +127,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +			skb = skb_clone(orig, GFP_ATOMIC);
 +			ieee80211_free_txskb(ar->hw, orig);
 +			if (!skb)
-+				return;
++				return 0;
 +		}
 +
 +		if (nss_wifi_vdev_tx(arvif->nss_ifnum, skb)) {
@@ -144,10 +136,10 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +			else
 +				dev_kfree_skb_any(skb);
 +		}
- 		return;
+ 		return 0;
  	}
  
-@@ -6945,6 +6990,61 @@ static bool ath11k_mac_eth_mode(struct a
+@@ -6964,6 +7008,61 @@ static bool ath11k_mac_eth_mode(struct a
  	       !test_bit(ATH11K_FLAG_HW_CRYPTO_DISABLED, &ab->dev_flags);
  }
  
@@ -209,7 +201,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static void ath11k_mac_op_update_vif_offload(struct ieee80211_hw *hw,
  					     struct ieee80211_vif *vif)
  {
-@@ -7195,6 +7295,7 @@ static int ath11k_mac_op_add_interface(s
+@@ -7214,6 +7313,7 @@ static int ath11k_mac_op_add_interface(s
  
  	arvif->ar = ar;
  	arvif->vif = vif;
@@ -217,7 +209,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  	INIT_LIST_HEAD(&arvif->list);
  	INIT_WORK(&arvif->bcn_tx_work, ath11k_mac_bcn_tx_work);
-@@ -7280,6 +7381,12 @@ static int ath11k_mac_op_add_interface(s
+@@ -7299,6 +7399,12 @@ static int ath11k_mac_op_add_interface(s
  
  	ath11k_mac_op_update_vif_offload(hw, vif);
  
@@ -230,7 +222,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	nss = get_num_chains(ar->cfg_tx_chainmask) ? : 1;
  	ret = ath11k_wmi_vdev_set_param_cmd(ar, arvif->vdev_id,
  					    WMI_VDEV_PARAM_NSS, nss);
-@@ -7462,6 +7569,17 @@ static void ath11k_mac_op_remove_interfa
+@@ -7481,6 +7587,17 @@ static void ath11k_mac_op_remove_interfa
  				    arvif->vdev_id, ret);
  	}
  
@@ -248,7 +240,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	ret = ath11k_mac_vdev_delete(ar, arvif);
  	if (ret) {
  		ath11k_warn(ab, "failed to delete vdev %d: %d\n",
-@@ -9545,6 +9663,11 @@ static void ath11k_mac_op_sta_statistics
+@@ -9564,6 +9681,11 @@ static void ath11k_mac_op_sta_statistics
  		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BITRATE);
  	}
  
@@ -275,7 +267,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  MODULE_PARM_DESC(nss_keep_mask, "Leave the ring mask alone while offloading");
 --- a/drivers/net/wireless/ath/ath11k/dp.c
 +++ b/drivers/net/wireless/ath/ath11k/dp.c
-@@ -1052,6 +1052,7 @@ static void ath11k_nss_wifi_describe(str
+@@ -1058,6 +1058,7 @@ static void ath11k_nss_wifi_describe(str
  	soc->priv = ab;
  	soc->reset = ath11k_nss_reset;
  	soc->link_desc_return = ath11k_nss_link_desc_return;
@@ -285,7 +277,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		ath11k_nss_wifi_ring(&soc->tcl[i], ab,
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
-@@ -2584,6 +2584,55 @@ static void ath11k_dp_rx_deliver_msdu(st
+@@ -2705,6 +2705,55 @@ static void ath11k_dp_rx_deliver_msdu(st
  	ieee80211_rx_napi(ar->hw, pubsta, msdu, napi);
  }
  
@@ -341,7 +333,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static bool ath11k_dp_rx_check_nwifi_hdr_len_valid(struct ath11k_base *ab,
  						   struct hal_rx_desc *rx_desc,
  						   struct sk_buff *msdu)
-@@ -2861,6 +2910,68 @@ try_again:
+@@ -2986,6 +3035,68 @@ try_again:
  	return total_msdu_reaped;
  }
  
@@ -410,7 +402,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static void ath11k_dp_rx_update_peer_stats(struct ath11k_sta *arsta,
  					   struct hal_rx_mon_ppdu_info *ppdu_info)
  {
-@@ -5431,6 +5542,8 @@ int ath11k_dp_rx_process_mon_status(stru
+@@ -5563,6 +5674,8 @@ int ath11k_dp_rx_process_mon_status(stru
  		}
  
  		arsta = ath11k_sta_to_arsta(peer->sta);
@@ -418,7 +410,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +			ath11k_dp_rx_update_peer_rxrate(arsta, ppdu_info);
  		ath11k_dp_rx_update_peer_stats(arsta, ppdu_info);
  
- 		if (ath11k_debugfs_is_pktlog_peer_valid(ar, peer->addr))
+ 		/* Charged once per PPDU with the measured duration, as on
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.h
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.h
 @@ -100,4 +100,9 @@ int ath11k_dp_rx_pktlog_stop(struct ath1
@@ -433,7 +425,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  #endif /* ATH11K_DP_RX_H */
 --- a/drivers/net/wireless/ath/ath11k/hal_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/hal_rx.c
-@@ -925,6 +925,10 @@ ath11k_hal_rx_parse_mon_status_tlv(struc
+@@ -926,6 +926,10 @@ ath11k_hal_rx_parse_mon_status_tlv(struc
  		ppdu_info->num_mpdu_fcs_err =
  			FIELD_GET(HAL_RX_PPDU_END_USER_STATS_INFO0_MPDU_CNT_FCS_ERR,
  				  info0);

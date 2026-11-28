@@ -25,9 +25,11 @@ start.
 
 Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
+diff --git a/drivers/net/wireless/ath/ath11k/core.h b/drivers/net/wireless/ath/ath11k/core.h
+index ae54262..5e88112 100644
 --- a/drivers/net/wireless/ath/ath11k/core.h
 +++ b/drivers/net/wireless/ath/ath11k/core.h
-@@ -913,6 +913,10 @@ struct ath11k_soc_dp_stats {
+@@ -942,6 +942,10 @@ struct ath11k_soc_dp_stats {
  	u32 rxdma_error[HAL_REO_ENTR_RING_RXDMA_ECODE_MAX];
  	u32 reo_error[HAL_REO_DEST_RING_ERROR_CODE_MAX];
  	u32 hal_reo_error[DP_REO_DST_RING_MAX];
@@ -38,9 +40,11 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	struct ath11k_soc_dp_tx_err_stats tx_err;
  	struct ath11k_dp_ring_bp_stats bp_stats;
  };
+diff --git a/drivers/net/wireless/ath/ath11k/debugfs.c b/drivers/net/wireless/ath/ath11k/debugfs.c
+index ffe1f46..6aedd9e 100644
 --- a/drivers/net/wireless/ath/ath11k/debugfs.c
 +++ b/drivers/net/wireless/ath/ath11k/debugfs.c
-@@ -710,6 +710,13 @@ static ssize_t ath11k_debugfs_dump_soc_d
+@@ -710,6 +710,13 @@ static ssize_t ath11k_debugfs_dump_soc_dp_stats(struct file *file,
  		len += scnprintf(buf + len, size - len, "ring%d: %u\n",
  				 i, soc_stats->tx_err.desc_na[i]);
  
@@ -54,9 +58,11 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	len += scnprintf(buf + len, size - len,
  			 "\nMisc Transmit Failures: %d\n",
  			 atomic_read(&soc_stats->tx_err.misc_fail));
+diff --git a/drivers/net/wireless/ath/ath11k/dp.c b/drivers/net/wireless/ath/ath11k/dp.c
+index b2dd82e..aec70e3 100644
 --- a/drivers/net/wireless/ath/ath11k/dp.c
 +++ b/drivers/net/wireless/ath/ath11k/dp.c
-@@ -770,17 +770,45 @@ fail_desc_bank_free:
+@@ -784,17 +784,45 @@ fail_desc_bank_free:
  	return ret;
  }
  
@@ -102,8 +108,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +
  	for (i = 0; i < ab->hw_params.hal_params->num_tx_rings; i++) {
  		if (BIT(ab->hw_params.hal_params->tcl2wbm_rbm_map[i].wbm_ring_num) &
- 		    ab->hw_params.ring_mask->tx[grp_id])
-@@ -852,16 +880,6 @@ int ath11k_dp_service_srng(struct ath11k
+ 		    ab->hw_params.ring_mask->tx[grp_id]) {
+@@ -872,16 +900,6 @@ int ath11k_dp_service_srng(struct ath11k_base *ab,
  
  			if (budget <= 0)
  				goto done;
@@ -120,6 +126,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		}
  	}
  	/* TODO: Implement handler for other interrupts */
+diff --git a/drivers/net/wireless/ath/ath11k/dp.h b/drivers/net/wireless/ath/ath11k/dp.h
+index 8bdcdeb..7d2381b 100644
 --- a/drivers/net/wireless/ath/ath11k/dp.h
 +++ b/drivers/net/wireless/ath/ath11k/dp.h
 @@ -76,6 +76,10 @@ struct dp_rxdma_ring {
@@ -133,9 +141,11 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  };
  
  #define ATH11K_TX_COMPL_NEXT(x)	(((x) + 1) % DP_TX_COMP_RING_SIZE)
+diff --git a/drivers/net/wireless/ath/ath11k/dp_rx.c b/drivers/net/wireless/ath/ath11k/dp_rx.c
+index 23b521e..1f2b130 100644
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
-@@ -364,8 +364,18 @@ int ath11k_dp_rxbufs_replenish(struct at
+@@ -364,8 +364,18 @@ int ath11k_dp_rxbufs_replenish(struct ath11k_base *ab, int mac_id,
  	ath11k_hal_srng_access_begin(ab, srng);
  
  	num_free = ath11k_hal_srng_src_num_free(ab, srng, true);
@@ -154,7 +164,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  	req_entries = min(num_free, req_entries);
  	num_remain = req_entries;
-@@ -412,6 +422,9 @@ int ath11k_dp_rxbufs_replenish(struct at
+@@ -412,6 +422,9 @@ int ath11k_dp_rxbufs_replenish(struct ath11k_base *ab, int mac_id,
  
  	ath11k_hal_srng_access_end(ab, srng);
  
