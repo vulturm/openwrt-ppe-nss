@@ -1,0 +1,33 @@
+From: Mihai Vultur
+Subject: [PATCH] ath11k: dequeue without the TCL ring check when the NSS firmware transmits
+
+ath11k_mac_op_wake_tx_queue() dequeues from mac80211 only while the TCL
+ring of the queue has a free entry, from ath11k_hal_srng_src_num_free().
+With nss_offload the NSS firmware owns the TCL rings and fills them; the
+host never moves the head pointer it keeps for them, which stays at 0,
+while the tail pointer the hardware writes moves on. Whenever the tail
+stands on entry 1 the ring reads as full, no frame is dequeued and so the
+ring stays idle, and the queues of every wake on that CPU's ring stall
+until a wake from another CPU picks another ring.
+
+Dequeue as ieee80211_handle_wake_tx_queue() does when the frames go to
+the NSS firmware: it queues them itself.
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -10523,6 +10523,15 @@ static void ath11k_mac_op_wake_tx_queue(
+ 	int num_free;
+ 	u8 ring_id;
+ 
++	/* The NSS firmware owns the TCL rings and transmits the frames
++	 * ath11k_mac_op_tx() hands it. The host's head pointer of such a
++	 * ring never moves, so its free count says nothing.
++	 */
++	if (ar->ab->nss_offload && !ath11k_nss_host_tx) {
++		ieee80211_handle_wake_tx_queue(hw, txq);
++		return;
++	}
++
+ 	ring_selector = ar->ab->hw_params.hw_ops->get_ring_selector(txq->ac);
+ 	ring_id = ring_selector % ar->ab->hw_params.hal_params->num_tx_rings;
+ 	tx_ring = &ar->ab->dp.tx_ring[ring_id];
