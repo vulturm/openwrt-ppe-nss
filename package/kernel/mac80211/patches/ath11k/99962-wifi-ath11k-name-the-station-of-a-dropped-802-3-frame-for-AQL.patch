@@ -1,0 +1,133 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Date: Sun, 29 Nov 2026 12:00:00 +0200
+Subject: [PATCH] wifi: ath11k: name the station of a dropped 802.3 frame for AQL
+
+With NL80211_EXT_FEATURE_AQL set, mac80211 charges each dequeued frame's
+estimated airtime to its station and returns it when the driver reports
+the frame. ieee80211_free_txskb() finds that station from an 802.11
+header, which an encap offloaded frame does not have, so a frame ath11k
+drops keeps its station's charge. Once the leaked airtime exceeds the
+station's limit, ieee80211_txq_airtime_check() stops scheduling the
+station until it reassociates.
+
+ath11k drops such frames when ath11k_dp_tx() refuses them, when the
+firmware releases them without transmitting, when their radio is no
+longer active at completion, and when firmware recovery returns the
+frames the crashed firmware held.
+
+Record the address of the station a frame was queued for in its control
+block, and return a dropped encap frame through ieee80211_tx_status_ext()
+with the station ieee80211_find_sta() gives for that address. The
+station's address identifies it in 4-address mode too, where the
+frame's Ethernet addresses do not, which is why mac80211 should not
+guess it from the frame.
+
+Link: https://lore.kernel.org/all/20261122150541.3117507-1-julius@bairaktaris.de/
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -126,6 +126,7 @@ struct ath11k_skb_cb {
+ 	struct ath11k *ar;
+ 	struct ieee80211_vif *vif;
+ 	u32 pkt_offset;
++	u8 sta_addr[ETH_ALEN];
+ } __packed;
+ 
+ struct ath11k_skb_rxcb {
+--- a/drivers/net/wireless/ath/ath11k/dp_tx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_tx.c
+@@ -145,6 +145,36 @@ bool ath11k_dp_tx_idr_has_room(struct dp_tx_ring *tx_ring)
+ 	return atomic_read(&tx_ring->num_txbuf) < DP_TX_IDR_SIZE - 1;
+ }
+ 
++/**
++ * ath11k_dp_tx_drop() - return a data frame that was not transmitted
++ * @ar: radio the frame was queued on
++ * @msdu: the frame, with the ath11k_skb_cb that ath11k_mac_tx() set
++ *
++ * ieee80211_free_txskb() finds the station that holds the frame's pending
++ * airtime from an 802.11 header, which an encap offloaded frame does not
++ * have, so the station would keep the charge until it reassociates. Name
++ * the station the frame was queued for instead; its address identifies it
++ * in 4-address mode too, where the frame's Ethernet addresses do not.
++ */
++void ath11k_dp_tx_drop(struct ath11k *ar, struct sk_buff *msdu)
++{
++	struct ath11k_skb_cb *skb_cb = ATH11K_SKB_CB(msdu);
++	struct ieee80211_tx_status status = {
++		.skb = msdu,
++	};
++
++	if (!(skb_cb->flags & ATH11K_SKB_HW_80211_ENCAP) || !skb_cb->vif ||
++	    is_zero_ether_addr(skb_cb->sta_addr)) {
++		ieee80211_free_txskb(ar->hw, msdu);
++		return;
++	}
++
++	rcu_read_lock();
++	status.sta = ieee80211_find_sta(skb_cb->vif, skb_cb->sta_addr);
++	ieee80211_tx_status_ext(ar->hw, &status);
++	rcu_read_unlock();
++}
++
+ int ath11k_dp_tx(struct ath11k *ar, struct ath11k_vif *arvif,
+ 		 struct ath11k_sta *arsta, struct sk_buff *skb)
+ {
+@@ -416,7 +446,7 @@ static void ath11k_dp_tx_free_txbuf(struct ath11k_base *ab, u8 mac_id,
+ 	ar = ab->pdevs[mac_id].ar;
+ 	__set_bit(mac_id * IEEE80211_NUM_ACS + skb_get_queue_mapping(msdu),
+ 		  push);
+-	ieee80211_free_txskb(ar->hw, msdu);
++	ath11k_dp_tx_drop(ar, msdu);
+ 
+ 	if (atomic_dec_and_test(&ar->dp.num_tx_pending))
+ 		wake_up(&ar->dp.tx_empty_waitq);
+@@ -454,7 +484,7 @@ void ath11k_dp_tx_free_pending(struct ath11k_base *ab)
+ 		skb_cb = ATH11K_SKB_CB(msdu);
+ 		dma_unmap_single(ab->dev, skb_cb->paddr, msdu->len,
+ 				 DMA_TO_DEVICE);
+-		ieee80211_free_txskb(skb_cb->ar->hw, msdu);
++		ath11k_dp_tx_drop(skb_cb->ar, msdu);
+ 	}
+ }
+ 
+@@ -731,7 +761,7 @@ static void ath11k_dp_tx_complete_msdu(struct ath11k *ar,
+ 	dma_unmap_single(ab->dev, skb_cb->paddr, msdu->len, DMA_TO_DEVICE);
+ 
+ 	if (unlikely(!rcu_access_pointer(ab->pdevs_active[ar->pdev_idx]))) {
+-		ieee80211_free_txskb(ar->hw, msdu);
++		ath11k_dp_tx_drop(ar, msdu);
+ 		return;
+ 	}
+ 
+--- a/drivers/net/wireless/ath/ath11k/dp_tx.h
++++ b/drivers/net/wireless/ath/ath11k/dp_tx.h
+@@ -22,6 +22,7 @@ int ath11k_dp_tx_htt_h2t_ver_req_msg(struct ath11k_base *ab);
+ int ath11k_dp_tx(struct ath11k *ar, struct ath11k_vif *arvif,
+ 		 struct ath11k_sta *arsta, struct sk_buff *skb);
+ bool ath11k_dp_tx_idr_has_room(struct dp_tx_ring *tx_ring);
++void ath11k_dp_tx_drop(struct ath11k *ar, struct sk_buff *msdu);
+ int ath11k_dp_tx_completion_handler(struct ath11k_base *ab, int ring_id,
+ 				    int budget);
+ void ath11k_dp_tx_free_pending(struct ath11k_base *ab);
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -6614,13 +6614,15 @@ static int ath11k_mac_tx(struct ieee80211_hw *hw,
+ 		return ret;
+ 	}
+ 
+-	if (control->sta)
++	if (control->sta) {
+ 		arsta = ath11k_sta_to_arsta(control->sta);
++		ether_addr_copy(skb_cb->sta_addr, control->sta->addr);
++	}
+ 
+ 	ret = ath11k_dp_tx(ar, arvif, arsta, skb);
+ 	if (unlikely(ret)) {
+ 		ath11k_warn(ar->ab, "failed to transmit frame %d\n", ret);
+-		ieee80211_free_txskb(ar->hw, skb);
++		ath11k_dp_tx_drop(ar, skb);
+ 	}
+ 
+ 	return ret;
