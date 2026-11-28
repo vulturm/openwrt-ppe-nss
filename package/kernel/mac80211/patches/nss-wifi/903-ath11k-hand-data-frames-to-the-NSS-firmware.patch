@@ -34,232 +34,6 @@ PPDU end user stats TLV is enabled; the last PPDU carrying data sets it.
 
 Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
---- a/drivers/net/wireless/ath/ath11k/core.h
-+++ b/drivers/net/wireless/ath/ath11k/core.h
-@@ -67,6 +67,7 @@ extern bool ath11k_nss_offload;
- extern bool ath11k_nss_prefill;
- extern bool ath11k_nss_hash;
- extern bool ath11k_nss_keep_mask;
-+extern bool ath11k_nss_host_tx;
- 
- #define ATH11K_SCAN_TIMEOUT_HZ (20 * HZ)
- 
-@@ -379,6 +380,9 @@ struct ath11k_vif {
- 	u8 hal_addr_search_flags;
- 	u8 search_type;
- 
-+	/* What the NSS firmware calls this interface, or -1. */
-+	int nss_ifnum;
-+
- 	struct ath11k *ar;
- 	struct ieee80211_vif *vif;
- 
-@@ -563,6 +567,8 @@ struct ath11k_sta {
- 	struct rate_info txrate;
- 	u32 peer_nss;
- 	struct rate_info last_txrate;
-+	/* set only while the NSS firmware takes the data frames */
-+	struct rate_info rxrate;
- 	u64 rx_duration;
- 	u64 tx_duration;
- 	u8 rssi_comb;
---- a/drivers/net/wireless/ath/ath11k/mac.c
-+++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -5,6 +5,7 @@
-  */
- 
- #include <net/mac80211.h>
-+#include <linux/soc/qcom/nss_wifi.h>
- #include <net/cfg80211.h>
- #include <linux/etherdevice.h>
- #include <linux/bitfield.h>
-@@ -229,6 +230,7 @@ ath11k_phymodes[NUM_NL80211_BANDS][ATH11
- const struct htt_rx_ring_tlv_filter ath11k_mac_mon_status_filter_default = {
- 	.rx_filter = HTT_RX_FILTER_TLV_FLAGS_MPDU_START |
- 		     HTT_RX_FILTER_TLV_FLAGS_PPDU_END |
-+		     HTT_RX_FILTER_TLV_FLAGS_PPDU_END_USER_STATS |
- 		     HTT_RX_FILTER_TLV_FLAGS_PPDU_END_STATUS_DONE,
- 	.pkt_filter_flags0 = HTT_RX_FP_MGMT_FILTER_FLAGS0,
- 	.pkt_filter_flags1 = HTT_RX_FP_MGMT_FILTER_FLAGS1,
-@@ -6613,14 +6615,57 @@ static void ath11k_mac_op_tx(struct ieee
- 		return;
- 	}
- 
--	/* The transmit ring belongs to the firmware, which reaps its own
--	 * completions by a cookie it minted and resolves that cookie to one
--	 * of its own descriptors. A frame the host puts there completes as a
--	 * descriptor the firmware never handed out. Management has already
--	 * left over the control path above.
--	 */
--	if (ar->ab->nss_offload) {
--		ieee80211_free_txskb(ar->hw, skb);
-+	/* The transmit ring belongs to the firmware, so a frame goes to the
-+	 * virtual device the firmware knows this interface by instead. The
-+	 * virtual device carries ethernet, because the hardware builds the
-+	 * 802.11 header from it.
-+	 *
-+	 * Most frames arrive that way already, but not all: the subsystem
-+	 * sends every frame for a station that is not yet authorised, and
-+	 * every control-port frame at any time, down the 802.11 path instead.
-+	 * That is the whole of the authentication exchange, so a divert that
-+	 * took only the encapsulated ones would let a station associate and
-+	 * never get further. Those are converted rather than refused.
-+	 * Management has already left over the control path above.
-+	 *
-+	 * The conversion is the subsystem's own, and it is written for the
-+	 * receiving side: it refuses a frame travelling away from the
-+	 * distribution system on an access point, which is every frame an
-+	 * access point sends. A frame leaving here is bit for bit the frame a
-+	 * station receives, so it is converted as that station would - the
-+	 * address it is told to expect is the frame's own first address,
-+	 * which is what makes the check it performs vacuous rather than
-+	 * wrong.
-+	 */
-+	if (ar->ab->nss_offload && !ath11k_nss_host_tx) {
-+		struct sk_buff *orig = skb;
-+
-+		if (!(info_flags & IEEE80211_TX_CTL_HW_80211_ENCAP) &&
-+		    ieee80211_data_to_8023(skb, hdr->addr1,
-+					   NL80211_IFTYPE_STATION)) {
-+			ieee80211_free_txskb(ar->hw, skb);
-+			return;
-+		}
-+
-+		/* The firmware returns a frame without saying whether it was
-+		 * acknowledged, and the control block holding the status
-+		 * request is overwritten on the way down. A frame that asks
-+		 * for a status is reported unacknowledged now and a clone is
-+		 * sent.
-+		 */
-+		if (info_flags & IEEE80211_TX_CTL_REQ_TX_STATUS) {
-+			skb = skb_clone(orig, GFP_ATOMIC);
-+			ieee80211_free_txskb(ar->hw, orig);
-+			if (!skb)
-+				return;
-+		}
-+
-+		if (nss_wifi_vdev_tx(arvif->nss_ifnum, skb)) {
-+			if (skb == orig)
-+				ieee80211_free_txskb(ar->hw, skb);
-+			else
-+				dev_kfree_skb_any(skb);
-+		}
- 		return;
- 	}
- 
-@@ -6949,6 +6994,61 @@ static int ath11k_mac_setup_vdev_create_
- 	return 0;
- }
- 
-+/* Give the NSS firmware a virtual device for this interface.
-+ *
-+ * The firmware addresses a transmitted frame to a virtual device and names
-+ * the same device on a frame it hands up, so the network device is what the
-+ * registration binds the number to. Frames across it are ethernet, which is
-+ * what the hardware encapsulation and decapsulation this driver has already
-+ * been told to use produce.
-+ */
-+/* The mode the WLAN firmware was given for this direction a moment ago, in
-+ * ath11k_mac_op_update_vif_offload(). The NSS firmware has to declare the same
-+ * one, and mac80211 grants the encapsulation offload rather than the driver
-+ * choosing it, so it is read back here rather than derived from frame_mode.
-+ */
-+static u8 ath11k_nss_vdev_mode(struct ath11k_base *ab,
-+			       struct ieee80211_vif *vif, u32 offload_flag)
-+{
-+	if (vif->offload_flags & offload_flag)
-+		return ATH11K_HW_TXRX_ETHERNET;
-+	if (test_bit(ATH11K_FLAG_RAW_MODE, &ab->dev_flags))
-+		return ATH11K_HW_TXRX_RAW;
-+	return ATH11K_HW_TXRX_NATIVE_WIFI;
-+}
-+
-+/* The firmware owns the radio's rings, so an interface it does not take
-+ * cannot carry data at all and is refused.
-+ */
-+static int ath11k_nss_vdev_register(struct ath11k_vif *arvif,
-+				    struct ieee80211_vif *vif)
-+{
-+	struct ath11k *ar = arvif->ar;
-+	struct wireless_dev *wdev;
-+	int ret;
-+
-+	wdev = ieee80211_vif_to_wdev(vif);
-+	if (!wdev || !wdev->netdev)
-+		return 0;
-+
-+	ret = nss_wifi_vdev_register(ar->ab->nss_soc, wdev->netdev,
-+				     ar->pdev_idx, arvif->vdev_id, vif->addr,
-+				     vif->type == NL80211_IFTYPE_AP,
-+				     ath11k_nss_vdev_mode(ar->ab, vif,
-+							  IEEE80211_OFFLOAD_ENCAP_ENABLED),
-+				     ath11k_nss_vdev_mode(ar->ab, vif,
-+							  IEEE80211_OFFLOAD_DECAP_ENABLED));
-+	if (ret < 0) {
-+		ath11k_warn(ar->ab, "failed to give vdev %d to the NSS firmware: %d\n",
-+			    arvif->vdev_id, ret);
-+		return ret;
-+	}
-+
-+	arvif->nss_ifnum = ret;
-+
-+	return 0;
-+}
-+
- static void ath11k_mac_op_update_vif_offload(struct ieee80211_hw *hw,
- 					     struct ieee80211_vif *vif)
- {
-@@ -7195,6 +7295,7 @@ static int ath11k_mac_op_add_interface(s
- 
- 	arvif->ar = ar;
- 	arvif->vif = vif;
-+	arvif->nss_ifnum = -1;
- 
- 	INIT_LIST_HEAD(&arvif->list);
- 	INIT_WORK(&arvif->bcn_tx_work, ath11k_mac_bcn_tx_work);
-@@ -7280,6 +7381,12 @@ static int ath11k_mac_op_add_interface(s
- 
- 	ath11k_mac_op_update_vif_offload(hw, vif);
- 
-+	if (ab->nss_offload) {
-+		ret = ath11k_nss_vdev_register(arvif, vif);
-+		if (ret)
-+			goto err_vdev_del;
-+	}
-+
- 	nss = get_num_chains(ar->cfg_tx_chainmask) ? : 1;
- 	ret = ath11k_wmi_vdev_set_param_cmd(ar, arvif->vdev_id,
- 					    WMI_VDEV_PARAM_NSS, nss);
-@@ -7462,6 +7569,17 @@ static void ath11k_mac_op_remove_interfa
- 				    arvif->vdev_id, ret);
- 	}
- 
-+	/* Before the vdev goes, so the firmware stops naming an interface
-+	 * whose peers are already gone.
-+	 */
-+	if (arvif->nss_ifnum >= 0) {
-+		struct wireless_dev *wdev = ieee80211_vif_to_wdev(vif);
-+
-+		if (wdev && wdev->netdev)
-+			nss_wifi_vdev_unregister(wdev->netdev);
-+		arvif->nss_ifnum = -1;
-+	}
-+
- 	ret = ath11k_mac_vdev_delete(ar, arvif);
- 	if (ret) {
- 		ath11k_warn(ab, "failed to delete vdev %d: %d\n",
-@@ -9536,6 +9654,11 @@ static void ath11k_mac_op_sta_statistics
- 		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BITRATE);
- 	}
- 
-+	if (arsta->rxrate.legacy || arsta->rxrate.nss) {
-+		sinfo->rxrate = arsta->rxrate;
-+		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_BITRATE);
-+	}
-+
- 	ath11k_mac_put_chain_rssi(sinfo, arsta, "ppdu", false);
- 
- 	mutex_lock(&ar->conf_mutex);
 --- a/drivers/net/wireless/ath/ath11k/core.c
 +++ b/drivers/net/wireless/ath/ath11k/core.c
 @@ -42,6 +42,10 @@ bool ath11k_nss_offload;
@@ -273,9 +47,38 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  bool ath11k_nss_keep_mask;
  module_param_named(nss_keep_mask, ath11k_nss_keep_mask, bool, 0644);
  MODULE_PARM_DESC(nss_keep_mask, "Leave the ring mask alone while offloading");
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -67,6 +67,7 @@ extern bool ath11k_nss_offload;
+ extern bool ath11k_nss_prefill;
+ extern bool ath11k_nss_hash;
+ extern bool ath11k_nss_keep_mask;
++extern bool ath11k_nss_host_tx;
+ 
+ #define ATH11K_SCAN_TIMEOUT_HZ (20 * HZ)
+ 
+@@ -381,6 +382,9 @@ struct ath11k_vif {
+ 	u8 hal_addr_search_flags;
+ 	u8 search_type;
+ 
++	/* What the NSS firmware calls this interface, or -1. */
++	int nss_ifnum;
++
+ 	struct ath11k *ar;
+ 	struct ieee80211_vif *vif;
+ 
+@@ -565,6 +569,8 @@ struct ath11k_sta {
+ 	struct rate_info txrate;
+ 	u32 peer_nss;
+ 	struct rate_info last_txrate;
++	/* set only while the NSS firmware takes the data frames */
++	struct rate_info rxrate;
+ 	u64 rx_duration;
+ 	u64 tx_duration;
+ 	u32 tx_retries;
 --- a/drivers/net/wireless/ath/ath11k/dp.c
 +++ b/drivers/net/wireless/ath/ath11k/dp.c
-@@ -996,6 +996,7 @@ static void ath11k_nss_wifi_describe(str
+@@ -1002,6 +1002,7 @@ static void ath11k_nss_wifi_describe(struct ath11k_base *ab)
  	soc->priv = ab;
  	soc->reset = ath11k_nss_reset;
  	soc->link_desc_return = ath11k_nss_link_desc_return;
@@ -285,7 +88,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		ath11k_nss_wifi_ring(&soc->tcl[i], ab,
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
-@@ -2511,6 +2511,55 @@ static void ath11k_dp_rx_deliver_msdu(st
+@@ -2540,6 +2540,55 @@ static void ath11k_dp_rx_deliver_msdu(struct ath11k *ar, struct napi_struct *nap
  	ieee80211_rx_napi(ar->hw, pubsta, msdu, napi);
  }
  
@@ -341,7 +144,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static bool ath11k_dp_rx_check_nwifi_hdr_len_valid(struct ath11k_base *ab,
  						   struct hal_rx_desc *rx_desc,
  						   struct sk_buff *msdu)
-@@ -2789,6 +2838,68 @@ exit:
+@@ -2818,6 +2867,68 @@ exit:
  	return total_msdu_reaped;
  }
  
@@ -410,7 +213,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static void ath11k_dp_rx_update_peer_stats(struct ath11k_sta *arsta,
  					   struct hal_rx_mon_ppdu_info *ppdu_info)
  {
-@@ -5350,6 +5461,8 @@ int ath11k_dp_rx_process_mon_status(stru
+@@ -5380,6 +5491,8 @@ int ath11k_dp_rx_process_mon_status(struct ath11k_base *ab, int mac_id,
  		}
  
  		arsta = ath11k_sta_to_arsta(peer->sta);
@@ -418,10 +221,10 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +			ath11k_dp_rx_update_peer_rxrate(arsta, ppdu_info);
  		ath11k_dp_rx_update_peer_stats(arsta, ppdu_info);
  
- 		if (ath11k_debugfs_is_pktlog_peer_valid(ar, peer->addr))
+ 		/* Charged once per PPDU with the measured duration, as on
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.h
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.h
-@@ -100,4 +100,9 @@ int ath11k_dp_rx_pktlog_stop(struct ath1
+@@ -100,4 +100,9 @@ int ath11k_dp_rx_pktlog_stop(struct ath11k_base *ab, bool stop_timer);
  
  int ath11k_dp_rx_crypto_mic_len(struct ath11k *ar, enum hal_encrypt_type enctype);
  
@@ -433,7 +236,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  #endif /* ATH11K_DP_RX_H */
 --- a/drivers/net/wireless/ath/ath11k/hal_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/hal_rx.c
-@@ -925,6 +925,10 @@ ath11k_hal_rx_parse_mon_status_tlv(struc
+@@ -925,6 +925,10 @@ ath11k_hal_rx_parse_mon_status_tlv(struct ath11k_base *ab,
  		ppdu_info->num_mpdu_fcs_err =
  			FIELD_GET(HAL_RX_PPDU_END_USER_STATS_INFO0_MPDU_CNT_FCS_ERR,
  				  info0);
@@ -444,3 +247,191 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		switch (ppdu_info->preamble_type) {
  		case HAL_RX_PREAMBLE_11N:
  			ppdu_info->ht_flags = 1;
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include <net/mac80211.h>
++#include <linux/soc/qcom/nss_wifi.h>
+ #include <net/cfg80211.h>
+ #include <linux/etherdevice.h>
+ #include <linux/bitfield.h>
+@@ -6614,14 +6615,57 @@ static int ath11k_mac_tx(struct ieee80211_hw *hw,
+ 		return ret;
+ 	}
+ 
+-	/* The transmit ring belongs to the firmware, which reaps its own
+-	 * completions by a cookie it minted and resolves that cookie to one
+-	 * of its own descriptors. A frame the host puts there completes as a
+-	 * descriptor the firmware never handed out. Management has already
+-	 * left over the control path above.
++	/* The transmit ring belongs to the firmware, so a frame goes to the
++	 * virtual device the firmware knows this interface by instead. The
++	 * virtual device carries ethernet, because the hardware builds the
++	 * 802.11 header from it.
++	 *
++	 * Most frames arrive that way already, but not all: the subsystem
++	 * sends every frame for a station that is not yet authorised, and
++	 * every control-port frame at any time, down the 802.11 path instead.
++	 * That is the whole of the authentication exchange, so a divert that
++	 * took only the encapsulated ones would let a station associate and
++	 * never get further. Those are converted rather than refused.
++	 * Management has already left over the control path above.
++	 *
++	 * The conversion is the subsystem's own, and it is written for the
++	 * receiving side: it refuses a frame travelling away from the
++	 * distribution system on an access point, which is every frame an
++	 * access point sends. A frame leaving here is bit for bit the frame a
++	 * station receives, so it is converted as that station would - the
++	 * address it is told to expect is the frame's own first address,
++	 * which is what makes the check it performs vacuous rather than
++	 * wrong.
+ 	 */
+-	if (ar->ab->nss_offload) {
+-		ieee80211_free_txskb(ar->hw, skb);
++	if (ar->ab->nss_offload && !ath11k_nss_host_tx) {
++		struct sk_buff *orig = skb;
++
++		if (!(info_flags & IEEE80211_TX_CTL_HW_80211_ENCAP) &&
++		    ieee80211_data_to_8023(skb, hdr->addr1,
++					   NL80211_IFTYPE_STATION)) {
++			ieee80211_free_txskb(ar->hw, skb);
++			return 0;
++		}
++
++		/* The firmware returns a frame without saying whether it was
++		 * acknowledged, and the control block holding the status
++		 * request is overwritten on the way down. A frame that asks
++		 * for a status is reported unacknowledged now and a clone is
++		 * sent.
++		 */
++		if (info_flags & IEEE80211_TX_CTL_REQ_TX_STATUS) {
++			skb = skb_clone(orig, GFP_ATOMIC);
++			ieee80211_free_txskb(ar->hw, orig);
++			if (!skb)
++				return 0;
++		}
++
++		if (nss_wifi_vdev_tx(arvif->nss_ifnum, skb)) {
++			if (skb == orig)
++				ieee80211_free_txskb(ar->hw, skb);
++			else
++				dev_kfree_skb_any(skb);
++		}
+ 		return 0;
+ 	}
+ 
+@@ -6961,6 +7005,61 @@ static int ath11k_mac_setup_vdev_create_params(struct ath11k_vif *arvif,
+ 	return 0;
+ }
+ 
++/* Give the NSS firmware a virtual device for this interface.
++ *
++ * The firmware addresses a transmitted frame to a virtual device and names
++ * the same device on a frame it hands up, so the network device is what the
++ * registration binds the number to. Frames across it are ethernet, which is
++ * what the hardware encapsulation and decapsulation this driver has already
++ * been told to use produce.
++ */
++/* The mode the WLAN firmware was given for this direction a moment ago, in
++ * ath11k_mac_op_update_vif_offload(). The NSS firmware has to declare the same
++ * one, and mac80211 grants the encapsulation offload rather than the driver
++ * choosing it, so it is read back here rather than derived from frame_mode.
++ */
++static u8 ath11k_nss_vdev_mode(struct ath11k_base *ab,
++			       struct ieee80211_vif *vif, u32 offload_flag)
++{
++	if (vif->offload_flags & offload_flag)
++		return ATH11K_HW_TXRX_ETHERNET;
++	if (test_bit(ATH11K_FLAG_RAW_MODE, &ab->dev_flags))
++		return ATH11K_HW_TXRX_RAW;
++	return ATH11K_HW_TXRX_NATIVE_WIFI;
++}
++
++/* The firmware owns the radio's rings, so an interface it does not take
++ * cannot carry data at all and is refused.
++ */
++static int ath11k_nss_vdev_register(struct ath11k_vif *arvif,
++				    struct ieee80211_vif *vif)
++{
++	struct ath11k *ar = arvif->ar;
++	struct wireless_dev *wdev;
++	int ret;
++
++	wdev = ieee80211_vif_to_wdev(vif);
++	if (!wdev || !wdev->netdev)
++		return 0;
++
++	ret = nss_wifi_vdev_register(ar->ab->nss_soc, wdev->netdev,
++				     ar->pdev_idx, arvif->vdev_id, vif->addr,
++				     vif->type == NL80211_IFTYPE_AP,
++				     ath11k_nss_vdev_mode(ar->ab, vif,
++							  IEEE80211_OFFLOAD_ENCAP_ENABLED),
++				     ath11k_nss_vdev_mode(ar->ab, vif,
++							  IEEE80211_OFFLOAD_DECAP_ENABLED));
++	if (ret < 0) {
++		ath11k_warn(ar->ab, "failed to give vdev %d to the NSS firmware: %d\n",
++			    arvif->vdev_id, ret);
++		return ret;
++	}
++
++	arvif->nss_ifnum = ret;
++
++	return 0;
++}
++
+ static void ath11k_mac_op_update_vif_offload(struct ieee80211_hw *hw,
+ 					     struct ieee80211_vif *vif)
+ {
+@@ -7207,6 +7306,7 @@ static int ath11k_mac_op_add_interface(struct ieee80211_hw *hw,
+ 
+ 	arvif->ar = ar;
+ 	arvif->vif = vif;
++	arvif->nss_ifnum = -1;
+ 
+ 	INIT_LIST_HEAD(&arvif->list);
+ 	INIT_WORK(&arvif->bcn_tx_work, ath11k_mac_bcn_tx_work);
+@@ -7292,6 +7392,12 @@ static int ath11k_mac_op_add_interface(struct ieee80211_hw *hw,
+ 
+ 	ath11k_mac_op_update_vif_offload(hw, vif);
+ 
++	if (ab->nss_offload) {
++		ret = ath11k_nss_vdev_register(arvif, vif);
++		if (ret)
++			goto err_vdev_del;
++	}
++
+ 	nss = get_num_chains(ar->cfg_tx_chainmask) ? : 1;
+ 	ret = ath11k_wmi_vdev_set_param_cmd(ar, arvif->vdev_id,
+ 					    WMI_VDEV_PARAM_NSS, nss);
+@@ -7474,6 +7580,17 @@ static void ath11k_mac_op_remove_interface(struct ieee80211_hw *hw,
+ 				    arvif->vdev_id, ret);
+ 	}
+ 
++	/* Before the vdev goes, so the firmware stops naming an interface
++	 * whose peers are already gone.
++	 */
++	if (arvif->nss_ifnum >= 0) {
++		struct wireless_dev *wdev = ieee80211_vif_to_wdev(vif);
++
++		if (wdev && wdev->netdev)
++			nss_wifi_vdev_unregister(wdev->netdev);
++		arvif->nss_ifnum = -1;
++	}
++
+ 	ret = ath11k_mac_vdev_delete(ar, arvif);
+ 	if (ret) {
+ 		ath11k_warn(ab, "failed to delete vdev %d: %d\n",
+@@ -9551,6 +9668,11 @@ static void ath11k_mac_op_sta_statistics(struct ieee80211_hw *hw,
+ 		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BITRATE);
+ 	}
+ 
++	if (arsta->rxrate.legacy || arsta->rxrate.nss) {
++		sinfo->rxrate = arsta->rxrate;
++		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_BITRATE);
++	}
++
+ 	ath11k_mac_put_chain_rssi(sinfo, arsta, "ppdu", false);
+ 
+ 	mutex_lock(&ar->conf_mutex);

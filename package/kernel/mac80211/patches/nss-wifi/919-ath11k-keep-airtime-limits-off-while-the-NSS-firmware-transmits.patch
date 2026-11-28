@@ -1,0 +1,59 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Date: Sun, 29 Nov 2026 12:00:00 +0200
+Subject: [PATCH] ath11k: keep airtime limits off while the NSS firmware transmits
+
+A frame handed to the NSS firmware with nss_wifi_vdev_tx() never comes
+back to mac80211, so with NL80211_EXT_FEATURE_AQL set the airtime
+charged at dequeue is never returned and every station stops being
+scheduled once its limit is reached. Set AQL and airtime fairness only
+when nss_offload is off; nss_host_tx can change at runtime, so the
+offload alone decides.
+
+The driver TXQ scheduler sizes a round by the TCL ring and the MSDU idr,
+which the NSS firmware owns while it transmits, and is restarted by host
+tx completions that do not arrive then. Wake a TXQ through
+ieee80211_handle_wake_tx_queue() in that case, as before the scheduler.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -10603,7 +10603,18 @@ static void ath11k_mac_schedule_txq(struct ath11k *ar, u8 ac)
+ static void ath11k_mac_op_wake_tx_queue(struct ieee80211_hw *hw,
+ 					struct ieee80211_txq *txq)
+ {
+-	ath11k_mac_schedule_txq(hw->priv, txq->ac);
++	struct ath11k *ar = hw->priv;
++
++	/* The scheduler sizes a round by the TCL ring and the MSDU idr, which
++	 * the NSS firmware owns while it transmits, and is restarted by host
++	 * tx completions that do not arrive then.
++	 */
++	if (ar->ab->nss_offload && !ath11k_nss_host_tx) {
++		ieee80211_handle_wake_tx_queue(hw, txq);
++		return;
++	}
++
++	ath11k_mac_schedule_txq(ar, txq->ac);
+ }
+ 
+ void ath11k_mac_tx_push_pending(struct ath11k *ar, u8 ac)
+@@ -11229,9 +11240,15 @@ static int __ath11k_mac_register(struct ath11k *ar)
+ 	ar->hw->sta_data_size = sizeof(struct ath11k_sta);
+ 
+ 	wiphy_ext_feature_set(ar->hw->wiphy, NL80211_EXT_FEATURE_CQM_RSSI_LIST);
+-	wiphy_ext_feature_set(ar->hw->wiphy, NL80211_EXT_FEATURE_AQL);
+-	wiphy_ext_feature_set(ar->hw->wiphy,
+-			      NL80211_EXT_FEATURE_AIRTIME_FAIRNESS);
++	/* A frame handed to the NSS firmware never comes back to mac80211,
++	 * so the airtime charged for it would never be returned. nss_host_tx
++	 * can change at runtime, so the offload alone decides.
++	 */
++	if (!ab->nss_offload) {
++		wiphy_ext_feature_set(ar->hw->wiphy, NL80211_EXT_FEATURE_AQL);
++		wiphy_ext_feature_set(ar->hw->wiphy,
++				      NL80211_EXT_FEATURE_AIRTIME_FAIRNESS);
++	}
+ 	wiphy_ext_feature_set(ar->hw->wiphy, NL80211_EXT_FEATURE_STA_TX_PWR);
+ 	wiphy_ext_feature_set(ar->hw->wiphy,
+ 			      NL80211_EXT_FEATURE_CAN_REPLACE_PTK0);
