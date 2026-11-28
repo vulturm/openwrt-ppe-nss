@@ -17,8 +17,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -10413,6 +10413,53 @@ static void ath11k_mac_op_wake_tx_queue(
- 	}
+@@ -10489,6 +10489,53 @@ void ath11k_mac_tx_push_pending(struct a
+ 	rcu_read_unlock();
  }
  
 +static int ath11k_mac_op_net_setup_tc(struct ieee80211_hw *hw,
@@ -71,7 +71,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static const struct ieee80211_ops ath11k_ops = {
  	.tx				= ath11k_mac_op_tx,
  	.wake_tx_queue			= ath11k_mac_op_wake_tx_queue,
-@@ -10450,6 +10497,8 @@ static const struct ieee80211_ops ath11k
+@@ -10526,6 +10573,8 @@ static const struct ieee80211_ops ath11k
  	.flush				= ath11k_mac_op_flush,
  	.flush_sta			= ath11k_mac_op_flush_sta,
  	.sta_statistics			= ath11k_mac_op_sta_statistics,

@@ -52,7 +52,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static struct ath11k_hw_params ath11k_hw_params[] = {
  	{
  		.hw_rev = ATH11K_HW_IPQ9574,
-@@ -2775,6 +2791,28 @@ static int ath11k_init_hw_params(struct
+@@ -2836,6 +2852,28 @@ static int ath11k_init_hw_params(struct
  
  	ab->hw_params = *hw_params;
  
@@ -94,7 +94,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  #define ATH11K_SCAN_TIMEOUT_HZ (20 * HZ)
  
-@@ -1009,6 +1013,13 @@ struct ath11k_base {
+@@ -1029,6 +1033,13 @@ struct ath11k_base {
  
  	struct ath11k_hw_params hw_params;
  
@@ -131,7 +131,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		ath11k_warn(ab, "failed to set default routing %d peer :%pM vdev_id :%d\n",
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
-@@ -499,7 +499,11 @@ static int ath11k_dp_rxdma_pdev_buf_setu
+@@ -532,7 +532,11 @@ static int ath11k_dp_rxdma_pdev_buf_setu
  	struct dp_rxdma_ring *rx_ring = &dp->rx_refill_buf_ring;
  	int i;
  
@@ -146,8 +146,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		rx_ring = &dp->rxdma_mon_buf_ring;
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -6613,6 +6613,17 @@ static void ath11k_mac_op_tx(struct ieee
- 		return;
+@@ -6633,6 +6633,17 @@ static int ath11k_mac_tx(struct ieee8021
+ 		return ret;
  	}
  
 +	/* The transmit ring belongs to the firmware, which reaps its own
@@ -158,7 +158,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +	 */
 +	if (ar->ab->nss_offload) {
 +		ieee80211_free_txskb(ar->hw, skb);
-+		return;
++		return 0;
 +	}
 +
  	if (control->sta)
