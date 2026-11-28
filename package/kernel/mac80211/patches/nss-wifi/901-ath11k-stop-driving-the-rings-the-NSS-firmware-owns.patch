@@ -94,7 +94,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  #define ATH11K_SCAN_TIMEOUT_HZ (20 * HZ)
  
-@@ -1029,6 +1033,13 @@ struct ath11k_base {
+@@ -1068,6 +1072,13 @@ struct ath11k_base {
  
  	struct ath11k_hw_params hw_params;
  
@@ -161,9 +161,9 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +		return 0;
 +	}
 +
- 	if (control->sta)
+ 	if (control->sta) {
  		arsta = ath11k_sta_to_arsta(control->sta);
- 
+ 		ether_addr_copy(skb_cb->sta_addr, control->sta->addr);
 --- a/drivers/net/wireless/ath/ath11k/hw.c
 +++ b/drivers/net/wireless/ath/ath11k/hw.c
 @@ -126,6 +126,15 @@ static void ath11k_hw_ipq8074_reo_setup(
