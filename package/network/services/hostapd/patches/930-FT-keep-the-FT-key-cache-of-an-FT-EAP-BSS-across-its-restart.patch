@@ -5,7 +5,8 @@ The PMK-R0 of an FT-EAP station comes from its MSK and cannot be derived
 again once the BSS restarts (a config reload, a hostapd restart): every
 station whose R0KH it is, and every PMK-R1 it had pulled, is refused a
 fast roam until it joins in full again. Save the cache to
-/var/run/hostapd-ft on deinit and restore it, read once, on init when
+/var/run/hostapd (the control interface directory, writable by the
+unprivileged hostapd) on deinit and restore it, read once, on init when
 the SSID, mobility domain, key holders and AKMs are unchanged. Not across
 a reboot. FT-PSK and FT-SAE BSSes are left out: a PSK derives the keys
 again, and a changed password must end them.
@@ -56,19 +57,22 @@ again, and a changed password must end them.
  	if (session_timeout > 0)
  		r1->session_timeout = now.sec + session_timeout;
  
-@@ -1494,6 +1499,287 @@ static int wpa_ft_store_pmk_r1(struct wpa_authenticator *wpa_auth,
+@@ -1494,6 +1499,290 @@ static int wpa_ft_store_pmk_r1(struct wpa_authenticator *wpa_auth,
  }
  
  
 +/*
 + * The FT key cache of an FT-EAP BSS outlives a restart of that BSS (a config
-+ * reload, a hostapd restart) in FT_PMK_CACHE_DIR, a tmpfs: its PMK-R0s cannot
++ * reload, a hostapd restart) in FT_PMK_CACHE_DIR, a tmpfs (the control
++ * interface directory, writable by an unprivileged hostapd): its PMK-R0s cannot
 + * be derived again (the MSK is gone with the EAP session), so without this every
 + * station whose R0KH it is, and every PMK-R1 it pulled, is refused a fast roam
 + * until it joins in full again. Not across a reboot. FT-PSK and FT-SAE BSSes are
 + * left out: a PSK derives them again, and a changed password must end them.
 + */
-+#define FT_PMK_CACHE_DIR "/var/run/hostapd-ft"
++#ifndef FT_PMK_CACHE_DIR
++#define FT_PMK_CACHE_DIR "/var/run/hostapd"
++#endif /* FT_PMK_CACHE_DIR */
 +#define FT_PMK_CACHE_MAGIC 0x48465431 /* "HFT1" */
 +
 +static int wpa_ft_pmk_cache_kept(struct wpa_authenticator *wpa_auth)
@@ -85,7 +89,7 @@ again, and a changed password must end them.
 +static void wpa_ft_pmk_cache_path(struct wpa_authenticator *wpa_auth,
 +				  char *buf, size_t len)
 +{
-+	os_snprintf(buf, len, FT_PMK_CACHE_DIR "/" COMPACT_MACSTR,
++	os_snprintf(buf, len, FT_PMK_CACHE_DIR "/ft-" COMPACT_MACSTR,
 +		    MAC2STR(wpa_auth->addr));
 +}
 +
