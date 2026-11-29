@@ -1,7 +1,7 @@
 From: Mihai Vultur <xanto@egaming.ro>
 Subject: [PATCH] mac80211: let a driver send an AP_VLAN's multicast as unicast
 
-A device whose firmware encrypts group frames with the BSS key alone cannot carry a VLAN's group key. IEEE80211_HW_AP_VLAN_MCAST_TO_UCAST makes an AP_VLAN convert ARP, IPv4 and IPv6 multicast to unicast regardless of the BSS setting, and ieee80211_sta_vlan_dev() tells a driver which AP_VLAN a station is on.
+A device whose firmware encrypts group frames with the BSS key alone cannot carry a VLAN's group key. IEEE80211_HW_AP_VLAN_MCAST_TO_UCAST makes an AP_VLAN convert ARP, IPv4 and IPv6 multicast to unicast regardless of the BSS setting. ieee80211_sta_vlan_dev() tells a driver which AP_VLAN a station is on, ieee80211_vif_bss() which access point an AP_VLAN belongs to.
 
 Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 ---
@@ -27,7 +27,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  
  	/* keep last, obviously */
  	NUM_IEEE80211_HW_FLAGS
-@@ -7030,6 +7036,17 @@ void ieee80211_stop_tx_ba_cb_irqsafe(struct ieee80211_vif *vif, const u8 *ra,
+@@ -7030,6 +7036,26 @@ void ieee80211_stop_tx_ba_cb_irqsafe(struct ieee80211_vif *vif, const u8 *ra,
  struct ieee80211_sta *ieee80211_find_sta(struct ieee80211_vif *vif,
  					 const u8 *addr);
  
@@ -41,6 +41,15 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 + * Note: The device is only valid under RCU lock.
 + */
 +struct net_device *ieee80211_sta_vlan_dev(struct ieee80211_sta *pubsta);
++
++/**
++ * ieee80211_vif_bss - the access point an AP_VLAN belongs to
++ *
++ * @vif: an interface, an AP_VLAN or any other
++ *
++ * Return: The AP_VLAN's access point, @vif itself for any other interface.
++ */
++struct ieee80211_vif *ieee80211_vif_bss(struct ieee80211_vif *vif);
 +
  /**
   * ieee80211_sta_flow_prio - look up the user priority of a flow
@@ -57,7 +66,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  
 --- a/net/mac80211/sta_info.c
 +++ b/net/mac80211/sta_info.c
-@@ -1878,6 +1878,15 @@ struct ieee80211_sta *ieee80211_find_sta(struct ieee80211_vif *vif,
+@@ -1878,6 +1878,27 @@ struct ieee80211_sta *ieee80211_find_sta(struct ieee80211_vif *vif,
  }
  EXPORT_SYMBOL(ieee80211_find_sta);
  
@@ -69,6 +78,18 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 +	return sdata->vif.type == NL80211_IFTYPE_AP_VLAN ? sdata->dev : NULL;
 +}
 +EXPORT_SYMBOL(ieee80211_sta_vlan_dev);
++
++struct ieee80211_vif *ieee80211_vif_bss(struct ieee80211_vif *vif)
++{
++	struct ieee80211_sub_if_data *sdata = vif_to_sdata(vif);
++
++	if (vif->type != NL80211_IFTYPE_AP_VLAN || !sdata->bss)
++		return vif;
++
++	return &container_of(sdata->bss, struct ieee80211_sub_if_data,
++			     u.ap)->vif;
++}
++EXPORT_SYMBOL(ieee80211_vif_bss);
 +
  /* powersave support code */
  void ieee80211_sta_ps_deliver_wakeup(struct sta_info *sta)
