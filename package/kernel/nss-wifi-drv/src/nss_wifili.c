@@ -1814,9 +1814,13 @@ int nss_wifi_vlan_register(struct net_device *dev, int pvap, u16 vlan_id)
 	if (!soc || !soc->started)
 		return -ENODEV;
 
-	for (i = 0; i < ARRAY_SIZE(nss_wifili_vlan_tbl); i++)
-		if (nss_wifili_vlan_tbl[i].dev == dev)
-			nss_wifili_vlan_release(core, i);
+	for (i = 0; i < ARRAY_SIZE(nss_wifili_vlan_tbl); i++) {
+		if (nss_wifili_vlan_tbl[i].dev != dev)
+			continue;
+		if (nss_wifili_vlan_tbl[i].pvap == pvap)
+			return nss_wifili_vlan_tbl[i].if_num;
+		nss_wifili_vlan_release(core, i);
+	}
 	for (i = 0; i < ARRAY_SIZE(nss_wifili_vlan_tbl); i++)
 		if (!nss_wifili_vlan_tbl[i].dev)
 			break;
@@ -1887,6 +1891,43 @@ void nss_wifi_vlan_unregister(int if_num)
 			nss_wifili_vlan_release(core, i);
 }
 EXPORT_SYMBOL_GPL(nss_wifi_vlan_unregister);
+
+/* A node lives as long as its AP_VLAN: one made afresh for every station that
+ * comes back would leave the flow rules learnt meanwhile naming the old one.
+ */
+static int nss_wifili_vlan_event(struct notifier_block *nb,
+				 unsigned long event, void *ptr)
+{
+	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
+	struct nss_core *core;
+	int i;
+
+	if (event != NETDEV_UNREGISTER)
+		return NOTIFY_DONE;
+
+	guard(mutex)(&nss_wifili_lock);
+
+	core = nss_wifili_core;
+	for (i = 0; core && i < ARRAY_SIZE(nss_wifili_vlan_tbl); i++)
+		if (nss_wifili_vlan_tbl[i].dev == dev)
+			nss_wifili_vlan_release(core, i);
+
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block nss_wifili_vlan_nb = {
+	.notifier_call = nss_wifili_vlan_event,
+};
+
+int nss_wifili_vlan_init(void)
+{
+	return register_netdevice_notifier(&nss_wifili_vlan_nb);
+}
+
+void nss_wifili_vlan_exit(void)
+{
+	unregister_netdevice_notifier(&nss_wifili_vlan_nb);
+}
 
 /* Deliver a peer's frames under an AP_VLAN's node, or its vdev's again. */
 int nss_wifi_peer_vlan(int id, u16 peer_id, int if_num, bool enable)
