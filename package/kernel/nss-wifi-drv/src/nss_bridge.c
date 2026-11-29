@@ -28,6 +28,7 @@
 #include <linux/netfilter.h>
 #include <linux/netfilter_bridge.h>
 #include <linux/netfilter_ipv4.h>
+#include <linux/rtnetlink.h>
 #include <linux/spinlock.h>
 #include <linux/workqueue.h>
 #include <net/netfilter/nf_conntrack.h>
@@ -80,6 +81,11 @@ struct nss_br_conn {
 	struct nss_flow_br_dir dir[IP_CT_DIR_MAX];
 	int ifindex[IP_CT_DIR_MAX];
 	int br_ifindex[IP_CT_DIR_MAX];
+	/* A VLAN on a bridge: that bridge, and the port of it behind which the
+	 * end station is, once the rule is pushed.
+	 */
+	int inner_br[IP_CT_DIR_MAX];
+	int inner_ifindex[IP_CT_DIR_MAX];
 	u8 smac[IP_CT_DIR_MAX][ETH_ALEN];
 	u8 seen;
 	u8 state;
@@ -127,6 +133,23 @@ static struct net_device *nss_br_real(struct net_device *dev, u16 *vid,
 	return is_vlan_dev(dev) ? NULL : dev;
 }
 
+/* A VLAN on a bridge stands on whichever of the bridge's ports the end station
+ * is behind. Only the bridge's table says which, and it is read under RTNL, so
+ * the port is looked up when the rule is pushed.
+ */
+#define NSS_BR_BEHIND_BRIDGE	(-EXDEV)
+
+static int nss_br_ifnum(struct net_device *dev, u32 *mtu)
+{
+	if (netif_is_bridge_master(dev)) {
+		*mtu = dev->mtu;
+		/* A filtering bridge tags per port, which the rule cannot follow. */
+		return br_vlan_enabled(dev) ? -EOPNOTSUPP : NSS_BR_BEHIND_BRIDGE;
+	}
+
+	return nss_flow_ifnum(nss_br_core, dev->ifindex, mtu);
+}
+
 /* Why this frame's connection cannot be offloaded, or NSS_BR_WHY_MAX. */
 static int nss_br_check(struct sk_buff *skb, const struct nf_conn *ct,
 			const struct nf_hook_state *state,
@@ -134,6 +157,7 @@ static int nss_br_check(struct sk_buff *skb, const struct nf_conn *ct,
 {
 	struct net_device *rin, *rout;
 	u16 vid, vtpid;
+	int ifnum;
 	u32 mtu;
 
 	if (ct->status & IPS_NAT_MASK || nfct_help(ct))
@@ -148,8 +172,10 @@ static int nss_br_check(struct sk_buff *skb, const struct nf_conn *ct,
 	rout = nss_br_real(state->out, &vid, &vtpid);
 	if (!rin || !rout)
 		return NSS_BR_VLAN;
-	in->ifnum = nss_flow_ifnum(nss_br_core, rin->ifindex, &in->mtu);
-	if (in->ifnum < 0 || nss_flow_ifnum(nss_br_core, rout->ifindex, &mtu) < 0)
+	in->ifnum = nss_br_ifnum(rin, &in->mtu);
+	ifnum = nss_br_ifnum(rout, &mtu);
+	if ((in->ifnum < 0 && in->ifnum != NSS_BR_BEHIND_BRIDGE) ||
+	    (ifnum < 0 && ifnum != NSS_BR_BEHIND_BRIDGE))
 		return NSS_BR_PORT;
 	/* The bridge forwards no more than the port takes, and a VLAN port
 	 * may take less than the device under it.
@@ -231,6 +257,7 @@ static unsigned int nss_br_hook(void *priv, struct sk_buff *skb,
 	e->ifindex[dir] = state->in->ifindex;
 	master = netdev_master_upper_dev_get_rcu(state->in);
 	e->br_ifindex[dir] = master ? master->ifindex : 0;
+	e->inner_br[dir] = in.ifnum == NSS_BR_BEHIND_BRIDGE ? rin->ifindex : 0;
 	ether_addr_copy(e->smac[dir], eth_hdr(skb)->h_source);
 	if (dir == IP_CT_DIR_ORIGINAL)
 		e->priority = min_t(u32, skb->priority, NSS_BR_MAX_PRIORITY);
@@ -309,6 +336,7 @@ static int nss_br_fdb_event(struct notifier_block *nb, unsigned long event,
 {
 	struct switchdev_notifier_fdb_info *fi = ptr;
 	struct net_device *dev = switchdev_notifier_info_to_dev(ptr);
+	struct net_device *master;
 	struct nss_br_conn *e;
 	bool kick = false;
 	int bkt, d;
@@ -316,6 +344,8 @@ static int nss_br_fdb_event(struct notifier_block *nb, unsigned long event,
 	if (event != SWITCHDEV_FDB_ADD_TO_DEVICE || fi->is_local)
 		return NOTIFY_DONE;
 
+	rcu_read_lock();
+	master = netdev_master_upper_dev_get_rcu(dev);
 	spin_lock_bh(&nss_br_lock);
 	hash_for_each(nss_br_tbl, bkt, e, hnode) {
 		for (d = 0; d < IP_CT_DIR_MAX; d++) {
@@ -323,11 +353,20 @@ static int nss_br_fdb_event(struct notifier_block *nb, unsigned long event,
 			    e->ifindex[d] == dev->ifindex ||
 			    !ether_addr_equal(e->smac[d], fi->addr))
 				continue;
+			/* The bridge under a VLAN port learning the station:
+			 * a move only off the port the rule was pushed for.
+			 */
+			if (e->inner_br[d] && master &&
+			    master->ifindex == e->inner_br[d] &&
+			    (!READ_ONCE(e->inner_ifindex[d]) ||
+			     READ_ONCE(e->inner_ifindex[d]) == dev->ifindex))
+				continue;
 			WRITE_ONCE(e->moved, true);
 			kick = true;
 		}
 	}
 	spin_unlock_bh(&nss_br_lock);
+	rcu_read_unlock();
 
 	if (kick)
 		mod_delayed_work(system_dfl_wq, &nss_br_work, 0);
@@ -350,8 +389,51 @@ static void nss_br_free(struct nss_br_conn *e)
 	kfree_rcu(e, rcu);
 }
 
+/* The port behind a bridge each such direction arrives on, from the bridge's
+ * table: false while RTNL is busy (the next pass tries again), and the entry is
+ * skipped once there is no port the firmware can use.
+ */
+static bool nss_br_resolve(struct nss_br_conn *e)
+{
+	struct net_device *br, *port;
+	struct nss_flow_br_dir *in;
+	int d, ifnum;
+	u32 mtu;
+
+	for (d = 0; d < IP_CT_DIR_MAX; d++) {
+		in = &e->dir[d];
+		if (in->ifnum != NSS_BR_BEHIND_BRIDGE)
+			continue;
+		if (!rtnl_trylock())
+			return false;
+		port = NULL;
+		ifnum = -ENODEV;
+		br = __dev_get_by_index(&init_net, e->inner_br[d]);
+		if (br && netif_is_bridge_master(br) && !br_vlan_enabled(br))
+			port = br_fdb_find_port(br, e->smac[d], 0);
+		if (port)
+			ifnum = nss_flow_ifnum(nss_br_core, port->ifindex, &mtu);
+		if (ifnum >= 0) {
+			in->ifnum = ifnum;
+			in->mtu = min(in->mtu, mtu);
+			WRITE_ONCE(e->inner_ifindex[d], port->ifindex);
+		}
+		rtnl_unlock();
+		if (ifnum < 0) {
+			nss_br_why[NSS_BR_PORT]++;
+			WRITE_ONCE(e->state, NSS_BR_SKIP);
+			return false;
+		}
+	}
+
+	return true;
+}
+
 static void nss_br_push(struct nss_br_conn *e)
 {
+	if (!nss_br_resolve(e))
+		return;
+
 	e->timeout = nf_ct_expires(e->ct);
 	if (nss_flow_br_add(e->ct, e->dir, e->priority)) {
 		nss_br_why[NSS_BR_FIRMWARE]++;
@@ -372,7 +454,7 @@ static void nss_br_push(struct nss_br_conn *e)
 static bool nss_br_port_same(const struct nss_br_conn *e, int d)
 {
 	const struct nss_flow_br_dir *dir = &e->dir[d];
-	struct net_device *port, *master, *dev = NULL;
+	struct net_device *port, *master, *inner, *dev = NULL;
 	u32 port_mtu = 0, mtu;
 	int real = 0;
 	u16 vid, vtpid;
@@ -384,6 +466,19 @@ static bool nss_br_port_same(const struct nss_br_conn *e, int d)
 	    master->ifindex == e->br_ifindex[d]) {
 		dev = nss_br_real(port, &vid, &vtpid);
 		port_mtu = port->mtu;
+	}
+	/* Behind a VLAN on a bridge: the port of that bridge the rule was
+	 * pushed for, still one of its ports.
+	 */
+	if (dev && e->inner_br[d]) {
+		inner = dev->ifindex == e->inner_br[d] ?
+			dev_get_by_index_rcu(&init_net, e->inner_ifindex[d]) : NULL;
+		if (inner && netdev_master_upper_dev_get_rcu(inner) == dev) {
+			port_mtu = min(port_mtu, dev->mtu);
+			dev = inner;
+		} else {
+			dev = NULL;
+		}
 	}
 	if (dev && vid == dir->vid && vtpid == dir->vtpid)
 		real = dev->ifindex;
