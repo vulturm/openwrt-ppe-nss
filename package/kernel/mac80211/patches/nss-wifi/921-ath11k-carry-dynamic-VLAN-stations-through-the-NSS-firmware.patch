@@ -1,0 +1,166 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] ath11k: carry dynamic VLAN stations through the NSS firmware
+
+The firmware hands every frame of a vdev up under the BSS netdev: a VLAN station's go to its AP_VLAN instead. Its multicast goes as unicast, what mac80211 encrypted itself is dropped, and the vdev is isolated in the firmware while it carries a VLAN station, which would otherwise be forwarded across VLANs.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -384,6 +384,8 @@ struct ath11k_vif {
+ 
+ 	/* What the NSS firmware calls this interface, or -1. */
+ 	int nss_ifnum;
++	/* Its authorised stations that hostapd put on a VLAN. */
++	atomic_t nss_vlan_stas;
+ 
+ 	struct ath11k *ar;
+ 	struct ieee80211_vif *vif;
+@@ -600,6 +602,7 @@ struct ath11k_sta {
+ 	 * Protected by ar->conf_mutex.
+ 	 */
+ 	bool ptk_clear_pending;
++	bool nss_vlan;
+ 	u8 ptk_clear_idx;
+ 	u32 ptk_clear_cipher;
+ 
+--- a/drivers/net/wireless/ath/ath11k/dp_rx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
+@@ -2583,6 +2583,34 @@ void ath11k_dp_rx_from_nss(struct ath11k *ar, struct sk_buff *msdu,
+ 	ath11k_dp_rx_deliver_msdu(ar, napi, msdu, &rx_status);
+ }
+ 
++/* The firmware hands up every frame of a vdev under the BSS's network device.
++ * One from a station that hostapd put on a VLAN belongs to that VLAN's.
++ */
++static bool ath11k_dp_rx_nss_vlan(struct net_device *dev, struct sk_buff *msdu,
++				  struct napi_struct *napi)
++{
++	struct ieee80211_vif *vif = wdev_to_ieee80211_vif(dev->ieee80211_ptr);
++	struct ethhdr *ehdr = (struct ethhdr *)msdu->data;
++	struct net_device *vlan_dev = NULL;
++	struct ieee80211_sta *sta;
++
++	if (!vif || !atomic_read(&ath11k_vif_to_arvif(vif)->nss_vlan_stas))
++		return false;
++
++	rcu_read_lock();
++	sta = ieee80211_find_sta(vif, ehdr->h_source);
++	if (sta)
++		vlan_dev = ieee80211_sta_vlan_dev(sta);
++	if (vlan_dev) {
++		msdu->protocol = eth_type_trans(msdu, vlan_dev);
++		dev_sw_netstats_rx_add(vlan_dev, msdu->len + ETH_HLEN);
++		napi_gro_receive(napi, msdu);
++	}
++	rcu_read_unlock();
++
++	return !!vlan_dev;
++}
++
+ /* The NSS firmware hands up a frame the hardware did not decapsulate, such
+  * as a block ack request, on the same path as ethernet. It goes to mac80211
+  * as on the host's own receive path.
+@@ -2606,7 +2634,7 @@ bool ath11k_dp_rx_nss_80211(void *priv, struct net_device *dev,
+ 	case DP_RX_DECAP_TYPE_ETHERNET2_DIX:
+ 		if (ehdr->h_proto == cpu_to_be16(ETH_P_PAE))
+ 			break;
+-		return false;
++		return ath11k_dp_rx_nss_vlan(dev, msdu, napi);
+ 	default:
+ 		return false;
+ 	}
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -3539,7 +3539,8 @@ static void ath11k_nss_vdev_isolate(struct ath11k_vif *arvif,
+ 				    struct ieee80211_vif *vif)
+ {
+ 	struct wireless_dev *wdev = ieee80211_vif_to_wdev(vif);
+-	bool isolate = vif->bss_conf.ap_isolate;
++	bool isolate = vif->bss_conf.ap_isolate ||
++		       atomic_read(&arvif->nss_vlan_stas);
+ 	int ret;
+ 
+ 	if (arvif->nss_ifnum < 0 || vif->type != NL80211_IFTYPE_AP)
+@@ -3559,6 +3560,25 @@ static void ath11k_nss_vdev_isolate(struct ath11k_vif *arvif,
+ 	arvif->nss_ifnum = -1;
+ }
+ 
++/* The firmware forwards between a vdev's stations without knowing their
++ * VLANs, so a vdev carrying one is isolated while it does, and the bridges
++ * forward instead.
++ */
++static void ath11k_nss_sta_vlan(struct ath11k_vif *arvif,
++				struct ath11k_sta *arsta,
++				struct ieee80211_sta *sta, bool authorized)
++{
++	bool vlan = authorized && ieee80211_sta_vlan_dev(sta);
++
++	if (!arvif->ar->ab->nss_offload || arsta->nss_vlan == vlan)
++		return;
++
++	arsta->nss_vlan = vlan;
++	if (vlan ? atomic_inc_return(&arvif->nss_vlan_stas) == 1 :
++		   atomic_dec_and_test(&arvif->nss_vlan_stas))
++		ath11k_nss_vdev_isolate(arvif, arvif->vif);
++}
++
+ static void ath11k_mac_op_bss_info_changed(struct ieee80211_hw *hw,
+ 					   struct ieee80211_vif *vif,
+ 					   struct ieee80211_bss_conf *info,
+@@ -6752,6 +6772,15 @@ static int ath11k_mac_tx(struct ieee80211_hw *hw,
+ 	if (ar->ab->nss_offload && !ath11k_nss_host_tx) {
+ 		struct sk_buff *orig = skb;
+ 
++		/* Encrypted here is a VLAN's multicast that could not go as
++		 * unicast: the firmware would send it under the BSS's key.
++		 */
++		if (!(info_flags & IEEE80211_TX_CTL_HW_80211_ENCAP) && !key &&
++		    ieee80211_has_protected(hdr->frame_control)) {
++			ieee80211_free_txskb(ar->hw, skb);
++			return 0;
++		}
++
+ 		if (!(info_flags & IEEE80211_TX_CTL_HW_80211_ENCAP) &&
+ 		    ieee80211_data_to_8023(skb, hdr->addr1,
+ 					   vif->type == NL80211_IFTYPE_STATION ?
+@@ -10435,6 +10464,7 @@ static int ath11k_mac_op_sta_state(struct ieee80211_hw *hw,
+ 		 */
+ 		if (ar->ab->nss_offload && peer_id)
+ 			nss_wifi_peer_authorize(ar->ab->nss_soc, peer_id, true);
++		ath11k_nss_sta_vlan(arvif, arsta, sta, true);
+ 
+ 		if (vif->type == NL80211_IFTYPE_STATION && arvif->is_up) {
+ 			ret = ath11k_wmi_set_peer_param(ar, sta->addr,
+@@ -10484,6 +10514,7 @@ static int ath11k_mac_op_sta_state(struct ieee80211_hw *hw,
+ 
+ 		if (ar->ab->nss_offload && peer_id)
+ 			nss_wifi_peer_authorize(ar->ab->nss_soc, peer_id, false);
++		ath11k_nss_sta_vlan(arvif, arsta, sta, false);
+ 	} else if (old_state == IEEE80211_STA_ASSOC &&
+ 		   new_state == IEEE80211_STA_AUTH &&
+ 		   (vif->type == NL80211_IFTYPE_AP ||
+@@ -11305,6 +11336,7 @@ static int __ath11k_mac_register(struct ath11k *ar)
+ 			NL80211_EXT_FEATURE_CONTROL_PORT_OVER_NL80211_TX_STATUS;
+ 
+ 		ar->hw->wiphy->ext_features[ft / 8] &= ~BIT(ft % 8);
++		ieee80211_hw_set(ar->hw, AP_VLAN_MCAST_TO_UCAST);
+ 	}
+ 
+ 	ret = ieee80211_register_hw(ar->hw);
+@@ -11313,13 +11345,8 @@ static int __ath11k_mac_register(struct ath11k *ar)
+ 		goto err_free_if_combs;
+ 	}
+ 
+-	/* AP/VLAN rides the host data path only: with nss_offload the NSS
+-	 * firmware owns transmit and knows nothing of the VLAN netdevs.
+-	 */
+-	if (!ab->nss_offload) {
+-		ar->hw->wiphy->interface_modes |= BIT(NL80211_IFTYPE_AP_VLAN);
+-		ar->hw->wiphy->software_iftypes |= BIT(NL80211_IFTYPE_AP_VLAN);
+-	}
++	ar->hw->wiphy->interface_modes |= BIT(NL80211_IFTYPE_AP_VLAN);
++	ar->hw->wiphy->software_iftypes |= BIT(NL80211_IFTYPE_AP_VLAN);
+ 
+ 	if (!ab->hw_params.supports_monitor)
+ 		/* There's a race between calling ieee80211_register_hw()
