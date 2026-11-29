@@ -21,6 +21,7 @@
 #include <linux/if_vlan.h>
 #include <linux/netfilter.h>
 #include <linux/netfilter_bridge.h>
+#include <linux/rtnetlink.h>
 #include <linux/spinlock.h>
 #include <linux/workqueue.h>
 #include <net/netfilter/nf_conntrack.h>
@@ -112,6 +113,22 @@ static struct net_device *nss_br_real(struct net_device *dev, u16 *vid,
 	return is_vlan_dev(dev) ? NULL : dev;
 }
 
+/* A VLAN on a bridge stands on whichever of the bridge's ports the end station
+ * is behind. Only the bridge's table says which, and it is read under RTNL, so
+ * the port is looked up when the rule is pushed.
+ */
+#define NSS_BR_BEHIND_BRIDGE	(-EXDEV)
+
+static int nss_br_ifnum(struct net_device *dev, u32 *mtu)
+{
+	if (netif_is_bridge_master(dev)) {
+		*mtu = dev->mtu;
+		return NSS_BR_BEHIND_BRIDGE;
+	}
+
+	return nss_flow_ifnum(nss_br_core, dev->ifindex, mtu);
+}
+
 /* Why this frame's connection cannot be offloaded, or NSS_BR_WHY_MAX. */
 static int nss_br_check(struct sk_buff *skb, const struct nf_conn *ct,
 			const struct nf_hook_state *state,
@@ -119,6 +136,7 @@ static int nss_br_check(struct sk_buff *skb, const struct nf_conn *ct,
 {
 	struct net_device *rin, *rout;
 	u16 vid, vtpid;
+	int ifnum;
 	u32 mtu;
 
 	if (ct->status & IPS_NAT_MASK || nfct_help(ct))
@@ -133,8 +151,10 @@ static int nss_br_check(struct sk_buff *skb, const struct nf_conn *ct,
 	rout = nss_br_real(state->out, &vid, &vtpid);
 	if (!rin || !rout)
 		return NSS_BR_VLAN;
-	in->ifnum = nss_flow_ifnum(nss_br_core, rin->ifindex, &in->mtu);
-	if (in->ifnum < 0 || nss_flow_ifnum(nss_br_core, rout->ifindex, &mtu) < 0)
+	in->ifnum = nss_br_ifnum(rin, &in->mtu);
+	ifnum = nss_br_ifnum(rout, &mtu);
+	if ((in->ifnum < 0 && in->ifnum != NSS_BR_BEHIND_BRIDGE) ||
+	    (ifnum < 0 && ifnum != NSS_BR_BEHIND_BRIDGE))
 		return NSS_BR_PORT;
 
 	return NSS_BR_WHY_MAX;
@@ -284,8 +304,49 @@ static void nss_br_free(struct nss_br_conn *e)
 	kfree_rcu(e, rcu);
 }
 
+/* The port behind a bridge each such direction arrives on, from the bridge's
+ * table: false while it cannot be read yet, and the entry is skipped once a
+ * port is not one the firmware can use.
+ */
+static bool nss_br_resolve(struct nss_br_conn *e)
+{
+	struct net_device *dev, *br, *port;
+	struct nss_flow_br_dir *in;
+	int d;
+
+	for (d = 0; d < IP_CT_DIR_MAX; d++) {
+		in = &e->dir[d];
+		if (in->ifnum != NSS_BR_BEHIND_BRIDGE)
+			continue;
+		if (!rtnl_trylock())
+			return false;
+		port = NULL;
+		dev = __dev_get_by_index(&init_net, e->ifindex[d]);
+		br = dev && is_vlan_dev(dev) ? vlan_dev_real_dev(dev) : dev;
+		if (br && netif_is_bridge_master(br))
+			port = br_fdb_find_port(br, e->smac[d],
+						br_vlan_enabled(br) ? in->vid : 0);
+		if (port) {
+			in->ifnum = nss_flow_ifnum(nss_br_core, port->ifindex,
+						   &in->mtu);
+			WRITE_ONCE(e->ifindex[d], port->ifindex);
+		}
+		rtnl_unlock();
+		if (!port || in->ifnum < 0) {
+			nss_br_why[NSS_BR_PORT]++;
+			WRITE_ONCE(e->state, NSS_BR_SKIP);
+			return false;
+		}
+	}
+
+	return true;
+}
+
 static void nss_br_push(struct nss_br_conn *e)
 {
+	if (!nss_br_resolve(e))
+		return;
+
 	e->timeout = nf_ct_expires(e->ct);
 	if (nss_flow_br_add(e->ct, e->dir, e->priority)) {
 		nss_br_why[NSS_BR_FIRMWARE]++;
