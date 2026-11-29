@@ -1,0 +1,33 @@
+From: Mihai Vultur
+Subject: [PATCH] FT: derive a missing FT-PSK PMK-R1 locally before pulling it
+
+With ft_psk_generate_local=0 the PMK-R0 of a station lives only on its
+R0KH, in memory. Once that BSS restarts, a station that roams back to it
+is refused: the pull goes to itself and finds nothing. For FT-PSK the
+PMK-R1 can still be derived from the PSK and the R0KH-ID the station
+sends, as ft_psk_generate_local=1 does, so try that before the pull.
+Keys are still stored and pushed, so peers that pull keep working.
+---
+--- a/src/ap/wpa_auth_ft.c	2026-11-29 17:39:29.632159803 +0200
++++ b/src/ap/wpa_auth_ft.c	2026-11-29 17:39:29.654642590 +0200
+@@ -3271,6 +3271,20 @@
+ 		goto pmk_r1_derived;
+ 	}
+ 
++	if (wpa_key_mgmt_ft_psk(sm->wpa_key_mgmt) &&
++	    wpa_derive_pmk_r1_name(parse.rsn_pmkid,
++				   sm->wpa_auth->conf.r1_key_holder,
++				   sm->addr, pmk_r1_name, PMK_LEN) == 0 &&
++	    wpa_ft_psk_pmk_r1(sm, pmk_r1_name, pmk_r1, &pairwise,
++			      &vlan, &identity, &identity_len,
++			      &radius_cui, &radius_cui_len,
++			      &session_timeout) == 0) {
++		pmk_r1_len = PMK_LEN;
++		wpa_printf(MSG_DEBUG,
++			   "FT: Generated PMK-R1 for FT-PSK locally, none was cached");
++		goto pmk_r1_derived;
++	}
++
+ 	if (wpa_ft_pull_pmk_r1(sm, ies, ies_len, parse.rsn_pmkid) < 0) {
+ 		wpa_printf(MSG_DEBUG,
+ 			   "FT: Did not have matching PMK-R1 and either unknown or blocked R0KH-ID or NAK from R0KH");
