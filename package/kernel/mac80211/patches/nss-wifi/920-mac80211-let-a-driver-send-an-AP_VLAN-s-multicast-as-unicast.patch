@@ -1,0 +1,86 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] mac80211: let a driver send an AP_VLAN's multicast as unicast
+
+A device whose firmware encrypts group frames with the BSS key alone cannot carry a VLAN's group key. IEEE80211_HW_AP_VLAN_MCAST_TO_UCAST makes an AP_VLAN convert ARP, IPv4 and IPv6 multicast to unicast regardless of the BSS setting, and ieee80211_sta_vlan_dev() tells a driver which AP_VLAN a station is on.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/include/net/mac80211.h
++++ b/include/net/mac80211.h
+@@ -3179,6 +3179,11 @@ struct ieee80211_txq {
+  *	colour change on the channel of a link of the AP MLD, until the driver
+  *	reports the expiry with ieee80211_links_removed().
+  *
++ * @IEEE80211_HW_AP_VLAN_MCAST_TO_UCAST: The device cannot send a VLAN's
++ *	group-addressed frames under the VLAN's own group key, so an AP_VLAN
++ *	sends the multicast that can go as unicast that way, whatever the
++ *	BSS's multicast_to_unicast setting.
++ *
+  * @NUM_IEEE80211_HW_FLAGS: number of hardware flags, used for sizing arrays
+  */
+ enum ieee80211_hw_flags {
+@@ -3242,6 +3247,7 @@ enum ieee80211_hw_flags {
+ 	IEEE80211_HW_SUPPORTS_NDP_BLOCKACK,
+ 	IEEE80211_HW_DEFERRED_AIRTIME_REPORT,
+ 	IEEE80211_HW_AP_REMOVAL_BEACON_HOLD,
++	IEEE80211_HW_AP_VLAN_MCAST_TO_UCAST,
+ 
+ 	/* keep last, obviously */
+ 	NUM_IEEE80211_HW_FLAGS
+@@ -7030,6 +7036,17 @@ void ieee80211_stop_tx_ba_cb_irqsafe(struct ieee80211_vif *vif, const u8 *ra,
+ struct ieee80211_sta *ieee80211_find_sta(struct ieee80211_vif *vif,
+ 					 const u8 *addr);
+ 
++/**
++ * ieee80211_sta_vlan_dev - the AP_VLAN network device a station is on
++ *
++ * @pubsta: the station
++ *
++ * Return: The AP_VLAN's network device, %NULL for a station on the BSS itself.
++ *
++ * Note: The device is only valid under RCU lock.
++ */
++struct net_device *ieee80211_sta_vlan_dev(struct ieee80211_sta *pubsta);
++
+ /**
+  * ieee80211_sta_flow_prio - look up the user priority of a flow
+  *
+--- a/net/mac80211/debugfs.c
++++ b/net/mac80211/debugfs.c
+@@ -485,6 +485,7 @@ static const char *hw_flag_names[] = {
+ 	FLAG(SUPPORTS_NDP_BLOCKACK),
+ 	FLAG(DEFERRED_AIRTIME_REPORT),
+ 	FLAG(AP_REMOVAL_BEACON_HOLD),
++	FLAG(AP_VLAN_MCAST_TO_UCAST),
+ #undef FLAG
+ };
+ 
+--- a/net/mac80211/sta_info.c
++++ b/net/mac80211/sta_info.c
+@@ -1878,6 +1878,15 @@ struct ieee80211_sta *ieee80211_find_sta(struct ieee80211_vif *vif,
+ }
+ EXPORT_SYMBOL(ieee80211_find_sta);
+ 
++struct net_device *ieee80211_sta_vlan_dev(struct ieee80211_sta *pubsta)
++{
++	struct sta_info *sta = container_of(pubsta, struct sta_info, sta);
++	struct ieee80211_sub_if_data *sdata = READ_ONCE(sta->sdata);
++
++	return sdata->vif.type == NL80211_IFTYPE_AP_VLAN ? sdata->dev : NULL;
++}
++EXPORT_SYMBOL(ieee80211_sta_vlan_dev);
++
+ /* powersave support code */
+ void ieee80211_sta_ps_deliver_wakeup(struct sta_info *sta)
+ {
+--- a/net/mac80211/tx.c
++++ b/net/mac80211/tx.c
+@@ -4687,6 +4687,8 @@ static bool ieee80211_multicast_to_unicast(struct sk_buff *skb,
+ 			return false;
+ 		if (sdata->wdev.use_4addr)
+ 			return false;
++		if (ieee80211_hw_check(&sdata->local->hw, AP_VLAN_MCAST_TO_UCAST))
++			break;
+ 		fallthrough;
+ 	case NL80211_IFTYPE_AP:
+ 		/* check runtime toggle for this bss */
