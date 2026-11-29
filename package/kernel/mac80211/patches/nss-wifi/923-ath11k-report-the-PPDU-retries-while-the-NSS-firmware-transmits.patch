@@ -1,0 +1,17 @@
+From: Mihai Vultur
+Subject: [PATCH] ath11k: report the PPDU retries while the NSS firmware transmits
+
+The NSS firmware leaves its per-peer retry count at zero, so a station
+under offload always read 0 TX retries. The HTT PPDU completion stats
+still reach the host and count the retried MPDUs; keep those.
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c	2026-11-29 17:07:23.499387533 +0200
++++ b/drivers/net/wireless/ath/ath11k/mac.c	2026-11-29 17:07:23.501048015 +0200
+@@ -9919,7 +9919,6 @@
+ 	if (ar->ab->nss_offload) {
+ 		sinfo->tx_packets = arsta->nss_tx_packets;
+ 		sinfo->tx_bytes = arsta->nss_tx_bytes;
+-		sinfo->tx_retries = arsta->nss_tx_retries;
+ 		sinfo->tx_failed = arsta->nss_tx_failed;
+ 		sinfo->rx_packets = arsta->nss_rx_packets;
+ 		sinfo->rx_bytes = arsta->nss_rx_bytes;
