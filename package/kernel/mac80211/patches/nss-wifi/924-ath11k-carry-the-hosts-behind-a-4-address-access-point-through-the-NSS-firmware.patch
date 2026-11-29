@@ -128,6 +128,26 @@ index ba82981..27d7db5 100644
  		if (ehdr->h_proto == cpu_to_be16(ETH_P_PAE))
  			break;
  		return ath11k_dp_rx_nss_vlan(dev, msdu, napi);
+diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
+index 237c31d..8e6f730 100644
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -6828,9 +6828,14 @@ static int ath11k_mac_tx(struct ieee80211_hw *hw,
+ 			return 0;
+ 		}
+ 
++		/* Taken apart as the receiver would. A 4-address frame is
++		 * one only a station-side receiver takes, whichever end
++		 * sends it.
++		 */
+ 		if (!(info_flags & IEEE80211_TX_CTL_HW_80211_ENCAP) &&
+ 		    ieee80211_data_to_8023(skb, hdr->addr1,
+-					   vif->type == NL80211_IFTYPE_STATION ?
++					   vif->type == NL80211_IFTYPE_STATION &&
++					   !ieee80211_has_a4(hdr->frame_control) ?
+ 					   NL80211_IFTYPE_AP :
+ 					   NL80211_IFTYPE_STATION)) {
+ 			ieee80211_free_txskb(ar->hw, skb);
 diff --git a/drivers/net/wireless/ath/ath11k/peer.c b/drivers/net/wireless/ath/ath11k/peer.c
 index 20d18b5..758b199 100644
 --- a/drivers/net/wireless/ath/ath11k/peer.c
