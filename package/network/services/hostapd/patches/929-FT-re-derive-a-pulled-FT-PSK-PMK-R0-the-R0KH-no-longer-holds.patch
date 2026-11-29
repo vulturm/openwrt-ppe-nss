@@ -1,0 +1,87 @@
+From: Mihai Vultur
+Subject: [PATCH] FT: re-derive a pulled FT-PSK PMK-R0 the R0KH no longer holds from the PSK
+
+With ft_psk_generate_local=0 the PMK-R0 of a station lives only on its
+R0KH, in memory. Once that BSS restarts, every peer that pulls a PMK-R1
+for the station is answered with nothing and its fast roam is refused.
+For FT-PSK the PMK-R0 is a function of the PSK, the SSID, the mobility
+domain, this R0KH-ID and the station address, all known here: derive it
+from the station's PSKs, keep the one whose PMKR0Name matches the pull,
+store it with the VLAN of its PSK and answer the pull from it.
+---
+--- a/src/ap/wpa_auth_ft.c
++++ b/src/ap/wpa_auth_ft.c
+@@ -3991,6 +3991,63 @@ static int wpa_ft_rrb_build_r0(const u8 *key, const size_t key_len,
+ }
+ 
+ 
++/* Re-derive an FT-PSK PMK-R0 this R0KH no longer holds (lost to a restart) from
++ * the station's PSKs and store it, so a peer's pull for it is answered. */
++static int wpa_ft_psk_pmk_r0(struct wpa_authenticator *wpa_auth,
++			     const u8 *spa, const u8 *req_pmk_r0_name,
++			     const struct wpa_ft_pmk_r0_sa **r0_out)
++{
++	const u8 *pmk = NULL;
++	u8 pmk_r0[PMK_LEN], pmk_r0_name[WPA_PMK_NAME_LEN];
++	struct vlan_description vlan;
++	int vlan_id = 0;
++	int pairwise;
++	int ret = -1;
++
++	if (!wpa_key_mgmt_ft_psk(wpa_auth->conf.wpa_key_mgmt))
++		return -1;
++
++	pairwise = (wpa_auth->conf.rsn_pairwise & WPA_CIPHER_CCMP) ?
++		WPA_CIPHER_CCMP : wpa_auth->conf.rsn_pairwise;
++
++	for (;;) {
++		pmk = wpa_ft_get_psk(wpa_auth, spa, NULL, pmk, &vlan_id);
++		if (!pmk)
++			break;
++		if (wpa_derive_pmk_r0(pmk, PMK_LEN, wpa_auth->conf.ssid,
++				      wpa_auth->conf.ssid_len,
++				      wpa_auth->conf.mobility_domain,
++				      wpa_auth->conf.r0_key_holder,
++				      wpa_auth->conf.r0_key_holder_len, spa,
++				      pmk_r0, pmk_r0_name,
++				      WPA_KEY_MGMT_FT_PSK) < 0 ||
++		    os_memcmp_const(pmk_r0_name, req_pmk_r0_name,
++				    WPA_PMK_NAME_LEN) != 0)
++			continue;
++
++		os_memset(&vlan, 0, sizeof(vlan));
++#ifndef CONFIG_NO_VLAN
++		if (vlan_id) {
++			vlan.notempty = 1;
++			vlan.untagged = vlan_id;
++		}
++#endif /* CONFIG_NO_VLAN */
++		wpa_printf(MSG_DEBUG,
++			   "FT: Generated the PMK-R0 a peer pulled from the PSK, none was cached");
++		if (wpa_ft_store_pmk_r0(wpa_auth, spa, pmk_r0, PMK_LEN,
++					pmk_r0_name, pairwise, &vlan,
++					wpa_auth->conf.r0_key_lifetime, 0,
++					NULL, 0, NULL, 0) == 0)
++			ret = wpa_ft_fetch_pmk_r0(wpa_auth, spa, pmk_r0_name,
++						  r0_out);
++		break;
++	}
++
++	forced_memzero(pmk_r0, sizeof(pmk_r0));
++	return ret;
++}
++
++
+ static int wpa_ft_rrb_rx_pull(struct wpa_authenticator *wpa_auth,
+ 			      const u8 *src_addr,
+ 			      const u8 *enc, size_t enc_len,
+@@ -4118,7 +4175,8 @@ static int wpa_ft_rrb_rx_pull(struct wpa_authenticator *wpa_auth,
+ 	resp_auth[4].len = 0;
+ 	resp_auth[4].data = NULL;
+ 
+-	if (wpa_ft_fetch_pmk_r0(wpa_auth, f_s1kh_id, f_pmk_r0_name, &r0) < 0) {
++	if (wpa_ft_fetch_pmk_r0(wpa_auth, f_s1kh_id, f_pmk_r0_name, &r0) < 0 &&
++	    wpa_ft_psk_pmk_r0(wpa_auth, f_s1kh_id, f_pmk_r0_name, &r0) < 0) {
+ 		wpa_printf(MSG_DEBUG, "FT: No matching PMK-R0-Name found");
+ 		ret = wpa_ft_rrb_build(key, key_len, resp, NULL, resp_auth,
+ 				       NULL, wpa_auth->addr,
