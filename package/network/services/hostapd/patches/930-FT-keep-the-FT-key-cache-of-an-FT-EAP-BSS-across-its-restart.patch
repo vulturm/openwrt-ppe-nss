@@ -1,0 +1,357 @@
+From: Mihai Vultur
+Subject: [PATCH] FT: keep the FT key cache of an FT-EAP BSS across its restart in a tmpfs
+
+The PMK-R0 of an FT-EAP station comes from its MSK and cannot be derived
+again once the BSS restarts (a config reload, a hostapd restart): every
+station whose R0KH it is, and every PMK-R1 it had pulled, is refused a
+fast roam until it joins in full again. Save the cache to
+/var/run/hostapd-ft on deinit and restore it, read once, on init when
+the SSID, mobility domain, key holders and AKMs are unchanged. Not across
+a reboot. FT-PSK and FT-SAE BSSes are left out: a PSK derives the keys
+again, and a changed password must end them.
+---
+--- a/src/ap/wpa_auth.c
++++ b/src/ap/wpa_auth.c
+@@ -880,6 +880,7 @@ struct wpa_authenticator * wpa_init(const u8 *addr,
+ 		wpa_printf(MSG_ERROR, "FT PMK cache initialization failed.");
+ 		goto fail;
+ 	}
++	wpa_ft_pmk_cache_load(wpa_auth);
+ #endif /* CONFIG_IEEE80211R_AP */
+ 
+ 	if (wpa_auth->conf.wpa_gmk_rekey) {
+@@ -996,6 +997,7 @@ void wpa_deinit(struct wpa_authenticator *wpa_auth)
+ #endif /* CONFIG_IEEE80211BE */
+ 
+ #ifdef CONFIG_IEEE80211R_AP
++	wpa_ft_pmk_cache_save(wpa_auth);
+ 	wpa_ft_pmk_cache_deinit(wpa_auth->ft_pmk_cache);
+ 	wpa_auth->ft_pmk_cache = NULL;
+ 	wpa_ft_deinit(wpa_auth);
+--- a/src/ap/wpa_auth_ft.c
++++ b/src/ap/wpa_auth_ft.c
+@@ -7,6 +7,8 @@
+  */
+ 
+ #include "utils/includes.h"
++#include <fcntl.h>
++#include <sys/stat.h>
+ 
+ #include "utils/common.h"
+ #include "utils/eloop.h"
+@@ -1213,6 +1215,7 @@ struct wpa_ft_pmk_r1_sa {
+ 	u8 spa[ETH_ALEN];
+ 	int pairwise; /* Pairwise cipher suite, WPA_CIPHER_* */
+ 	struct vlan_description *vlan;
++	os_time_t expiration; /* 0 for no expiration */
+ 	u8 *identity;
+ 	size_t identity_len;
+ 	u8 *radius_cui;
+@@ -1478,6 +1481,8 @@ static int wpa_ft_store_pmk_r1(struct wpa_authenticator *wpa_auth,
+ 			r1->radius_cui_len = radius_cui_len;
+ 		}
+ 	}
++	if (expires_in > 0)
++		r1->expiration = now.sec + expires_in;
+ 	if (session_timeout > 0)
+ 		r1->session_timeout = now.sec + session_timeout;
+ 
+@@ -1494,6 +1499,287 @@ static int wpa_ft_store_pmk_r1(struct wpa_authenticator *wpa_auth,
+ }
+ 
+ 
++/*
++ * The FT key cache of an FT-EAP BSS outlives a restart of that BSS (a config
++ * reload, a hostapd restart) in FT_PMK_CACHE_DIR, a tmpfs: its PMK-R0s cannot
++ * be derived again (the MSK is gone with the EAP session), so without this every
++ * station whose R0KH it is, and every PMK-R1 it pulled, is refused a fast roam
++ * until it joins in full again. Not across a reboot. FT-PSK and FT-SAE BSSes are
++ * left out: a PSK derives them again, and a changed password must end them.
++ */
++#define FT_PMK_CACHE_DIR "/var/run/hostapd-ft"
++#define FT_PMK_CACHE_MAGIC 0x48465431 /* "HFT1" */
++
++static int wpa_ft_pmk_cache_kept(struct wpa_authenticator *wpa_auth)
++{
++	int akm = wpa_auth->conf.wpa_key_mgmt;
++
++	return (akm & (WPA_KEY_MGMT_FT_IEEE8021X |
++		       WPA_KEY_MGMT_FT_IEEE8021X_SHA384)) &&
++		!(akm & (WPA_KEY_MGMT_FT_PSK | WPA_KEY_MGMT_FT_SAE |
++			 WPA_KEY_MGMT_FT_SAE_EXT_KEY));
++}
++
++
++static void wpa_ft_pmk_cache_path(struct wpa_authenticator *wpa_auth,
++				  char *buf, size_t len)
++{
++	os_snprintf(buf, len, FT_PMK_CACHE_DIR "/" COMPACT_MACSTR,
++		    MAC2STR(wpa_auth->addr));
++}
++
++
++static int ft_put(FILE *f, const void *data, size_t len)
++{
++	return fwrite(data, 1, len, f) == len ? 0 : -1;
++}
++
++
++static int ft_get(FILE *f, void *data, size_t len)
++{
++	return fread(data, 1, len, f) == len ? 0 : -1;
++}
++
++
++/* What the cache belongs to: a BSS whose FT config changed starts empty. */
++static int ft_put_id(FILE *f, struct wpa_authenticator *wpa_auth)
++{
++	u32 magic = FT_PMK_CACHE_MAGIC;
++	u32 ssid_len = wpa_auth->conf.ssid_len;
++	u32 r0kh_len = wpa_auth->conf.r0_key_holder_len;
++	u32 akm = wpa_auth->conf.wpa_key_mgmt;
++
++	return ft_put(f, &magic, sizeof(magic)) ||
++		ft_put(f, &akm, sizeof(akm)) ||
++		ft_put(f, &ssid_len, sizeof(ssid_len)) ||
++		ft_put(f, wpa_auth->conf.ssid, ssid_len) ||
++		ft_put(f, wpa_auth->conf.mobility_domain, MOBILITY_DOMAIN_ID_LEN) ||
++		ft_put(f, &r0kh_len, sizeof(r0kh_len)) ||
++		ft_put(f, wpa_auth->conf.r0_key_holder, r0kh_len) ||
++		ft_put(f, wpa_auth->conf.r1_key_holder, FT_R1KH_ID_LEN);
++}
++
++
++struct ft_saved_key {
++	u8 is_r1;
++	u8 spa[ETH_ALEN];
++	u8 name[WPA_PMK_NAME_LEN];
++	u8 key[PMK_LEN_MAX];
++	u32 key_len;
++	s32 pairwise;
++	s32 vlan_notempty;
++	s32 vlan_untagged;
++	s32 vlan_tagged[MAX_NUM_TAGGED_VLAN];
++	s64 expiration;
++	s64 session_timeout;
++	u32 identity_len;
++	u32 radius_cui_len;
++};
++
++
++static int ft_put_key(FILE *f, struct ft_saved_key *k, const u8 *identity,
++		      const u8 *radius_cui)
++{
++	int ret = ft_put(f, k, sizeof(*k)) ||
++		ft_put(f, identity, k->identity_len) ||
++		ft_put(f, radius_cui, k->radius_cui_len);
++
++	forced_memzero(k->key, sizeof(k->key));
++	return ret;
++}
++
++
++static void ft_saved_vlan(struct ft_saved_key *k,
++			  const struct vlan_description *vlan)
++{
++	if (!vlan)
++		return;
++	k->vlan_notempty = vlan->notempty;
++	k->vlan_untagged = vlan->untagged;
++	os_memcpy(k->vlan_tagged, vlan->tagged, sizeof(k->vlan_tagged));
++}
++
++
++void wpa_ft_pmk_cache_save(struct wpa_authenticator *wpa_auth)
++{
++	struct wpa_ft_pmk_cache *cache = wpa_auth->ft_pmk_cache;
++	struct wpa_ft_pmk_r0_sa *r0;
++	struct wpa_ft_pmk_r1_sa *r1;
++	struct ft_saved_key k;
++	char path[128], tmp[140];
++	FILE *f;
++	int fd, failed, n = 0;
++
++	if (!cache || !wpa_ft_pmk_cache_kept(wpa_auth))
++		return;
++	if (dl_list_empty(&cache->pmk_r0) && dl_list_empty(&cache->pmk_r1))
++		return;
++
++	wpa_ft_pmk_cache_path(wpa_auth, path, sizeof(path));
++	os_snprintf(tmp, sizeof(tmp), "%s.tmp", path);
++	if (mkdir(FT_PMK_CACHE_DIR, 0700) < 0 && errno != EEXIST)
++		return;
++	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
++	if (fd < 0)
++		return;
++	f = fdopen(fd, "wb");
++	if (!f) {
++		close(fd);
++		unlink(tmp);
++		return;
++	}
++
++	failed = ft_put_id(f, wpa_auth);
++	dl_list_for_each(r0, &cache->pmk_r0, struct wpa_ft_pmk_r0_sa, list) {
++		if (failed)
++			break;
++		os_memset(&k, 0, sizeof(k));
++		os_memcpy(k.spa, r0->spa, ETH_ALEN);
++		os_memcpy(k.name, r0->pmk_r0_name, WPA_PMK_NAME_LEN);
++		os_memcpy(k.key, r0->pmk_r0, r0->pmk_r0_len);
++		k.key_len = r0->pmk_r0_len;
++		k.pairwise = r0->pairwise;
++		ft_saved_vlan(&k, r0->vlan);
++		k.expiration = r0->expiration;
++		k.session_timeout = r0->session_timeout;
++		k.identity_len = r0->identity ? r0->identity_len : 0;
++		k.radius_cui_len = r0->radius_cui ? r0->radius_cui_len : 0;
++		failed = ft_put_key(f, &k, r0->identity, r0->radius_cui);
++		n++;
++	}
++	dl_list_for_each(r1, &cache->pmk_r1, struct wpa_ft_pmk_r1_sa, list) {
++		if (failed)
++			break;
++		os_memset(&k, 0, sizeof(k));
++		k.is_r1 = 1;
++		os_memcpy(k.spa, r1->spa, ETH_ALEN);
++		os_memcpy(k.name, r1->pmk_r1_name, WPA_PMK_NAME_LEN);
++		os_memcpy(k.key, r1->pmk_r1, r1->pmk_r1_len);
++		k.key_len = r1->pmk_r1_len;
++		k.pairwise = r1->pairwise;
++		ft_saved_vlan(&k, r1->vlan);
++		k.expiration = r1->expiration;
++		k.session_timeout = r1->session_timeout;
++		k.identity_len = r1->identity ? r1->identity_len : 0;
++		k.radius_cui_len = r1->radius_cui ? r1->radius_cui_len : 0;
++		failed = ft_put_key(f, &k, r1->identity, r1->radius_cui);
++		n++;
++	}
++	forced_memzero(&k, sizeof(k));
++
++	if (fclose(f) != 0 || failed || rename(tmp, path) < 0) {
++		unlink(tmp);
++		return;
++	}
++	wpa_printf(MSG_DEBUG, "FT: Kept %d FT keys of " MACSTR " for its restart",
++		   n, MAC2STR(wpa_auth->addr));
++}
++
++
++static int ft_same_id(FILE *f, struct wpa_authenticator *wpa_auth)
++{
++	u32 magic, akm, ssid_len, r0kh_len;
++	u8 buf[FT_R0KH_ID_MAX_LEN > SSID_MAX_LEN ? FT_R0KH_ID_MAX_LEN :
++	       SSID_MAX_LEN];
++
++	if (ft_get(f, &magic, sizeof(magic)) || magic != FT_PMK_CACHE_MAGIC ||
++	    ft_get(f, &akm, sizeof(akm)) ||
++	    akm != (u32) wpa_auth->conf.wpa_key_mgmt ||
++	    ft_get(f, &ssid_len, sizeof(ssid_len)) ||
++	    ssid_len != wpa_auth->conf.ssid_len || ssid_len > sizeof(buf) ||
++	    ft_get(f, buf, ssid_len) ||
++	    os_memcmp(buf, wpa_auth->conf.ssid, ssid_len) != 0 ||
++	    ft_get(f, buf, MOBILITY_DOMAIN_ID_LEN) ||
++	    os_memcmp(buf, wpa_auth->conf.mobility_domain,
++		      MOBILITY_DOMAIN_ID_LEN) != 0 ||
++	    ft_get(f, &r0kh_len, sizeof(r0kh_len)) ||
++	    r0kh_len != wpa_auth->conf.r0_key_holder_len ||
++	    r0kh_len > sizeof(buf) || ft_get(f, buf, r0kh_len) ||
++	    os_memcmp(buf, wpa_auth->conf.r0_key_holder, r0kh_len) != 0 ||
++	    ft_get(f, buf, FT_R1KH_ID_LEN) ||
++	    os_memcmp(buf, wpa_auth->conf.r1_key_holder, FT_R1KH_ID_LEN) != 0)
++		return 0;
++	return 1;
++}
++
++
++void wpa_ft_pmk_cache_load(struct wpa_authenticator *wpa_auth)
++{
++	struct ft_saved_key k;
++	struct vlan_description vlan;
++	struct os_reltime now;
++	char path[128];
++	u8 *identity, *radius_cui;
++	int expires_in, session_timeout, n = 0;
++	FILE *f;
++
++	if (!wpa_auth->ft_pmk_cache)
++		return;
++	wpa_ft_pmk_cache_path(wpa_auth, path, sizeof(path));
++	f = fopen(path, "rb");
++	if (!f)
++		return;
++	unlink(path); /* read once: a later restart saves what is current */
++
++	if (!wpa_ft_pmk_cache_kept(wpa_auth) || !ft_same_id(f, wpa_auth)) {
++		fclose(f);
++		return;
++	}
++
++	os_get_reltime(&now);
++	while (ft_get(f, &k, sizeof(k)) == 0) {
++		if (k.key_len > PMK_LEN_MAX || k.identity_len > 65535 ||
++		    k.radius_cui_len > 65535)
++			break;
++		identity = k.identity_len ? os_malloc(k.identity_len) : NULL;
++		radius_cui = k.radius_cui_len ? os_malloc(k.radius_cui_len) :
++			NULL;
++		if ((k.identity_len && !identity) ||
++		    (k.radius_cui_len && !radius_cui) ||
++		    (identity && ft_get(f, identity, k.identity_len)) ||
++		    (radius_cui && ft_get(f, radius_cui, k.radius_cui_len))) {
++			os_free(identity);
++			os_free(radius_cui);
++			break;
++		}
++
++		expires_in = k.expiration ? k.expiration - now.sec : 0;
++		session_timeout = k.session_timeout ?
++			k.session_timeout - now.sec : 0;
++		if ((k.expiration && expires_in <= 0) ||
++		    (k.session_timeout && session_timeout <= 0)) {
++			os_free(identity);
++			os_free(radius_cui);
++			continue;
++		}
++
++		os_memset(&vlan, 0, sizeof(vlan));
++		vlan.notempty = k.vlan_notempty;
++		vlan.untagged = k.vlan_untagged;
++		os_memcpy(vlan.tagged, k.vlan_tagged, sizeof(vlan.tagged));
++		if (k.is_r1)
++			wpa_ft_store_pmk_r1(wpa_auth, k.spa, k.key, k.key_len,
++					    k.name, k.pairwise, &vlan,
++					    expires_in, session_timeout,
++					    identity, k.identity_len,
++					    radius_cui, k.radius_cui_len);
++		else
++			wpa_ft_store_pmk_r0(wpa_auth, k.spa, k.key, k.key_len,
++					    k.name, k.pairwise, &vlan,
++					    expires_in, session_timeout,
++					    identity, k.identity_len,
++					    radius_cui, k.radius_cui_len);
++		os_free(identity);
++		os_free(radius_cui);
++		n++;
++	}
++	forced_memzero(&k, sizeof(k));
++	fclose(f);
++	wpa_printf(MSG_DEBUG, "FT: Restored %d FT keys of " MACSTR
++		   " from before its restart", n, MAC2STR(wpa_auth->addr));
++}
++
++
+ int wpa_ft_fetch_pmk_r1(struct wpa_authenticator *wpa_auth,
+ 			const u8 *spa, const u8 *pmk_r1_name,
+ 			u8 *pmk_r1, size_t *pmk_r1_len, int *pairwise,
+--- a/src/ap/wpa_auth_i.h
++++ b/src/ap/wpa_auth_i.h
+@@ -355,6 +355,8 @@ void wpa_auth_ft_store_keys(struct wpa_state_machine *sm, const u8 *pmk_r0,
+ 			    size_t key_len);
+ struct wpa_ft_pmk_cache * wpa_ft_pmk_cache_init(void);
+ void wpa_ft_pmk_cache_deinit(struct wpa_ft_pmk_cache *cache);
++void wpa_ft_pmk_cache_save(struct wpa_authenticator *wpa_auth);
++void wpa_ft_pmk_cache_load(struct wpa_authenticator *wpa_auth);
+ void wpa_ft_install_ptk(struct wpa_state_machine *sm, int retry);
+ int wpa_ft_store_pmk_fils(struct wpa_state_machine *sm, const u8 *pmk_r0,
+ 			  const u8 *pmk_r0_name);
