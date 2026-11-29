@@ -32,6 +32,14 @@ wifi_load_host() {
 start_service() {
 	local dev dir fw i param qcn want
 
+	# Once a radio has probed, this boot's path is chosen. A start then -
+	# a package upgrade runs one on the live system - would only mark the
+	# bring-up as failed and turn the offload off for the next boot.
+	[ -d /sys/module/ath11k_ahb ] && {
+		logger -t nss-wifi "the Wi-Fi data path is already chosen for this boot"
+		return 0
+	}
+
 	[ "$(uci -q get nss-wifi.general.offload)" = "1" ] || {
 		wifi_load_host
 		return 0
