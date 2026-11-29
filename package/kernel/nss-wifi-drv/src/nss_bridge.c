@@ -264,6 +264,11 @@ static bool nss_br_port_tag(const struct net_device *br,
  * the port is looked up when the rule is pushed.
  */
 #define NSS_BR_BEHIND_BRIDGE	(-EXDEV)
+#define NSS_BR_ELSEWHERE	(NSS_BR_WHY_MAX + 1)
+
+static bool nss_br_trace;
+module_param_named(br_trace, nss_br_trace, bool, 0644);
+MODULE_PARM_DESC(br_trace, "log why a bridged connection is refused a port");
 
 static int nss_br_ifnum(struct net_device *dev, u32 *mtu)
 {
@@ -288,21 +293,33 @@ static int nss_br_check(struct sk_buff *skb, const struct nf_conn *ct,
 
 	if (ct->status & IPS_NAT_MASK || nfct_help(ct))
 		return NSS_BR_CT;
-	/* A tag that means nothing to the bridge. */
-	if (skb_vlan_tag_present(skb) && !vlan)
-		return NSS_BR_VLAN;
 	/* A VLAN port is its device with the tag the rule then carries. The
 	 * port the frame leaves by is checked when the other direction is
 	 * learned.
 	 */
 	if (!rin || !rout ||
-	    !nss_br_port_tag(br, state->in, vlan, &in->vid, &in->vtpid))
+	    !nss_br_port_tag(br, state->in, vlan, &in->vid, &in->vtpid)) {
+		if (nss_br_trace)
+			pr_info_ratelimited("nss-br: tag on tag %s -> %s\n",
+					    state->in->name, state->out->name);
 		return NSS_BR_VLAN;
+	}
 	in->ifnum = nss_br_ifnum(rin, &in->mtu);
 	ifnum = nss_br_ifnum(rout, &mtu);
+	/* A direction's egress is the other's ingress, so a copy flooded to a
+	 * port the firmware cannot use says nothing about the connection.
+	 */
+	if ((in->ifnum >= 0 || in->ifnum == NSS_BR_BEHIND_BRIDGE) &&
+	    ifnum < 0 && ifnum != NSS_BR_BEHIND_BRIDGE)
+		return NSS_BR_ELSEWHERE;
 	if ((in->ifnum < 0 && in->ifnum != NSS_BR_BEHIND_BRIDGE) ||
-	    (ifnum < 0 && ifnum != NSS_BR_BEHIND_BRIDGE))
+	    (ifnum < 0 && ifnum != NSS_BR_BEHIND_BRIDGE)) {
+		if (nss_br_trace)
+			pr_info_ratelimited("nss-br: port %s(%s)=%d -> %s(%s)=%d\n",
+					    state->in->name, rin->name, in->ifnum,
+					    state->out->name, rout->name, ifnum);
 		return NSS_BR_PORT;
+	}
 	/* The bridge forwards no more than the port takes, and a VLAN port
 	 * may take less than the device under it.
 	 */
@@ -357,7 +374,7 @@ static unsigned int nss_br_hook(void *priv, struct sk_buff *skb,
 	u16 vid, vtpid, vlan;
 	struct nss_br_conn *e;
 	struct nf_conn *ct;
-	bool kick = false, compare;
+	bool kick = false, compare, flooded;
 	int dir, why;
 	u8 proto, tcp = TCP_CONNTRACK_ESTABLISHED;
 
@@ -402,10 +419,22 @@ static unsigned int nss_br_hook(void *priv, struct sk_buff *skb,
 		return NF_ACCEPT;
 
 	vlan = nss_br_vlan(skb, br, state->out);
+	/* A bridge forwarding a frame still tagged carries a VLAN it does not
+	 * know of, flooded to it from the VLAN's own bridge on top; the rule
+	 * comes from the frames that bridge forwards.
+	 */
+	if (skb_vlan_tag_present(skb) && !vlan) {
+		if (nss_br_trace)
+			pr_info_ratelimited("nss-br: tag %#x %s -> %s\n",
+					    skb_vlan_tag_get(skb), state->in->name,
+					    state->out->name);
+		return NF_ACCEPT;
+	}
 	why = compare ? NSS_BR_WHY_MAX :
 			nss_br_check(skb, ct, state, br, vlan, rin, rout, &in);
 	/* A SYN may be flooded to a port that is refused. */
-	if (why != NSS_BR_WHY_MAX && tcp != TCP_CONNTRACK_ESTABLISHED) {
+	flooded = tcp != TCP_CONNTRACK_ESTABLISHED || why == NSS_BR_ELSEWHERE;
+	if (why != NSS_BR_WHY_MAX && flooded) {
 		why = NSS_BR_WHY_MAX;
 		compare = true;
 	}
@@ -434,10 +463,10 @@ static unsigned int nss_br_hook(void *priv, struct sk_buff *skb,
 	if (e->state != NSS_BR_LEARN || e->moved)
 		goto out;
 
-	/* The VLAN of a SYN that was flooded may be another port's. */
+	/* The VLAN of a frame that was flooded may be another port's. */
 	if (why == NSS_BR_WHY_MAX &&
 	    nss_br_twice(e, dir, skb, state->in, br,
-			 tcp == TCP_CONNTRACK_ESTABLISHED ? vlan : e->vlan)) {
+			 flooded ? e->vlan : vlan)) {
 		why = NSS_BR_TWICE;
 		/* Not learned again when an end station moves. */
 		e->seen = 0;
@@ -631,6 +660,10 @@ static bool nss_br_resolve(struct nss_br_conn *e)
 		}
 		rtnl_unlock();
 		if (ifnum < 0) {
+			if (nss_br_trace)
+				pr_info_ratelimited("nss-br: behind %s mac %pM port %s ifnum %d\n",
+						    br ? br->name : "?", e->smac[d],
+						    port ? port->name : "-", ifnum);
 			nss_br_why[NSS_BR_PORT]++;
 			WRITE_ONCE(e->state, NSS_BR_SKIP);
 			return false;
