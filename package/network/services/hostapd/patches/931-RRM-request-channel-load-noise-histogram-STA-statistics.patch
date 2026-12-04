@@ -1,0 +1,294 @@
+From: Mihai Vultur
+Subject: [PATCH] RRM: request channel load, noise histogram, STA statistics and transmit stream measurements
+
+An AP can ask an associated station for a beacon report, an LCI, a range
+or a link measurement, but not for the other measurements that 802.11k
+defines and that stations announce in their RM Enabled Capabilities: the
+load of a channel as the station sees it, its noise histogram, its
+transmit and receive counters, or the delay and loss of a traffic
+stream. A controller that wants the station's side of the link has no
+way to ask.
+
+Add REQ_MEASUREMENT <addr> <type> <req_mode> <request hexdump>, for the
+channel load (3), noise histogram (4), STA statistics (7) and transmit
+stream/category (9) types: the request fields are passed as they go on
+the air (IEEE Std 802.11-2020, 9.4.2.21), as REQ_BEACON takes them, and
+a station that did not announce the type is refused before anything is
+sent. Their reports are handed to control interface monitors, not to the
+log, as MEASURE-RESP-RX <addr> <token> <type> <report mode> <report>.
+The request layouts follow the measurement requests of Intel's hostapd
+2.6 for its WAVE APs (BSD).
+---
+--- a/hostapd/ctrl_iface.c
++++ b/hostapd/ctrl_iface.c
+@@ -3375,6 +3375,41 @@
+ }
+ 
+ 
++/* REQ_MEASUREMENT <addr> <type> <req_mode> <request hexdump> */
++static int hostapd_ctrl_iface_req_measurement(struct hostapd_data *hapd,
++					      const char *cmd, char *reply,
++					      size_t reply_size)
++{
++	u8 addr[ETH_ALEN];
++	const char *pos;
++	char *end;
++	struct wpabuf *req;
++	long type;
++	int req_mode, ret;
++
++	if (hwaddr_aton(cmd, addr))
++		return -1;
++	pos = os_strchr(cmd, ' ');
++	if (!pos)
++		return -1;
++	type = strtol(pos + 1, &end, 10);
++	if (end == pos + 1 || *end != ' ' || type < 0 || type > 255)
++		return -1;
++	req_mode = hex2byte(end + 1);
++	if (req_mode < 0 || end[3] != ' ')
++		return -1;
++	req = wpabuf_parse_bin(end + 4);
++	if (!req)
++		return -1;
++
++	ret = hostapd_send_measurement_req(hapd, addr, type, req_mode, req);
++	wpabuf_free(req);
++	if (ret >= 0)
++		ret = os_snprintf(reply, reply_size, "%d", ret);
++	return ret;
++}
++
++
+ static int hostapd_ctrl_iface_req_link_measurement(struct hostapd_data *hapd,
+ 						   const char *cmd, char *reply,
+ 						   size_t reply_size)
+@@ -4584,6 +4619,9 @@
+ 	} else if (os_strncmp(buf, "REQ_LINK_MEASUREMENT ", 21) == 0) {
+ 		reply_len = hostapd_ctrl_iface_req_link_measurement(
+ 			hapd, buf + 21, reply, reply_size);
++	} else if (os_strncmp(buf, "REQ_MEASUREMENT ", 16) == 0) {
++		reply_len = hostapd_ctrl_iface_req_measurement(
++			hapd, buf + 16, reply, reply_size);
+ 	} else if (os_strcmp(buf, "DRIVER_FLAGS") == 0) {
+ 		reply_len = hostapd_ctrl_driver_flags(hapd->iface, reply,
+ 						      reply_size);
+--- a/hostapd/hostapd_cli.c
++++ b/hostapd/hostapd_cli.c
+@@ -1736,6 +1736,13 @@
+ }
+ 
+ 
++static int hostapd_cli_cmd_req_measurement(struct wpa_ctrl *ctrl, int argc,
++					   char *argv[])
++{
++	return hostapd_cli_cmd(ctrl, "REQ_MEASUREMENT", 4, argc, argv);
++}
++
++
+ static int hostapd_cli_cmd_reload_wpa_psk(struct wpa_ctrl *ctrl, int argc,
+ 					  char *argv[])
+ {
+@@ -2017,6 +2024,8 @@
+ 	  "<addr> [req_mode=] <measurement request hexdump>  = send a Beacon report request to a station" },
+ 	{ "req_link_measurement", hostapd_cli_cmd_req_link_measurement, NULL,
+ 	  "<addr> = send a link measurement report request to a station"},
++	{ "req_measurement", hostapd_cli_cmd_req_measurement, NULL,
++	  "<addr> <type> <req_mode> <measurement request hexdump> = send a channel load, noise histogram, STA statistics or transmit stream measurement request to a station" },
+ 	{ "reload_wpa_psk", hostapd_cli_cmd_reload_wpa_psk, NULL,
+ 	  "= reload wpa_psk_file only" },
+ #ifdef CONFIG_IEEE80211R_AP
+--- a/src/ap/hostapd.h
++++ b/src/ap/hostapd.h
+@@ -472,6 +472,7 @@
+ 	u8 lci_req_token;
+ 	u8 range_req_token;
+ 	u8 link_measurement_req_token;
++	u8 measurement_req_token;
+ 	unsigned int lci_req_active:1;
+ 	unsigned int range_req_active:1;
+ 	unsigned int link_mesr_req_active:1;
+--- a/src/ap/rrm.c
++++ b/src/ap/rrm.c
+@@ -95,6 +95,27 @@
+ }
+ 
+ 
++static void hostapd_handle_measure_report(struct hostapd_data *hapd,
++					  const u8 *addr, u8 token, u8 type,
++					  u8 rep_mode, const u8 *pos,
++					  size_t len)
++{
++	char report[2 * 255 + 1];
++
++	/* Skip the Measurement Token, Measurement Report Mode and Type */
++	if (len < 3)
++		return;
++	pos += 3;
++	len -= 3;
++	report[0] = '\0';
++	if (wpa_snprintf_hex(report, sizeof(report), pos, len) < 0)
++		return;
++	wpa_msg_ctrl(hapd->msg_ctx, MSG_INFO,
++		     MEASURE_RESP_RX MACSTR " %u %u %02x %s",
++		     MAC2STR(addr), token, type, rep_mode, report);
++}
++
++
+ static void hostapd_handle_radio_msmt_report(struct hostapd_data *hapd,
+ 					     const u8 *buf, size_t len)
+ {
+@@ -127,6 +148,14 @@
+ 			hostapd_handle_beacon_report(hapd, mgmt->sa, token,
+ 						     rep_mode, ie + 2, ie[1]);
+ 			break;
++		case MEASURE_TYPE_CHANNEL_LOAD:
++		case MEASURE_TYPE_NOISE_HIST:
++		case MEASURE_TYPE_STA_STATISTICS:
++		case MEASURE_TYPE_TRANSMIT_STREAM:
++			hostapd_handle_measure_report(hapd, mgmt->sa, token,
++						      ie[4], rep_mode, ie + 2,
++						      ie[1]);
++			break;
+ 		default:
+ 			wpa_printf(MSG_DEBUG,
+ 				   "Measurement report type %u is not supported",
+@@ -720,6 +749,100 @@
+ }
+ 
+ 
++/* The RM Enabled Capabilities bit, in its second octet, that says a STA makes
++ * a measurement of this type; 0 for a type sent by its own request function. */
++static u8 hostapd_measurement_capa(u8 type)
++{
++	switch (type) {
++	case MEASURE_TYPE_CHANNEL_LOAD:
++		return WLAN_RRM_CAPS_CHANNEL_LOAD;
++	case MEASURE_TYPE_NOISE_HIST:
++		return WLAN_RRM_CAPS_NOISE_HISTOGRAM;
++	case MEASURE_TYPE_STA_STATISTICS:
++		return WLAN_RRM_CAPS_STATISTICS_MEASUREMENT;
++	case MEASURE_TYPE_TRANSMIT_STREAM:
++		return WLAN_RRM_CAPS_TRANSMIT_STREAM;
++	default:
++		return 0;
++	}
++}
++
++
++/*
++ * Send a Radio Measurement Request of a channel load, noise histogram, STA
++ * statistics or transmit stream/category measurement: @req is the request
++ * as IEEE Std 802.11-2020, 9.4.2.21 lays it out for the type, from its first
++ * field (the Operating Class of a channel load request, for one) through its
++ * optional subelements. The report comes back as a MEASURE_RESP_RX event.
++ */
++int hostapd_send_measurement_req(struct hostapd_data *hapd, const u8 *addr,
++				 u8 type, u8 req_mode, const struct wpabuf *req)
++{
++	struct wpabuf *buf;
++	struct sta_info *sta = ap_get_sta(hapd, addr);
++	u8 capa = hostapd_measurement_capa(type);
++	int ret;
++
++	if (!capa) {
++		wpa_printf(MSG_INFO,
++			   "Measurement request: type %u is not sent here",
++			   type);
++		return -1;
++	}
++
++	/* Category, Action, Dialog Token, Number of Repetitions (2), and the
++	 * Measurement Request element: Element ID, Length, Measurement Token,
++	 * Measurement Request Mode and Type before @req */
++	if (wpabuf_len(req) > 255 - 3) {
++		wpa_printf(MSG_INFO, "Measurement request: request too long");
++		return -1;
++	}
++
++	if (!sta || !(sta->flags & WLAN_STA_AUTHORIZED)) {
++		wpa_printf(MSG_INFO,
++			   "Measurement request: " MACSTR " is not connected",
++			   MAC2STR(addr));
++		return -1;
++	}
++
++	if (!(sta->rrm_enabled_capa[1] & capa)) {
++		wpa_printf(MSG_INFO,
++			   "Measurement request: " MACSTR
++			   " does not support measurement type %u",
++			   MAC2STR(addr), type);
++		return -1;
++	}
++
++	buf = wpabuf_alloc(5 + 5 + wpabuf_len(req));
++	if (!buf)
++		return -1;
++
++	hapd->measurement_req_token++;
++	if (!hapd->measurement_req_token)
++		hapd->measurement_req_token++;
++
++	wpabuf_put_u8(buf, WLAN_ACTION_RADIO_MEASUREMENT);
++	wpabuf_put_u8(buf, WLAN_RRM_RADIO_MEASUREMENT_REQUEST);
++	wpabuf_put_u8(buf, hapd->measurement_req_token);
++	wpabuf_put_le16(buf, 0); /* Number of Repetitions */
++
++	wpabuf_put_u8(buf, WLAN_EID_MEASURE_REQUEST);
++	wpabuf_put_u8(buf, 3 + wpabuf_len(req));
++	wpabuf_put_u8(buf, 1); /* Measurement Token */
++	wpabuf_put_u8(buf, req_mode);
++	wpabuf_put_u8(buf, type);
++	wpabuf_put_buf(buf, req);
++
++	ret = hostapd_drv_send_action(hapd, hapd->iface->freq, 0, addr,
++				      wpabuf_head(buf), wpabuf_len(buf));
++	wpabuf_free(buf);
++	if (ret < 0)
++		return ret;
++
++	return hapd->measurement_req_token;
++}
++
++
+ void hostapd_rrm_beacon_req_tx_status(struct hostapd_data *hapd,
+ 				      const struct ieee80211_mgmt *mgmt,
+ 				      size_t len, int ok)
+--- a/src/ap/rrm.h
++++ b/src/ap/rrm.h
+@@ -29,6 +29,8 @@
+ void hostapd_rrm_beacon_req_tx_status(struct hostapd_data *hapd,
+ 				      const struct ieee80211_mgmt *mgmt,
+ 				      size_t len, int ok);
++int hostapd_send_measurement_req(struct hostapd_data *hapd, const u8 *addr,
++				 u8 type, u8 req_mode, const struct wpabuf *req);
+ int hostapd_send_link_measurement_req(struct hostapd_data *hapd,
+ 				      const u8 *addr);
+ 
+--- a/src/common/ieee802_11_defs.h
++++ b/src/common/ieee802_11_defs.h
+@@ -825,7 +825,11 @@
+ #define WLAN_RRM_CAPS_BEACON_REPORT_ACTIVE BIT(5)
+ #define WLAN_RRM_CAPS_BEACON_REPORT_TABLE BIT(6)
+ /* byte 2 (out of 5) */
++#define WLAN_RRM_CAPS_CHANNEL_LOAD BIT(1)
++#define WLAN_RRM_CAPS_NOISE_HISTOGRAM BIT(2)
++#define WLAN_RRM_CAPS_STATISTICS_MEASUREMENT BIT(3)
+ #define WLAN_RRM_CAPS_LCI_MEASUREMENT BIT(4)
++#define WLAN_RRM_CAPS_TRANSMIT_STREAM BIT(6)
+ /* byte 5 (out of 5) */
+ #define WLAN_RRM_CAPS_FTM_RANGE_REPORT BIT(2)
+ #define WLAN_RRM_CAPS_CIVIC_LOCATION_MEASUREMENT BIT(3)
+--- a/src/common/wpa_ctrl.h
++++ b/src/common/wpa_ctrl.h
+@@ -452,6 +452,10 @@
+ /* parameters: <STA address> <dialog token> <link measurement report> */
+ #define LINK_MSR_RESP_RX "LINK-MSR-RESP-RX "
+ 
++/* parameters: <STA address> <dialog token> <measurement type> <report mode>
++ * <measurement report> */
++#define MEASURE_RESP_RX "MEASURE-RESP-RX "
++
+ /* PMKSA cache entry added; parameters: <BSSID> <network_id> */
+ #define PMKSA_CACHE_ADDED "PMKSA-CACHE-ADDED "
+ /* PMKSA cache entry removed; parameters: <BSSID> <network_id> */
