@@ -392,6 +392,28 @@ static void nss_br_push(struct nss_br_conn *e)
 /* What one pushed connection needs: a refreshed entry while the firmware
  * reports traffic, or the reason it goes.
  */
+/* The firmware number of the port a direction arrives on, as the rule was
+ * pushed with it: a VLAN port is the device under it (nss_br_check), so
+ * asking for the VLAN device itself always answered "gone", and every
+ * connection over one was torn down and pushed again on every pass.
+ */
+static int nss_br_port_ifnum(int ifindex, u32 *mtu)
+{
+	struct net_device *dev;
+	u16 vid, vtpid;
+	int ifnum = -ENODEV;
+
+	rcu_read_lock();
+	dev = dev_get_by_index_rcu(&init_net, ifindex);
+	if (dev)
+		dev = nss_br_real(dev, &vid, &vtpid);
+	if (dev)
+		ifnum = nss_flow_ifnum(nss_br_core, dev->ifindex, mtu);
+	rcu_read_unlock();
+
+	return ifnum;
+}
+
 static int nss_br_keep(struct nss_br_conn *e)
 {
 	unsigned long used;
@@ -399,7 +421,7 @@ static int nss_br_keep(struct nss_br_conn *e)
 	int d;
 
 	for (d = 0; d < IP_CT_DIR_MAX; d++)
-		if (nss_flow_ifnum(nss_br_core, e->ifindex[d], &mtu) !=
+		if (nss_br_port_ifnum(READ_ONCE(e->ifindex[d]), &mtu) !=
 		    e->dir[d].ifnum)
 			return NSS_BR_GONE;
 
