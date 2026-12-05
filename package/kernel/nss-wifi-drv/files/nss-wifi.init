@@ -98,6 +98,11 @@ start_service() {
 		return 0
 	fi
 	echo 2 > /sys/module/ath11k/parameters/frame_mode 2>/dev/null
+	#   uci add_list nss-wifi.general.ath11k_param='atf=1'
+	for param in $(uci -q get nss-wifi.general.ath11k_param); do
+		echo "${param#*=}" > "/sys/module/ath11k/parameters/${param%%=*}" 2>/dev/null &&
+			logger -t nss-wifi "ath11k $param"
+	done
 	modprobe ath11k_ahb 2>/dev/null
 	modprobe ath11k_pci 2>/dev/null
 
