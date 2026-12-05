@@ -462,7 +462,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
 @@ -7138,11 +7138,40 @@ static int ath11k_mac_config_mon_status_default(struct ath11k *ar, bool enable)
- 	return ret;
+ 	arsta->last_txrate = arsta->txrate;
  }
  
 +/*

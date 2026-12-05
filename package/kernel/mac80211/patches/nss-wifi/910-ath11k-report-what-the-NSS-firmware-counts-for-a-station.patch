@@ -15,7 +15,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 --- a/drivers/net/wireless/ath/ath11k/core.h
 +++ b/drivers/net/wireless/ath/ath11k/core.h
 @@ -576,6 +576,12 @@ struct ath11k_sta {
- 	struct rate_info last_txrate;
+ 	u8 txrate_low;
  	/* set only while the NSS firmware takes the data frames */
  	struct rate_info rxrate;
 +	u64 nss_tx_packets;
