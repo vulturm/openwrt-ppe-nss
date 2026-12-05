@@ -23,11 +23,11 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 +	bool nss_vlan;
 +	int nss_vlan_ifnum;
  	u8 ptk_clear_idx;
+ 	u8 ptk_clear_keylen;
  	u32 ptk_clear_cipher;
- 
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
-@@ -2583,6 +2583,35 @@ void ath11k_dp_rx_from_nss(struct ath11k *ar, struct sk_buff *msdu,
+@@ -2629,6 +2629,35 @@ void ath11k_dp_rx_from_nss(struct ath11k
  	ath11k_dp_rx_deliver_msdu(ar, napi, msdu, &rx_status);
  }
  
@@ -63,7 +63,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  /* The NSS firmware hands up a frame the hardware did not decapsulate, such
   * as a block ack request, on the same path as ethernet. It goes to mac80211
   * as on the host's own receive path.
-@@ -2606,12 +2635,14 @@ bool ath11k_dp_rx_nss_80211(void *priv, struct net_device *dev,
+@@ -2652,13 +2681,15 @@ bool ath11k_dp_rx_nss_80211(void *priv,
  	case DP_RX_DECAP_TYPE_ETHERNET2_DIX:
  		if (ehdr->h_proto == cpu_to_be16(ETH_P_PAE))
  			break;
@@ -74,11 +74,12 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	}
  
  	vif = wdev_to_ieee80211_vif(dev->ieee80211_ptr);
-+	if (vif)
-+		vif = ieee80211_vif_bss(vif);
  	if (vif)
++		vif = ieee80211_vif_bss(vif);
++	if (vif)
  		ath11k_dp_rx_from_nss(ath11k_vif_to_arvif(vif)->ar, msdu, napi);
  	else
+ 		dev_kfree_skb_any(msdu);
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
 @@ -5,6 +5,7 @@
@@ -89,7 +90,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  #include <linux/soc/qcom/nss_wifi.h>
  /* nss_wifi_vdev_security() */
  #include <net/cfg80211.h>
-@@ -3539,7 +3540,8 @@ static void ath11k_nss_vdev_isolate(struct ath11k_vif *arvif,
+@@ -3539,7 +3540,8 @@ static void ath11k_nss_vdev_isolate(stru
  				    struct ieee80211_vif *vif)
  {
  	struct wireless_dev *wdev = ieee80211_vif_to_wdev(vif);
@@ -99,7 +100,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	int ret;
  
  	if (arvif->nss_ifnum < 0 || vif->type != NL80211_IFTYPE_AP)
-@@ -3559,6 +3561,62 @@ static void ath11k_nss_vdev_isolate(struct ath11k_vif *arvif,
+@@ -3559,6 +3561,62 @@ static void ath11k_nss_vdev_isolate(stru
  	arvif->nss_ifnum = -1;
  }
  
@@ -162,7 +163,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  static void ath11k_mac_op_bss_info_changed(struct ieee80211_hw *hw,
  					   struct ieee80211_vif *vif,
  					   struct ieee80211_bss_conf *info,
-@@ -6668,6 +6726,15 @@ static bool ath11k_mac_qos_null_over_wmi(struct ath11k *ar,
+@@ -6677,6 +6735,15 @@ static bool ath11k_mac_qos_null_over_wmi
  			ar->ab->wmi_ab.svc_map);
  }
  
@@ -178,7 +179,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  static int ath11k_mac_tx(struct ieee80211_hw *hw,
  			 struct ieee80211_tx_control *control,
  			 struct sk_buff *skb)
-@@ -6752,6 +6819,15 @@ static int ath11k_mac_tx(struct ieee80211_hw *hw,
+@@ -6761,6 +6828,15 @@ static int ath11k_mac_tx(struct ieee8021
  	if (ar->ab->nss_offload && !ath11k_nss_host_tx) {
  		struct sk_buff *orig = skb;
  
@@ -194,7 +195,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  		if (!(info_flags & IEEE80211_TX_CTL_HW_80211_ENCAP) &&
  		    ieee80211_data_to_8023(skb, hdr->addr1,
  					   vif->type == NL80211_IFTYPE_STATION ?
-@@ -6774,7 +6850,8 @@ static int ath11k_mac_tx(struct ieee80211_hw *hw,
+@@ -6783,7 +6859,8 @@ static int ath11k_mac_tx(struct ieee8021
  				return 0;
  		}
  
@@ -204,7 +205,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  			if (skb == orig)
  				ieee80211_free_txskb(ar->hw, skb);
  			else
-@@ -10370,6 +10447,7 @@ static int ath11k_mac_op_sta_state(struct ieee80211_hw *hw,
+@@ -10361,6 +10438,7 @@ static int ath11k_mac_op_sta_state(struc
  	if (old_state == IEEE80211_STA_NOTEXIST &&
  	    new_state == IEEE80211_STA_NONE) {
  		memset(arsta, 0, sizeof(*arsta));
@@ -212,7 +213,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  		arsta->arvif = arvif;
  		arsta->peer_ps_state = WMI_PEER_PS_STATE_DISABLED;
  		INIT_WORK(&arsta->update_wk, ath11k_sta_rc_update_wk);
-@@ -10435,6 +10513,7 @@ static int ath11k_mac_op_sta_state(struct ieee80211_hw *hw,
+@@ -10426,6 +10504,7 @@ static int ath11k_mac_op_sta_state(struc
  		 */
  		if (ar->ab->nss_offload && peer_id)
  			nss_wifi_peer_authorize(ar->ab->nss_soc, peer_id, true);
@@ -220,7 +221,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  
  		if (vif->type == NL80211_IFTYPE_STATION && arvif->is_up) {
  			ret = ath11k_wmi_set_peer_param(ar, sta->addr,
-@@ -10484,6 +10563,7 @@ static int ath11k_mac_op_sta_state(struct ieee80211_hw *hw,
+@@ -10475,6 +10554,7 @@ static int ath11k_mac_op_sta_state(struc
  
  		if (ar->ab->nss_offload && peer_id)
  			nss_wifi_peer_authorize(ar->ab->nss_soc, peer_id, false);
@@ -228,7 +229,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	} else if (old_state == IEEE80211_STA_ASSOC &&
  		   new_state == IEEE80211_STA_AUTH &&
  		   (vif->type == NL80211_IFTYPE_AP ||
-@@ -11305,6 +11385,7 @@ static int __ath11k_mac_register(struct ath11k *ar)
+@@ -11313,6 +11393,7 @@ static int __ath11k_mac_register(struct
  			NL80211_EXT_FEATURE_CONTROL_PORT_OVER_NL80211_TX_STATUS;
  
  		ar->hw->wiphy->ext_features[ft / 8] &= ~BIT(ft % 8);
@@ -236,7 +237,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	}
  
  	ret = ieee80211_register_hw(ar->hw);
-@@ -11313,13 +11394,8 @@ static int __ath11k_mac_register(struct ath11k *ar)
+@@ -11321,13 +11402,8 @@ static int __ath11k_mac_register(struct
  		goto err_free_if_combs;
  	}
  
