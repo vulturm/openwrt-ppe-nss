@@ -1491,6 +1491,7 @@ static int nss_probe(struct platform_device *pdev)
 			    &nss_mesh_fops);
 	debugfs_create_file("redir", 0400, core->debugfs, core,
 			    &nss_redir_fops);
+	nss_shaper_debugfs(core);
 
 	return 0;
 }

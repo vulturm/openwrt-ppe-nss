@@ -512,6 +512,10 @@ enum nss_wifili_ext {
 enum nss_wifili_ext nss_wifili_vdev_ext(u32 if_num, struct net_device *dev,
 					struct sk_buff *skb);
 bool nss_wifili_vdev_is(u32 if_num);
+int nss_wifili_vdev_if_num(const struct net_device *dev);
+void nss_shaper_debugfs(struct nss_core *core);
+void nss_shaper_vdev_gone(struct nss_core *core, int if_num);
+void nss_shaper_core_gone(struct nss_core *core);
 void nss_wifili_ext_print(struct seq_file *s);
 void nss_wifili_me_print(struct seq_file *s);
 void nss_wifili_me_exit(void);
