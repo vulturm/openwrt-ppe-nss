@@ -1,0 +1,93 @@
+From: Julius Bairaktaris <julius@bairaktaris.de>
+Subject: [PATCH] wifi: ath11k: replace a pairwise key in place (v1 -> v2)
+
+Bring 992 (v1 of this patch) to the v2 posted to ath-next: keep the old
+pairwise key only for an authorized station, so a key hostapd removes
+for a leaving station after closing its port is cleared at once instead
+of staying in the firmware until the peer goes; clear a kept key with
+its length; drop a TKIP fragment chain completed while the host holds no
+key for the peer, as its MIC cannot be checked; advertise
+NL80211_EXT_FEATURE_CAN_REPLACE_PTK0 only outside raw mode, where
+mac80211 assigns the PN itself.
+
+Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+---
+  drivers/net/wireless/ath/ath11k/core.h  |  1 +
+  drivers/net/wireless/ath/ath11k/dp_rx.c |  4 ++++
+  drivers/net/wireless/ath/ath11k/mac.c   | 20 +++++++++++++-------
+ 3 files changed, 18 insertions(+), 7 deletions(-)
+
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -585,6 +585,7 @@ struct ath11k_sta {
+ 	 */
+ 	bool ptk_clear_pending;
+ 	u8 ptk_clear_idx;
++	u8 ptk_clear_keylen;
+ 	u32 ptk_clear_cipher;
+ 
+ 	/* Protected with ar->data_lock */
+--- a/drivers/net/wireless/ath/ath11k/dp_rx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
+@@ -3353,6 +3353,10 @@ static int ath11k_dp_rx_h_verify_tkip_mi
+ 		key_idx = peer->mcast_keyidx;
+ 
+ 	key_conf = peer->keys[key_idx];
++	if (!key_conf) {
++		dev_kfree_skb_any(msdu);
++		return -ENOKEY;
++	}
+ 
+ 	data = msdu->data + head_len;
+ 	data_len = msdu->len - head_len - tail_len;
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -4517,6 +4517,7 @@ static int ath11k_mac_clear_ptk(struct a
+ 	struct ieee80211_key_conf key = {
+ 		.cipher = arsta->ptk_clear_cipher,
+ 		.keyidx = arsta->ptk_clear_idx,
++		.keylen = arsta->ptk_clear_keylen,
+ 		.flags = IEEE80211_KEY_FLAG_PAIRWISE,
+ 	};
+ 	int ret;
+@@ -4650,12 +4651,12 @@ static int ath11k_mac_op_set_key(struct
+ 	 * every unicast frame to the peer. mac80211 replaces a PTK by
+ 	 * DISABLE_KEY on the old key and SET_KEY on the new one, so keep
+ 	 * the old key until the new one overwrites it in place. Frames
+-	 * queued in the hardware leave with the old key or the new one,
+-	 * never in the clear. A removal not followed by an install is
+-	 * completed when the port closes, and peer deletion drops the
+-	 * key with the peer.
++	 * queued in the hardware leave with the old key or the new one.
++	 * Only an authorized station gets a rekey, and a removal not
++	 * followed by an install is completed when its port closes.
+ 	 */
+-	keep_ptk = sta && flags == WMI_KEY_PAIRWISE && cmd == DISABLE_KEY;
++	keep_ptk = sta && flags == WMI_KEY_PAIRWISE && cmd == DISABLE_KEY &&
++		   peer->is_authorized;
+ 
+ 	if (!keep_ptk &&
+ 	    (flags == WMI_KEY_PAIRWISE || cmd == SET_KEY || is_ap_with_no_sta)) {
+@@ -4711,6 +4712,7 @@ static int ath11k_mac_op_set_key(struct
+ 		if (flags == WMI_KEY_PAIRWISE) {
+ 			arsta->ptk_clear_pending = keep_ptk;
+ 			arsta->ptk_clear_idx = key->keyidx;
++			arsta->ptk_clear_keylen = key->keylen;
+ 			arsta->ptk_clear_cipher = key->cipher;
+ 		}
+ 
+@@ -10819,8 +10821,12 @@ static int __ath11k_mac_register(struct
+ 	wiphy_ext_feature_set(ar->hw->wiphy,
+ 			      NL80211_EXT_FEATURE_AIRTIME_FAIRNESS);
+ 	wiphy_ext_feature_set(ar->hw->wiphy, NL80211_EXT_FEATURE_STA_TX_PWR);
+-	wiphy_ext_feature_set(ar->hw->wiphy,
+-			      NL80211_EXT_FEATURE_CAN_REPLACE_PTK0);
++	/* In raw mode mac80211 assigns the PN, which the hardware must not
++	 * encrypt with a newer key
++	 */
++	if (!test_bit(ATH11K_FLAG_RAW_MODE, &ab->dev_flags))
++		wiphy_ext_feature_set(ar->hw->wiphy,
++				      NL80211_EXT_FEATURE_CAN_REPLACE_PTK0);
+ 	if (test_bit(WMI_TLV_SERVICE_BSS_COLOR_OFFLOAD,
+ 		     ar->ab->wmi_ab.svc_map)) {
+ 		wiphy_ext_feature_set(ar->hw->wiphy,
