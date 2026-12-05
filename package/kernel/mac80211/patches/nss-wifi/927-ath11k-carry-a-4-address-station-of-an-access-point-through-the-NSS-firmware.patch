@@ -682,7 +682,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		   new_state == IEEE80211_STA_AUTH &&
  		   (vif->type == NL80211_IFTYPE_AP ||
 @@ -10650,6 +10795,7 @@ static int ath11k_mac_op_sta_state(struc
- 	     test_bit(ATH11K_FLAG_CRASH_FLUSH, &ar->ab->dev_flags)))
+ 	if (new_state < old_state)
  		ret = 0;
  
 +out:
