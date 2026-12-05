@@ -1,0 +1,109 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: report a wide PPDU's signal over all its subchannels
+
+On IPQ8074 the PHYRX_RSSI_LEGACY rssi_comb is the combined RSSI of the
+primary 20 MHz alone, so a station sending 80 MHz PPDUs reads 6 dB
+weaker than its beacons on the same link. The TLV's receive bandwidth
+reads 20 MHz on those PPDUs too, so add the power each chain reports
+on its other 20 MHz subchannels instead, averaged over the chains.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+diff --git a/drivers/net/wireless/ath/ath11k/core.c b/drivers/net/wireless/ath/ath11k/core.c
+index bd09e1f..d35b975 100644
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -207,6 +207,7 @@ static struct ath11k_hw_params ath11k_hw_params[] = {
+ 		.supports_dynamic_smps_6ghz = false,
+ 		.alloc_cacheable_memory = true,
+ 		.supports_rssi_stats = false,
++		.rssi_comb_pri20_only = true,
+ 		.fw_wmi_diag_event = false,
+ 		.current_cc_support = false,
+ 		.dbr_debug_support = true,
+diff --git a/drivers/net/wireless/ath/ath11k/hal_rx.c b/drivers/net/wireless/ath/ath11k/hal_rx.c
+index af73eec..29b323a 100644
+--- a/drivers/net/wireless/ath/ath11k/hal_rx.c
++++ b/drivers/net/wireless/ath/ath11k/hal_rx.c
+@@ -871,6 +871,47 @@ static u16 ath11k_hal_rx_mpduinfo_get_peerid(struct ath11k_base *ab,
+ 	return ab->hw_params.hw_ops->mpdu_info_get_peerid(mpdu_info);
+ }
+ 
++static const u8 ath11k_hal_rx_db_sum_gain[] = { 3, 3, 2, 2, 1, 1, 1, 1, 1 };
++
++/* The power of two signals given in dB, to 1 dB */
++static int ath11k_hal_rx_db_sum(int a, int b)
++{
++	unsigned int d = abs(a - b);
++
++	return max(a, b) +
++	       (d < ARRAY_SIZE(ath11k_hal_rx_db_sum_gain) ? ath11k_hal_rx_db_sum_gain[d] : 0);
++}
++
++/* The dB a PPDU carries over its primary 20 MHz, from each chain's 20 MHz
++ * subchannels and averaged over the chains: rssi_comb is the primary alone.
++ */
++static int
++ath11k_hal_rx_rssi_wide_gain(const struct hal_rx_phyrx_rssi_legacy_info *rssi)
++{
++	int i, sub, chains = 0, gain = 0;
++
++	for (i = 0; i < HAL_RX_MAX_NSS; i++) {
++		u64 subs = __le32_to_cpu(rssi->preamble[i].rssi_2040) |
++			   (u64)__le32_to_cpu(rssi->preamble[i].rssi_80) << 32;
++		u8 pri = subs & 0xff;
++		int total = (s8)pri;
++
++		if (pri == HAL_RX_PHYRX_RSSI_INVALID)
++			continue;
++
++		for (sub = 1; sub < 8; sub++) {
++			u8 v = (subs >> (8 * sub)) & 0xff;
++
++			if (v != HAL_RX_PHYRX_RSSI_INVALID)
++				total = ath11k_hal_rx_db_sum(total, (s8)v);
++		}
++		gain += total - (s8)pri;
++		chains++;
++	}
++
++	return chains ? gain / chains : 0;
++}
++
+ static enum hal_rx_mon_status
+ ath11k_hal_rx_parse_mon_status_tlv(struct ath11k_base *ab,
+ 				   struct hal_rx_mon_ppdu_info *ppdu_info,
+@@ -1459,6 +1500,9 @@ ath11k_hal_rx_parse_mon_status_tlv(struct ath11k_base *ab,
+ 			FIELD_GET(HAL_RX_PHYRX_RSSI_LEGACY_INFO_INFO0_RSSI_COMB,
+ 				  __le32_to_cpu(rssi->info0));
+ 
++		if (ab->hw_params.rssi_comb_pri20_only && !db2dbm)
++			ppdu_info->rssi_comb += ath11k_hal_rx_rssi_wide_gain(rssi);
++
+ 		if (db2dbm) {
+ 			for (i = 0; i < ARRAY_SIZE(rssi->preamble); i++) {
+ 				ppdu_info->rssi_chain_pri20[i] =
+diff --git a/drivers/net/wireless/ath/ath11k/hal_rx.h b/drivers/net/wireless/ath/ath11k/hal_rx.h
+index 475807b..cdb42b5 100644
+--- a/drivers/net/wireless/ath/ath11k/hal_rx.h
++++ b/drivers/net/wireless/ath/ath11k/hal_rx.h
+@@ -395,6 +395,7 @@ struct hal_rx_he_sig_b2_ofdma_info {
+ #define HAL_RX_PHYRX_RSSI_LEGACY_INFO_INFO0_RSSI_COMB	GENMASK(15, 8)
+ 
+ #define HAL_RX_PHYRX_RSSI_PREAMBLE_PRI20	GENMASK(7, 0)
++#define HAL_RX_PHYRX_RSSI_INVALID		0x80
+ 
+ struct hal_rx_phyrx_chain_rssi {
+ 	__le32 rssi_2040;
+diff --git a/drivers/net/wireless/ath/ath11k/hw.h b/drivers/net/wireless/ath/ath11k/hw.h
+index f5db35a..5abccf6 100644
+--- a/drivers/net/wireless/ath/ath11k/hw.h
++++ b/drivers/net/wireless/ath/ath11k/hw.h
+@@ -209,6 +209,7 @@ struct ath11k_hw_params {
+ 	bool supports_dynamic_smps_6ghz;
+ 	bool alloc_cacheable_memory;
+ 	bool supports_rssi_stats;
++	bool rssi_comb_pri20_only;
+ 	bool fw_wmi_diag_event;
+ 	bool current_cc_support;
+ 	bool dbr_debug_support;
