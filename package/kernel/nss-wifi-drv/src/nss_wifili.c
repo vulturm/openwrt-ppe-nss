@@ -1342,6 +1342,7 @@ static void nss_wifili_vdev_release(struct nss_core *core, int i)
 	 */
 	clear_bit(if_num, nss_wifili_vdev_on);
 	clear_bit(if_num, nss_wifili_vdev_live);
+	nss_shaper_vdev_gone(core, if_num);
 	nss_wifili_vdev_stats_clear(if_num);
 	if (rcu_replace_pointer(core->iface[if_num], NULL, true)) {
 		synchronize_rcu();
@@ -2285,6 +2286,16 @@ bool nss_wifili_rx_80211(u32 if_num, struct net_device *dev,
 	rx = READ_ONCE(soc->desc.rx_80211);
 
 	return rx && rx(soc->desc.priv, dev, skb, napi);
+}
+
+int nss_wifili_vdev_if_num(const struct net_device *dev)
+{
+	int i;
+
+	for (i = 0; i < NSS_WIFILI_VDEV_MAX; i++)
+		if (READ_ONCE(nss_wifili_vdev_tbl[i].dev) == dev)
+			return READ_ONCE(nss_wifili_vdev_tbl[i].if_num);
+	return -ENOENT;
 }
 
 bool nss_wifili_vdev_is(u32 if_num)
@@ -3261,6 +3272,7 @@ static void nss_wifili_forget(struct nss_core *core)
 	}
 	bitmap_zero(nss_wifili_vdev_on, NSS_INTERFACE_MAX);
 	bitmap_zero(nss_wifili_vdev_live, NSS_INTERFACE_MAX);
+	nss_shaper_core_gone(core);
 	nss_wifili_vdev_stats_clear(-1);
 	nss_me_drop(-1);
 	nss_mesh_reset();
