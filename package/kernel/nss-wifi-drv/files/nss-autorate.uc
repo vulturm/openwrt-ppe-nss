@@ -155,6 +155,14 @@ function set_reflectors() {
 	reflectors = map(want, a => keep[a] ?? { addr: a, base: null, replies: 0, sent: 0 });
 }
 
+// No uplink to shape (wired, or the station gone): no probes, no stale delays.
+function go_idle() {
+	reflectors = [];
+	late = [];
+	window = [];
+	pending = {};
+}
+
 function be16(v) { return chr((v >> 8) & 255, v & 255); }
 function be32(v) { return chr((v >> 24) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255); }
 function rd16(d, o) { return (ord(d, o) << 8) | ord(d, o + 1); }
@@ -247,7 +255,10 @@ function scan() {
 	for (let name in keys(devs))
 		if (!seen[name])
 			delete devs[name];
-	set_reflectors();
+	if (length(devs))
+		set_reflectors();
+	else
+		go_idle();
 }
 
 function station(name) {
@@ -310,6 +321,8 @@ function tick_dev(d, t) {
 }
 
 function tick() {
+	if (!length(devs))
+		return;
 	let t = now();
 	expire(t);
 	shaper = shaper_read();
