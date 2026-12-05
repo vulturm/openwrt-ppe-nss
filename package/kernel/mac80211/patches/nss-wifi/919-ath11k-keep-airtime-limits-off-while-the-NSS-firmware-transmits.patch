@@ -18,7 +18,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 ---
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -10603,7 +10603,18 @@ static void ath11k_mac_schedule_txq(struct ath11k *ar, u8 ac)
+@@ -10607,7 +10607,18 @@ static void ath11k_mac_schedule_txq(stru
  static void ath11k_mac_op_wake_tx_queue(struct ieee80211_hw *hw,
  					struct ieee80211_txq *txq)
  {
@@ -38,7 +38,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  }
  
  void ath11k_mac_tx_push_pending(struct ath11k *ar, u8 ac)
-@@ -11229,9 +11240,15 @@ static int __ath11k_mac_register(struct ath11k *ar)
+@@ -11233,9 +11244,15 @@ static int __ath11k_mac_register(struct
  	ar->hw->sta_data_size = sizeof(struct ath11k_sta);
  
  	wiphy_ext_feature_set(ar->hw->wiphy, NL80211_EXT_FEATURE_CQM_RSSI_LIST);
@@ -55,5 +55,5 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 +				      NL80211_EXT_FEATURE_AIRTIME_FAIRNESS);
 +	}
  	wiphy_ext_feature_set(ar->hw->wiphy, NL80211_EXT_FEATURE_STA_TX_PWR);
- 	wiphy_ext_feature_set(ar->hw->wiphy,
- 			      NL80211_EXT_FEATURE_CAN_REPLACE_PTK0);
+ 	/* In raw mode mac80211 assigns the PN, which the hardware must not
+ 	 * encrypt with a newer key
