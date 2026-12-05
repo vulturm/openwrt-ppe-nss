@@ -1,0 +1,71 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Date: Sat, 5 Dec 2026 09:00:00 +0200
+Subject: [PATCH] wifi: ath11k: keep a station's rate over a frame at the basic rate
+
+ath11k reports the rate of the last frame sent to a station, from the
+HTT PPDU stats and from the tx completion. Management and null frames go
+at the basic rate (6 Mb/s OFDM, 1 Mb/s CCK), so a station rate control
+keeps at HE MCS 7 reads 6 Mb/s whenever its last frame was one of those:
+a phone waking from power save, a mesh uplink between data bursts.
+
+Leave txrate as it is for a legacy frame to a station that can take MCS
+rates. A legacy-only station still reports its legacy rate.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.h
++++ b/drivers/net/wireless/ath/ath11k/mac.h
+@@ -182,4 +182,15 @@
+ 				  struct ieee80211_chanctx_conf *ctx);
+ int ath11k_mac_fw_stats_request(struct ath11k *ar,
+ 				struct stats_request_params *req_param);
++/* A legacy (CCK/OFDM) frame to a station that can take MCS rates is a
++ * management or null frame at the basic rate, not rate control's pick.
++ */
++static inline bool ath11k_mac_basic_rate_frame(struct ieee80211_sta *sta,
++					       bool legacy)
++{
++	return legacy && (sta->deflink.ht_cap.ht_supported ||
++			  sta->deflink.vht_cap.vht_supported ||
++			  sta->deflink.he_cap.has_he);
++}
++
+ #endif
+--- a/drivers/net/wireless/ath/ath11k/dp_rx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
+@@ -1470,6 +1470,10 @@
+ 		arsta->tx_retries += usr_stats->cmpltn_cmn.mpdu_tried -
+ 				     usr_stats->cmpltn_cmn.mpdu_success;
+ 
++	if (ath11k_mac_basic_rate_frame(sta, flags == WMI_RATE_PREAMBLE_CCK ||
++					flags == WMI_RATE_PREAMBLE_OFDM))
++		goto keep_txrate;
++
+ 	memset(&arsta->txrate, 0, sizeof(arsta->txrate));
+ 
+ 	switch (flags) {
+@@ -1505,6 +1509,7 @@
+ 	arsta->txrate.nss = nss;
+ 
+ 	arsta->txrate.bw = ath11k_mac_bw_to_mac80211_bw(bw);
++keep_txrate:
+ 	arsta->tx_duration += tx_duration;
+ 
+ 	/* The ack/BA status TLV names the TID only for a PPDU that drew a
+--- a/drivers/net/wireless/ath/ath11k/dp_tx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_tx.c
+@@ -658,9 +658,13 @@
+ 	sta = peer->sta;
+ 	arsta = ath11k_sta_to_arsta(sta);
+ 
+-	memset(&arsta->txrate, 0, sizeof(arsta->txrate));
+ 	pkt_type = FIELD_GET(HAL_TX_RATE_STATS_INFO0_PKT_TYPE,
+ 			     ts->rate_stats);
++	if (ath11k_mac_basic_rate_frame(sta, pkt_type == HAL_TX_RATE_STATS_PKT_TYPE_11A ||
++					pkt_type == HAL_TX_RATE_STATS_PKT_TYPE_11B))
++		goto err_out;
++
++	memset(&arsta->txrate, 0, sizeof(arsta->txrate));
+ 	mcs = FIELD_GET(HAL_TX_RATE_STATS_INFO0_MCS,
+ 			ts->rate_stats);
+ 	sgi = FIELD_GET(HAL_TX_RATE_STATS_INFO0_SGI,
