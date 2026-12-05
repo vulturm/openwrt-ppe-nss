@@ -28,8 +28,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  #include <linux/etherdevice.h>
  #include <linux/bitfield.h>
 @@ -4626,6 +4627,7 @@ static int ath11k_mac_op_set_key(struct
- 	const u8 *peer_addr;
  	int ret = 0;
+ 	int pn_ret;
  	u32 flags = 0;
 +	u16 nss_peer_id = 0;
  
