@@ -148,7 +148,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	}
  
 @@ -7083,6 +7128,61 @@ static int ath11k_mac_setup_vdev_create_
- 	return 0;
+ 	       !test_bit(ATH11K_FLAG_HW_CRYPTO_DISABLED, &ab->dev_flags);
  }
  
 +/* Give the NSS firmware a virtual device for this interface.
