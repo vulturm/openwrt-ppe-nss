@@ -1,0 +1,473 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: share a radio's airtime equally among its
+ stations
+
+The firmware schedules each station's queues by frames, so a station far
+from the AP, sent to at a low rate, takes most of the airtime while it
+has traffic and every other station of the radio slows down with it.
+The firmware can share the airtime instead (WMI_TLV_SERVICE_ATF), when
+the host asks for it at WMI init and gives each station its share.
+
+With the atf module parameter set and the service advertised, set the
+ATF flag of the resource configuration, enable dynamic airtime fairness
+on each radio, and give every station of a radio's AP interfaces 1000 / n
+parts per thousand of its airtime, sent again whenever a station is
+added or removed. A station that does not use its share leaves it to the
+others. The firmware schedules a station only within the share of its
+group, so group 0, which every station is in, is given the whole airtime
+first: with shares but no group, two stations on different SSIDs stalled
+for up to a second at a time.
+
+The pdev debugfs file airtime_fairness turns it off and on at run time,
+through the same parameter, to compare the two on the same stations.
+
+Tested-on: IPQ8074 hw2.0 AHB WLAN.HK.2.12-01460-QCAHKSWPL_SILICONZ-1
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+diff --git a/drivers/net/wireless/ath/ath11k/core.c b/drivers/net/wireless/ath/ath11k/core.c
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -29,6 +29,10 @@
+ module_param_named(crypto_mode, ath11k_crypto_mode, uint, 0644);
+ MODULE_PARM_DESC(crypto_mode, "crypto mode: 0-hardware, 1-software");
+ 
++bool ath11k_atf;
++module_param_named(atf, ath11k_atf, bool, 0644);
++MODULE_PARM_DESC(atf, "Share the airtime of a radio equally among its stations");
++
+ /* frame mode values are mapped as per enum ath11k_hw_txrx_mode */
+ unsigned int ath11k_frame_mode = ATH11K_HW_TXRX_ETHERNET;
+ module_param_named(frame_mode, ath11k_frame_mode, uint, 0644);
+diff --git a/drivers/net/wireless/ath/ath11k/core.h b/drivers/net/wireless/ath/ath11k/core.h
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -888,6 +888,8 @@
+ 	/* protected by conf_mutex */
+ 	bool ps_state_enable;
+ 	bool ps_timekeeper_enable;
++	/* airtime fairness turned off at run time, protected by conf_mutex */
++	bool atf_paused;
+ 	s8 max_allowed_tx_power;
+ 
+ #ifdef CPTCFG_ATH11K_CFR
+@@ -1484,4 +1486,11 @@
+ 
+ void ath11k_core_pm_notifier_unregister(struct ath11k_base *ab);
+ 
++extern bool ath11k_atf;
++
++static inline bool ath11k_atf_enabled(struct ath11k_base *ab)
++{
++	return ath11k_atf && test_bit(WMI_TLV_SERVICE_ATF, ab->wmi_ab.svc_map);
++}
++
+ #endif /* _CORE_H_ */
+diff --git a/drivers/net/wireless/ath/ath11k/debugfs.c b/drivers/net/wireless/ath/ath11k/debugfs.c
+--- a/drivers/net/wireless/ath/ath11k/debugfs.c
++++ b/drivers/net/wireless/ath/ath11k/debugfs.c
+@@ -15,6 +15,7 @@
+ #include "hal_rx.h"
+ #include "dp_tx.h"
+ #include "debugfs_htt_stats.h"
++#include "mac.h"
+ #include "peer.h"
+ #include "hif.h"
+ 
+@@ -1359,6 +1360,48 @@
+ 	.llseek = default_llseek,
+ };
+ 
++static ssize_t ath11k_write_atf(struct file *file,
++				const char __user *user_buf,
++				size_t count, loff_t *ppos)
++{
++	struct ath11k *ar = file->private_data;
++	bool enable;
++	int ret;
++
++	ret = kstrtobool_from_user(user_buf, count, &enable);
++	if (ret)
++		return ret;
++
++	mutex_lock(&ar->conf_mutex);
++	ret = ath11k_mac_atf_set(ar, enable);
++	mutex_unlock(&ar->conf_mutex);
++
++	return ret ? ret : count;
++}
++
++static ssize_t ath11k_read_atf(struct file *file, char __user *user_buf,
++			       size_t count, loff_t *ppos)
++{
++	struct ath11k *ar = file->private_data;
++	char buf[32];
++	int len;
++
++	mutex_lock(&ar->conf_mutex);
++	len = scnprintf(buf, sizeof(buf), "%d\n",
++			ath11k_atf_enabled(ar->ab) && !ar->atf_paused);
++	mutex_unlock(&ar->conf_mutex);
++
++	return simple_read_from_buffer(user_buf, count, ppos, buf, len);
++}
++
++static const struct file_operations fops_atf = {
++	.read = ath11k_read_atf,
++	.write = ath11k_write_atf,
++	.open = simple_open,
++	.owner = THIS_MODULE,
++	.llseek = default_llseek,
++};
++
+ static void ath11k_reset_peer_ps_duration(void *data,
+ 					  struct ieee80211_sta *sta)
+ {
+@@ -1541,6 +1584,10 @@
+ 	debugfs_create_file("ps_state_enable", 0600, ar->debug.debugfs_pdev, ar,
+ 			    &fops_ps_state_enable);
+ 
++	if (ath11k_atf_enabled(ab))
++		debugfs_create_file("airtime_fairness", 0600,
++				    ar->debug.debugfs_pdev, ar, &fops_atf);
++
+ 	if (test_bit(WMI_TLV_SERVICE_PEER_POWER_SAVE_DURATION_SUPPORT,
+ 		     ar->ab->wmi_ab.svc_map)) {
+ 		debugfs_create_file("ps_timekeeper_enable", 0600,
+diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -7026,6 +7026,15 @@
+ 		goto err;
+ 	}
+ 
++	if (ath11k_atf_enabled(ab)) {
++		ret = ath11k_wmi_pdev_set_param(ar,
++						WMI_PDEV_PARAM_ATF_DYNAMIC_ENABLE,
++						!ar->atf_paused, pdev->pdev_id);
++		if (ret)
++			ath11k_warn(ab, "failed to enable airtime fairness: %d\n",
++				    ret);
++	}
++
+ 	if (test_bit(WMI_TLV_SERVICE_SPOOF_MAC_SUPPORT, ar->wmi->wmi_ab->svc_map)) {
+ 		ret = ath11k_wmi_scan_prob_req_oui(ar, ar->mac_addr);
+ 		if (ret) {
+@@ -10333,6 +10342,89 @@
+ 	return ret;
+ }
+ 
++/* Give every station of the radio's AP interfaces the same share of its
++ * airtime. The firmware schedules a station only within the share of its
++ * group, so group 0, which every station is in, gets all of it first. The
++ * table is sent whole, again whenever a station comes or goes.
++ */
++#define ATH11K_ATF_PEERS_PER_CMD 32
++
++static void ath11k_mac_atf_update(struct ath11k *ar)
++{
++	struct ath11k_base *ab = ar->ab;
++	struct ath11k_atf_peer *peers;
++	struct ath11k_peer *peer;
++	struct ath11k_vif *arvif;
++	u32 n = 0, i, chunk, units;
++
++	lockdep_assert_held(&ar->conf_mutex);
++
++	peers = kcalloc(ar->num_stations, sizeof(*peers), GFP_KERNEL);
++	if (!peers)
++		return;
++
++	spin_lock_bh(&ab->base_lock);
++	list_for_each_entry(peer, &ab->peers, list) {
++		if (!peer->sta || peer->pdev_idx != ar->pdev_idx)
++			continue;
++		if (n == ar->num_stations)
++			break;
++		ether_addr_copy(peers[n].addr, peer->addr);
++		peers[n].vdev_id = peer->vdev_id;
++		n++;
++	}
++	spin_unlock_bh(&ab->base_lock);
++
++	for (i = 0; i < n;) {
++		arvif = ath11k_mac_get_arvif(ar, peers[i].vdev_id);
++		if (arvif && arvif->vdev_type == WMI_VDEV_TYPE_AP) {
++			i++;
++			continue;
++		}
++		peers[i] = peers[--n];
++	}
++
++	if (!n)
++		goto out;
++
++	if (ath11k_wmi_send_atf_group(ar, 0, WMI_ATF_DENOMINATION))
++		goto out;
++
++	units = WMI_ATF_DENOMINATION / n;
++	for (i = 0; i < n; i += chunk) {
++		chunk = min_t(u32, n - i, ATH11K_ATF_PEERS_PER_CMD);
++		if (ath11k_wmi_send_peer_atf_request(ar, &peers[i], chunk,
++						     units, i + chunk < n)) {
++			ath11k_warn(ab, "failed to set airtime shares of %u stations\n",
++				    n);
++			break;
++		}
++	}
++out:
++	kfree(peers);
++}
++
++int ath11k_mac_atf_set(struct ath11k *ar, bool enable)
++{
++	int ret;
++
++	lockdep_assert_held(&ar->conf_mutex);
++
++	if (!ath11k_atf_enabled(ar->ab))
++		return -EOPNOTSUPP;
++
++	ret = ath11k_wmi_pdev_set_param(ar, WMI_PDEV_PARAM_ATF_DYNAMIC_ENABLE,
++					enable, ar->pdev->pdev_id);
++	if (ret)
++		return ret;
++
++	ar->atf_paused = !enable;
++	if (enable)
++		ath11k_mac_atf_update(ar);
++
++	return 0;
++}
++
+ static int ath11k_mac_station_add(struct ath11k *ar,
+ 				  struct ieee80211_vif *vif,
+ 				  struct ieee80211_sta *sta)
+@@ -10642,6 +10734,12 @@
+ 	if (new_state < old_state)
+ 		ret = 0;
+ 
++	if (!ret && ath11k_atf_enabled(ar->ab) && !ar->atf_paused &&
++	    (new_state == IEEE80211_STA_NOTEXIST ||
++	     (old_state == IEEE80211_STA_NOTEXIST &&
++	      new_state == IEEE80211_STA_NONE)))
++		ath11k_mac_atf_update(ar);
++
+ 	mutex_unlock(&ar->conf_mutex);
+ 	return ret;
+ }
+diff --git a/drivers/net/wireless/ath/ath11k/mac.h b/drivers/net/wireless/ath/ath11k/mac.h
+--- a/drivers/net/wireless/ath/ath11k/mac.h
++++ b/drivers/net/wireless/ath/ath11k/mac.h
+@@ -187,6 +187,8 @@
+ /* A legacy (CCK/OFDM) frame to a station that can take MCS rates is a
+  * management or null frame at the basic rate, not rate control's pick.
+  */
++int ath11k_mac_atf_set(struct ath11k *ar, bool enable);
++
+ static inline bool ath11k_mac_basic_rate_frame(struct ieee80211_sta *sta,
+ 					       bool legacy)
+ {
+diff --git a/drivers/net/wireless/ath/ath11k/wmi.c b/drivers/net/wireless/ath/ath11k/wmi.c
+--- a/drivers/net/wireless/ath/ath11k/wmi.c
++++ b/drivers/net/wireless/ath/ath11k/wmi.c
+@@ -1473,6 +1473,99 @@
+ 	return ret;
+ }
+ 
++int ath11k_wmi_send_atf_group(struct ath11k *ar, u32 group_id, u32 units)
++{
++	struct ath11k_pdev_wmi *wmi = ar->wmi;
++	struct wmi_atf_ssid_grp_request_cmd *cmd;
++	struct wmi_atf_group_info *info;
++	struct wmi_tlv *tlv;
++	struct sk_buff *skb;
++	int ret;
++
++	skb = ath11k_wmi_alloc_skb(wmi->wmi_ab, sizeof(*cmd) + TLV_HDR_SIZE +
++				   sizeof(*info));
++	if (!skb)
++		return -ENOMEM;
++
++	cmd = (struct wmi_atf_ssid_grp_request_cmd *)skb->data;
++	cmd->tlv_header = FIELD_PREP(WMI_TLV_TAG, WMI_TAG_ATF_SSID_GRP_REQUEST) |
++			  FIELD_PREP(WMI_TLV_LEN, sizeof(*cmd) - TLV_HDR_SIZE);
++	cmd->pdev_id = ar->pdev->pdev_id;
++
++	tlv = (struct wmi_tlv *)(skb->data + sizeof(*cmd));
++	tlv->header = FIELD_PREP(WMI_TLV_TAG, WMI_TAG_ARRAY_STRUCT) |
++		      FIELD_PREP(WMI_TLV_LEN, sizeof(*info));
++
++	info = (struct wmi_atf_group_info *)tlv->value;
++	info->tlv_header = FIELD_PREP(WMI_TLV_TAG, WMI_TAG_ATF_GROUP_INFO) |
++			   FIELD_PREP(WMI_TLV_LEN, sizeof(*info) - TLV_HDR_SIZE);
++	info->atf_group_id = group_id;
++	info->atf_group_units = units;
++	info->atf_group_flags = WMI_ATF_GROUP_POLICY_FAIR;
++
++	ret = ath11k_wmi_cmd_send(wmi, skb, WMI_ATF_SSID_GROUPING_REQUEST_CMDID);
++	if (ret) {
++		ath11k_warn(ar->ab, "failed to send WMI_ATF_SSID_GROUPING_REQUEST cmd\n");
++		dev_kfree_skb(skb);
++	}
++
++	return ret;
++}
++
++int ath11k_wmi_send_peer_atf_request(struct ath11k *ar,
++				     const struct ath11k_atf_peer *peers,
++				     u32 num_peers, u32 units, bool more)
++{
++	struct ath11k_pdev_wmi *wmi = ar->wmi;
++	struct wmi_peer_atf_request_cmd *cmd;
++	struct wmi_atf_peer_info *info;
++	struct wmi_tlv *tlv;
++	struct sk_buff *skb;
++	u32 i;
++	int ret;
++
++	skb = ath11k_wmi_alloc_skb(wmi->wmi_ab, sizeof(*cmd) + TLV_HDR_SIZE +
++				   num_peers * sizeof(*info));
++	if (!skb)
++		return -ENOMEM;
++
++	cmd = (struct wmi_peer_atf_request_cmd *)skb->data;
++	cmd->tlv_header = FIELD_PREP(WMI_TLV_TAG, WMI_TAG_PEER_ATF_REQUEST) |
++			  FIELD_PREP(WMI_TLV_LEN, sizeof(*cmd) - TLV_HDR_SIZE);
++	cmd->num_peers = num_peers;
++	cmd->pdev_id = ar->pdev->pdev_id;
++	cmd->atf_flags = WMI_PEER_ATF_FULL_UPDATE | WMI_PEER_ATF_PDEV_ID_VALID;
++	if (more)
++		cmd->atf_flags |= WMI_PEER_ATF_PENDING_CMDS;
++
++	tlv = (struct wmi_tlv *)(skb->data + sizeof(*cmd));
++	tlv->header = FIELD_PREP(WMI_TLV_TAG, WMI_TAG_ARRAY_STRUCT) |
++		      FIELD_PREP(WMI_TLV_LEN, num_peers * sizeof(*info));
++
++	info = (struct wmi_atf_peer_info *)tlv->value;
++	for (i = 0; i < num_peers; i++, info++) {
++		info->tlv_header = FIELD_PREP(WMI_TLV_TAG, WMI_TAG_ATF_PEER_INFO) |
++				   FIELD_PREP(WMI_TLV_LEN,
++					      sizeof(*info) - TLV_HDR_SIZE);
++		ether_addr_copy(info->peer_macaddr.addr, peers[i].addr);
++		info->atf_units = units;
++		info->vdev_id = peers[i].vdev_id;
++		info->pdev_id = ar->pdev->pdev_id;
++	}
++
++	ret = ath11k_wmi_cmd_send(wmi, skb, WMI_PEER_ATF_REQUEST_CMDID);
++	if (ret) {
++		ath11k_warn(ar->ab, "failed to send WMI_PEER_ATF_REQUEST cmd\n");
++		dev_kfree_skb(skb);
++	}
++
++	ath11k_dbg(ar->ab, ATH11K_DBG_WMI,
++		   "cmd peer atf request pdev id %d peers %u units %u\n",
++		   ar->pdev->pdev_id, num_peers, units);
++
++	return ret;
++}
++
+ int ath11k_wmi_pdev_set_ps_mode(struct ath11k *ar, int vdev_id,
+ 				enum wmi_sta_ps_mode psmode)
+ {
+@@ -4588,6 +4681,13 @@
+ 		     ab->wmi_ab.svc_map))
+ 		config.is_reg_cc_ext_event_supported = 1;
+ 
++	if (ath11k_atf_enabled(ab)) {
++		config.flag1 |= WMI_RSRC_CFG_FLAG1_ATF_CONFIG_ENABLE;
++		ath11k_info(ab, "airtime fairness enabled\n");
++	} else if (ath11k_atf) {
++		ath11k_warn(ab, "firmware offers no airtime fairness\n");
++	}
++
+ 	memcpy(&wmi_ab->wlan_resource_config, &config, sizeof(config));
+ 
+ 	init_param.res_cfg = &wmi_ab->wlan_resource_config;
+diff --git a/drivers/net/wireless/ath/ath11k/wmi.h b/drivers/net/wireless/ath/ath11k/wmi.h
+--- a/drivers/net/wireless/ath/ath11k/wmi.h
++++ b/drivers/net/wireless/ath/ath11k/wmi.h
+@@ -212,6 +212,7 @@
+ 	WMI_GRP_TWT            = 0x3e,
+ 	WMI_GRP_MOTION_DET     = 0x3f,
+ 	WMI_GRP_SPATIAL_REUSE  = 0x40,
++	WMI_GRP_ATM            = 0x45,
+ };
+ 
+ #define WMI_CMD_GRP(grp_id) (((grp_id) << 12) | 0x1)
+@@ -2359,6 +2360,7 @@
+ } __packed;
+ 
+ #define WMI_RSRC_CFG_FLAG1_BSS_CHANNEL_INFO_64 BIT(5)
++#define WMI_RSRC_CFG_FLAG1_ATF_CONFIG_ENABLE BIT(6)
+ #define WMI_RSRC_CFG_FLAG2_CALC_NEXT_DTIM_COUNT_SET BIT(9)
+ #define WMI_RSRC_CFG_FLAG1_ACK_RSSI BIT(18)
+ 
+@@ -2578,6 +2580,55 @@
+ 	} __packed;
+ } __packed;
+ 
++/* airtime shares are in parts per thousand of the radio's airtime */
++#define WMI_ATF_DENOMINATION 1000
++
++#define WMI_ATF_SSID_GROUPING_REQUEST_CMDID WMI_TLV_CMD(WMI_GRP_ATM)
++
++/* past the end of enum wmi_tlv_tag, which sizes the TLV policy table */
++#define WMI_TAG_ATF_SSID_GRP_REQUEST 0x346
++#define WMI_TAG_ATF_GROUP_INFO 0x347
++
++#define WMI_ATF_GROUP_POLICY_FAIR 0
++
++#define WMI_PEER_ATF_FULL_UPDATE BIT(0)
++#define WMI_PEER_ATF_PENDING_CMDS BIT(1)
++#define WMI_PEER_ATF_PDEV_ID_VALID BIT(2)
++
++struct wmi_atf_ssid_grp_request_cmd {
++	u32 tlv_header;
++	u32 pdev_id;
++} __packed;
++
++struct wmi_atf_group_info {
++	u32 tlv_header;
++	u32 atf_group_id;
++	u32 atf_group_units;
++	u32 atf_group_flags;
++} __packed;
++
++struct wmi_peer_atf_request_cmd {
++	u32 tlv_header;
++	u32 num_peers;
++	u32 pdev_id;
++	u32 atf_flags;
++} __packed;
++
++struct wmi_atf_peer_info {
++	u32 tlv_header;
++	struct wmi_mac_addr peer_macaddr;
++	u32 atf_units;
++	u32 atf_groupid;
++	u32 atf_units_reserved;
++	u32 vdev_id;
++	u32 pdev_id;
++} __packed;
++
++struct ath11k_atf_peer {
++	u8 addr[ETH_ALEN];
++	u32 vdev_id;
++};
++
+ struct wmi_dma_ring_capabilities {
+ 	u32 tlv_header;
+ 	u32 pdev_id;
+@@ -6479,6 +6530,10 @@
+ 			  bool restart);
+ int ath11k_wmi_set_peer_param(struct ath11k *ar, const u8 *peer_addr,
+ 			      u32 vdev_id, u32 param_id, u32 param_val);
++int ath11k_wmi_send_atf_group(struct ath11k *ar, u32 group_id, u32 units);
++int ath11k_wmi_send_peer_atf_request(struct ath11k *ar,
++				     const struct ath11k_atf_peer *peers,
++				     u32 num_peers, u32 units, bool more);
+ int ath11k_wmi_pdev_set_param(struct ath11k *ar, u32 param_id,
+ 			      u32 param_value, u8 pdev_id);
+ int ath11k_wmi_pdev_set_ps_mode(struct ath11k *ar, int vdev_id,
