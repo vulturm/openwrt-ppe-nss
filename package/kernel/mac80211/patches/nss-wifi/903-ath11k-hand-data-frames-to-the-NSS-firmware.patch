@@ -54,10 +54,10 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	struct ath11k *ar;
  	struct ieee80211_vif *vif;
  
-@@ -564,6 +568,8 @@ struct ath11k_sta {
- 	struct rate_info txrate;
- 	u32 peer_nss;
+@@ -569,6 +573,8 @@ struct ath11k_sta {
  	struct rate_info last_txrate;
+ 	struct ewma_txrate txrate_avg;
+ 	u8 txrate_low;
 +	/* set only while the NSS firmware takes the data frames */
 +	struct rate_info rxrate;
  	u64 rx_duration;
@@ -139,7 +139,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		return 0;
  	}
  
-@@ -6964,6 +7008,61 @@ static bool ath11k_mac_eth_mode(struct a
+@@ -7001,6 +7045,61 @@ static bool ath11k_mac_eth_mode(struct a
  	       !test_bit(ATH11K_FLAG_HW_CRYPTO_DISABLED, &ab->dev_flags);
  }
  
@@ -201,7 +201,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static void ath11k_mac_op_update_vif_offload(struct ieee80211_hw *hw,
  					     struct ieee80211_vif *vif)
  {
-@@ -7214,6 +7313,7 @@ static int ath11k_mac_op_add_interface(s
+@@ -7251,6 +7350,7 @@ static int ath11k_mac_op_add_interface(s
  
  	arvif->ar = ar;
  	arvif->vif = vif;
@@ -209,7 +209,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  	INIT_LIST_HEAD(&arvif->list);
  	INIT_WORK(&arvif->bcn_tx_work, ath11k_mac_bcn_tx_work);
-@@ -7299,6 +7399,12 @@ static int ath11k_mac_op_add_interface(s
+@@ -7336,6 +7436,12 @@ static int ath11k_mac_op_add_interface(s
  
  	ath11k_mac_op_update_vif_offload(hw, vif);
  
@@ -222,7 +222,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	nss = get_num_chains(ar->cfg_tx_chainmask) ? : 1;
  	ret = ath11k_wmi_vdev_set_param_cmd(ar, arvif->vdev_id,
  					    WMI_VDEV_PARAM_NSS, nss);
-@@ -7481,6 +7587,17 @@ static void ath11k_mac_op_remove_interfa
+@@ -7518,6 +7624,17 @@ static void ath11k_mac_op_remove_interfa
  				    arvif->vdev_id, ret);
  	}
  
@@ -240,7 +240,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	ret = ath11k_mac_vdev_delete(ar, arvif);
  	if (ret) {
  		ath11k_warn(ab, "failed to delete vdev %d: %d\n",
-@@ -9564,6 +9681,11 @@ static void ath11k_mac_op_sta_statistics
+@@ -9601,6 +9718,11 @@ static void ath11k_mac_op_sta_statistics
  		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BITRATE);
  	}
  
