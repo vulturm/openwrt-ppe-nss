@@ -68,9 +68,9 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	struct ieee80211_vif *vif;
  
 @@ -565,6 +569,8 @@ struct ath11k_sta {
- 	struct rate_info txrate;
- 	u32 peer_nss;
  	struct rate_info last_txrate;
+ 	struct ewma_txrate txrate_avg;
+ 	u8 txrate_low;
 +	/* set only while the NSS firmware takes the data frames */
 +	struct rate_info rxrate;
  	u64 rx_duration;
