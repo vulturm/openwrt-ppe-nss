@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=nss-wifi-drv
-PKG_RELEASE:=8
+PKG_RELEASE:=9
 PKG_LICENSE:=GPL-2.0-only
 
 include $(INCLUDE_DIR)/package.mk
@@ -67,4 +67,27 @@ uci -q delete firewall.nss_wifi_flowtable && uci -q commit firewall
 exit 0
 endef
 
+define Package/nss-wifi-autorate
+  SECTION:=net
+  CATEGORY:=Network
+  TITLE:=Rate control for the NSS shaper of a Wi-Fi uplink
+  DEPENDS:=+kmod-nss-wifi-drv +ucode +ucode-mod-fs +ucode-mod-nl80211 \
+	+ucode-mod-socket +ucode-mod-uci +ucode-mod-uloop
+  PKGARCH:=all
+endef
+
+define Package/nss-wifi-autorate/description
+  Keeps the NSS firmware shaper of each Wi-Fi station uplink just under what
+  the link carries, so the queue sits in fq_codel and not in the firmware's
+  descriptors. Steered by the one-way delay of ICMP timestamp probes; state
+  in /tmp/nss-autorate.json.
+endef
+
+define Package/nss-wifi-autorate/install
+	$(INSTALL_DIR) $(1)/usr/sbin $(1)/etc/init.d
+	$(INSTALL_BIN) ./files/nss-autorate.uc $(1)/usr/sbin/nss-autorate
+	$(INSTALL_BIN) ./files/nss-autorate.init $(1)/etc/init.d/nss-autorate
+endef
+
 $(eval $(call KernelPackage,nss-wifi-drv))
+$(eval $(call BuildPackage,nss-wifi-autorate))
