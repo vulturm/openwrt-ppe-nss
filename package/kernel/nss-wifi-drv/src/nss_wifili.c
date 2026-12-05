@@ -47,9 +47,15 @@
  * stayed at zero. The probe below hands over a single page and keeps a pool
  * that fits it.
  */
-#define NSS_WIFILI_TX_DESC		8192
+#define NSS_WIFILI_TX_DESC_MAX		8192
 #define NSS_WIFILI_PROBE_TX_DESC	512
 #define NSS_WIFILI_TX_PROCESSQ		1024
+
+/* A pool is also how many frames a radio may hold in the firmware, a queue no
+ * qdisc sees: at 8192 a saturated link waits behind ~200 ms of it.
+ */
+static unsigned int nss_wifili_tx_desc = NSS_WIFILI_TX_DESC_MAX;
+module_param_named(tx_desc, nss_wifili_tx_desc, uint, 0644);
 
 /* The firmware carves both kinds out of the memory given here, at a stride
  * of its own for each, and a block smaller than the declared count leads to
@@ -2942,6 +2948,8 @@ static int nss_wifili_soc_start(struct nss_core *core,
 	struct nss_wifili_msg *m;
 	bool first = !core->wifili_probed;
 	bool inited = false;
+	u32 tx_desc = clamp(nss_wifili_tx_desc, NSS_WIFILI_PROBE_TX_DESC,
+			     NSS_WIFILI_TX_DESC_MAX);
 	int i, ret;
 
 	m = kzalloc(sizeof(*m), GFP_KERNEL);
@@ -2953,7 +2961,7 @@ static int nss_wifili_soc_start(struct nss_core *core,
 	 * describes.
 	 */
 	ret = nss_wifili_txdesc_get(core, soc,
-				    NSS_WIFILI_TX_DESC_MEM(NSS_WIFILI_TX_DESC,
+				    NSS_WIFILI_TX_DESC_MEM(tx_desc,
 							   soc->pdevs,
 							   NSS_WIFILI_TX_DESC_STRIDE));
 	if (ret)
@@ -2961,7 +2969,7 @@ static int nss_wifili_soc_start(struct nss_core *core,
 
 	soc->txext = soc->txpages;
 	ret = nss_wifili_txdesc_get(core, soc,
-				    NSS_WIFILI_TX_DESC_MEM(NSS_WIFILI_TX_DESC,
+				    NSS_WIFILI_TX_DESC_MEM(tx_desc,
 							   soc->pdevs,
 							   NSS_WIFILI_TX_DESC_EXT_STRIDE));
 	if (ret)
@@ -3008,15 +3016,15 @@ static int nss_wifili_soc_start(struct nss_core *core,
 	 * sized.
 	 */
 	m->msg.init.wtdim.num_pool = soc->pdevs;
-	m->msg.init.wtdim.num_tx_desc = NSS_WIFILI_TX_DESC;
-	m->msg.init.wtdim.num_tx_desc_ext = NSS_WIFILI_TX_DESC;
+	m->msg.init.wtdim.num_tx_desc = tx_desc;
+	m->msg.init.wtdim.num_tx_desc_ext = tx_desc;
 	if (soc->pdevs > 1) {
-		m->msg.init.wtdim.num_tx_desc_2 = NSS_WIFILI_TX_DESC;
-		m->msg.init.wtdim.num_tx_desc_ext_2 = NSS_WIFILI_TX_DESC;
+		m->msg.init.wtdim.num_tx_desc_2 = tx_desc;
+		m->msg.init.wtdim.num_tx_desc_ext_2 = tx_desc;
 	}
 	if (soc->pdevs > 2) {
-		m->msg.init.wtdim.num_tx_desc_3 = NSS_WIFILI_TX_DESC;
-		m->msg.init.wtdim.num_tx_desc_ext_3 = NSS_WIFILI_TX_DESC;
+		m->msg.init.wtdim.num_tx_desc_3 = tx_desc;
+		m->msg.init.wtdim.num_tx_desc_ext_3 = tx_desc;
 	}
 
 	m->msg.init.wtdim.num_memaddr = soc->txpages;
@@ -3025,7 +3033,7 @@ static int nss_wifili_soc_start(struct nss_core *core,
 		m->msg.init.wtdim.memory_size[i] = soc->txdesc[i].size;
 	}
 	m->msg.init.wtdim.ext_desc_page_num = soc->txext;
-	m->msg.init.wtdim.num_tx_device_limit = NSS_WIFILI_TX_DESC *
+	m->msg.init.wtdim.num_tx_device_limit = tx_desc *
 						soc->pdevs;
 
 	/* Left at zero, the core takes a range trap seconds after it starts. */
