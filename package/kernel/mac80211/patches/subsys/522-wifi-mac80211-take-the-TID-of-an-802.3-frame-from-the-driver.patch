@@ -1,0 +1,51 @@
+From: Julius Bairaktaris <julius@bairaktaris.de>
+Subject: [PATCH] wifi: mac80211: take the TID of an 802.3
+ frame from the driver
+
+__ieee80211_rx_handle_8023() clears struct ieee80211_rx_data and never
+sets seqno_idx, so ieee80211_rx_8023() counts every frame received with
+RX_FLAG_8023 in rx_stats.msdu[0], whatever its TID. The native path
+takes the TID from the QoS header, which an 802.3 frame no longer has.
+
+Add a tid field to struct ieee80211_rx_status for the driver to fill,
+and use it as seqno_idx on the 802.3 path. A driver that does not set it
+leaves it 0, which counts the frame on TID 0 as before.
+
+Fixes: 80a915ec4427 ("mac80211: add rx decapsulation offload support")
+Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+---
+diff --git a/include/net/mac80211.h b/include/net/mac80211.h
+index b9b7ac9..8bf5cca 100644
+--- a/include/net/mac80211.h
++++ b/include/net/mac80211.h
+@@ -1846,6 +1846,9 @@ enum mac80211_rx_encoding {
+  * @ampdu_reference: A-MPDU reference number, must be a different value for
+  *	each A-MPDU but the same for each subframe within one A-MPDU
+  * @zero_length_psdu_type: radiotap type of the 0-length PSDU
++ * @tid: the TID of a frame received in 802.3 format (%RX_FLAG_8023), or
++ *	%IEEE80211_NUM_TIDS if it has none; counts the frame in the per-TID
++ *	statistics of its station. Not read for other frames.
+  * @link_valid: if the link which is identified by @link_id is valid. This flag
+  *	is set only when connection is MLO.
+  * @link_id: id of the link used to receive the packet. This is used along with
+@@ -1889,6 +1892,7 @@ struct ieee80211_rx_status {
+ 	u8 chains;
+ 	s8 chain_signal[IEEE80211_MAX_CHAINS];
+ 	u8 zero_length_psdu_type;
++	u8 tid;
+ 	u8 link_valid:1, link_id:4;
+ };
+ 
+diff --git a/net/mac80211/rx.c b/net/mac80211/rx.c
+index 9b5b2e6..31f701a 100644
+--- a/net/mac80211/rx.c
++++ b/net/mac80211/rx.c
+@@ -5398,6 +5398,8 @@ static void __ieee80211_rx_handle_8023(struct ieee80211_hw *hw,
+ 	rx.local = local;
+ 	rx.list = list;
+ 	rx.link_id = -1;
++	/* the MSDU count of the station is kept per TID */
++	rx.seqno_idx = min_t(u8, status->tid, IEEE80211_NUM_TIDS);
+ 
+ 	I802_DEBUG_INC(local->dot11ReceivedFragmentCount);
+ 
