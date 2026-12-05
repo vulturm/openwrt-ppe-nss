@@ -1,0 +1,27 @@
+#!/bin/sh /etc/rc.common
+# START and USE_PROCD are read by /etc/rc.common, not by this file.
+# shellcheck disable=SC2034
+# Keeps the NSS shaper of each Wi-Fi uplink (a station vdev) just under what
+# the link carries; /usr/sbin/nss-autorate says how. Off with:
+#   uci set nss-wifi.autorate.enabled='0'; uci commit nss-wifi
+
+START=99
+USE_PROCD=1
+
+start_service() {
+	config_load nss-wifi
+	config_get_bool enabled autorate enabled 1
+	[ "$enabled" = 1 ] || return 0
+	# No shaper without the offload.
+	ls /sys/kernel/debug/*.nss/shaper >/dev/null 2>&1 || return 0
+
+	procd_open_instance
+	procd_set_param command /usr/sbin/nss-autorate
+	procd_set_param respawn 3600 5 0
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger nss-wifi
+}
