@@ -17,9 +17,11 @@ UUID-E in every case.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/wps/wps_registrar.c b/src/wps/wps_registrar.c
+index aa4d22921..f25ce8a6d 100644
 --- a/src/wps/wps_registrar.c
 +++ b/src/wps/wps_registrar.c
-@@ -560,7 +560,7 @@ static int wps_build_sel_pbc_reg_uuid_e(
+@@ -560,7 +560,7 @@ static int wps_build_sel_pbc_reg_uuid_e(struct wps_registrar *reg,
  		return 0;
  	if (reg->sel_reg_dev_password_id_override >= 0)
  		id = reg->sel_reg_dev_password_id_override;

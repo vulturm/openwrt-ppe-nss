@@ -21,9 +21,11 @@ the group addressed drops and in hostapd_bss_stas_leave().
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ctrl_iface_ap.c b/src/ap/ctrl_iface_ap.c
+index c2ec9e91c..eb4829d81 100644
 --- a/src/ap/ctrl_iface_ap.c
 +++ b/src/ap/ctrl_iface_ap.c
-@@ -682,7 +682,7 @@ int hostapd_ctrl_iface_deauthenticate(st
+@@ -682,7 +682,7 @@ int hostapd_ctrl_iface_deauthenticate(struct hostapd_data *hapd,
  		if (sta)
  			ap_sta_deauthenticate(hapd, sta, reason);
  		else if (addr[0] == 0xff)
@@ -32,7 +34,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	}
  
  	return 0;
-@@ -747,7 +747,7 @@ int hostapd_ctrl_iface_disassociate(stru
+@@ -747,7 +747,7 @@ int hostapd_ctrl_iface_disassociate(struct hostapd_data *hapd,
  		if (sta)
  			ap_sta_disassociate(hapd, sta, reason);
  		else if (addr[0] == 0xff)
@@ -41,9 +43,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	}
  
  	return 0;
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 6e1e70edd..e8ec541d9 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -2009,10 +2009,7 @@ static int hostapd_flush_old_stations(st
+@@ -2009,10 +2009,7 @@ static int hostapd_flush_old_stations(struct hostapd_data *hapd, u16 reason)
  
  static void hostapd_bss_stas_leave(struct hostapd_data *hapd)
  {
@@ -55,9 +59,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	hostapd_flush_old_stations(hapd, WLAN_REASON_DEAUTH_LEAVING);
  }
  
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index be58ae4cf..7ca92f6e3 100644
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -2440,6 +2440,15 @@ void hostapd_free_link_sta_mlds(struct h
+@@ -2423,6 +2423,15 @@ void hostapd_free_link_sta_mlds(struct hostapd_data *hapd)
  #endif /* CONFIG_IEEE80211BE */
  
  
@@ -73,9 +79,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  /* The driver station of a non-AP MLD holds all its links. */
  void ap_free_sta_all_links(struct hostapd_data *hapd, struct sta_info *sta)
  {
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 199eb1616..b241b7154 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -445,6 +445,7 @@ void ap_free_sta(struct hostapd_data *ha
+@@ -438,6 +438,7 @@ void ap_free_sta(struct hostapd_data *hapd, struct sta_info *sta);
  void ap_free_sta_all_links(struct hostapd_data *hapd, struct sta_info *sta);
  void ap_sta_ip6addr_del(struct hostapd_data *hapd, struct sta_info *sta);
  void hostapd_free_stas(struct hostapd_data *hapd);

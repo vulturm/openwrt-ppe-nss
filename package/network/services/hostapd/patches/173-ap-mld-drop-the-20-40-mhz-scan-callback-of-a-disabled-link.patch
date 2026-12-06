@@ -17,9 +17,11 @@ Fixes: 9b682e72d9d1 ("AP MLD: Find the link that is waiting for scan events")
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/hw_features.c b/src/ap/hw_features.c
+index 642f01a7c..9bf77a3ca 100644
 --- a/src/ap/hw_features.c
 +++ b/src/ap/hw_features.c
-@@ -612,6 +612,10 @@ static void ap_ht40_scan_retry(void *elo
+@@ -612,6 +612,10 @@ static void ap_ht40_scan_retry(void *eloop_data, void *user_data)
  void hostapd_stop_setup_timers(struct hostapd_iface *iface)
  {
  	eloop_cancel_timeout(ap_ht40_scan_retry, iface, NULL);

@@ -22,9 +22,11 @@ removal of a first BSS does.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index abfe0a65c..acf9ac3d3 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -12098,10 +12098,15 @@ static int driver_nl80211_set_first_bss(
+@@ -12117,10 +12117,15 @@ static int driver_nl80211_set_first_bss(void *priv)
  		if (tbss->next != bss)
  			continue;
  

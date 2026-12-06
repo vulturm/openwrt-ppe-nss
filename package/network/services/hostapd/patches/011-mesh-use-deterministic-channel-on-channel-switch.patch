@@ -18,6 +18,8 @@ Signed-off-by: Markus Theil <markus.theil@tu-ilmenau.de>
  src/ap/dfs.c | 20 +++++++++++++++++++-
  1 file changed, 19 insertions(+), 1 deletion(-)
 
+diff --git a/src/ap/dfs.c b/src/ap/dfs.c
+index d72c8ddb4..f6926cf1e 100644
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
 @@ -19,6 +19,7 @@
@@ -28,7 +30,7 @@ Signed-off-by: Markus Theil <markus.theil@tu-ilmenau.de>
  
  
  enum dfs_channel_type {
-@@ -535,9 +536,14 @@ dfs_get_valid_channel(struct hostapd_ifa
+@@ -535,9 +536,14 @@ dfs_get_valid_channel(struct hostapd_iface *iface,
  	int num_available_chandefs;
  	int chan_idx, chan_idx2;
  	int sec_chan_idx_80p80 = -1;
@@ -43,7 +45,7 @@ Signed-off-by: Markus Theil <markus.theil@tu-ilmenau.de>
  	wpa_printf(MSG_DEBUG, "DFS: Selecting random channel");
  	*secondary_channel = 0;
  	*oper_centr_freq_seg0_idx = 0;
-@@ -557,8 +563,20 @@ dfs_get_valid_channel(struct hostapd_ifa
+@@ -557,8 +563,20 @@ dfs_get_valid_channel(struct hostapd_iface *iface,
  	if (num_available_chandefs == 0)
  		return NULL;
  

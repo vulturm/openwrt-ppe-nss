@@ -15,9 +15,11 @@ Also look up the station by its link address, as handle_auth_cb() does.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 0eeba21d5..64e2efaae 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -8710,6 +8710,12 @@ static void handle_assoc_cb(struct hosta
+@@ -8786,6 +8786,12 @@ static void handle_assoc_cb(struct hostapd_data *hapd,
  	int new_assoc = 1;
  
  	sta = ap_get_sta(hapd, mgmt->da);

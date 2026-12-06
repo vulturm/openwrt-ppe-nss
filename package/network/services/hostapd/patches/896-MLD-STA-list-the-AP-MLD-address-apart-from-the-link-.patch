@@ -24,6 +24,8 @@ BSSID_IGNORE marks an AP MLD entry with "ap_mld".
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/wpa_supplicant/bssid_ignore.c b/wpa_supplicant/bssid_ignore.c
+index ab16fc5da..1d26d5c57 100644
 --- a/wpa_supplicant/bssid_ignore.c
 +++ b/wpa_supplicant/bssid_ignore.c
 @@ -13,13 +13,41 @@
@@ -73,7 +75,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  {
  	struct wpa_bssid_ignore *e;
  
-@@ -37,7 +65,7 @@ struct wpa_bssid_ignore * wpa_bssid_igno
+@@ -37,7 +65,7 @@ struct wpa_bssid_ignore * wpa_bssid_ignore_get(struct wpa_supplicant *wpa_s,
  
  	e = wpa_s->bssid_ignore;
  	while (e) {
@@ -82,10 +84,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			return e;
  		e = e->next;
  	}
-@@ -47,6 +75,19 @@ struct wpa_bssid_ignore * wpa_bssid_igno
+@@ -46,6 +74,19 @@ struct wpa_bssid_ignore * wpa_bssid_ignore_get(struct wpa_supplicant *wpa_s,
+ }
  
  
- /**
++/**
 + * wpa_bssid_ignore_get - Get the ignore list entry for a BSSID
 + * @wpa_s: Pointer to wpa_supplicant data
 + * @bssid: BSSID
@@ -98,14 +101,14 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +}
 +
 +
-+/**
+ /**
   * wpa_bssid_ignore_add - Add an BSSID to the ignore list
   * @wpa_s: Pointer to wpa_supplicant data
-  * @bssid: BSSID to be added to the ignore list
-@@ -64,13 +105,32 @@ struct wpa_bssid_ignore * wpa_bssid_igno
+@@ -63,6 +104,25 @@ struct wpa_bssid_ignore * wpa_bssid_ignore_get(struct wpa_supplicant *wpa_s,
+  * changes the order in which they are tried.
   */
  int wpa_bssid_ignore_add(struct wpa_supplicant *wpa_s, const u8 *bssid)
- {
++{
 +	return wpa_bssid_ignore_add_type(wpa_s, bssid, WPA_BSSID_IGNORE_BSS);
 +}
 +
@@ -124,10 +127,10 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 + */
 +int wpa_bssid_ignore_add_type(struct wpa_supplicant *wpa_s, const u8 *bssid,
 +			      enum wpa_bssid_ignore_type type)
-+{
+ {
  	struct wpa_bssid_ignore *e;
  	struct os_reltime now;
- 
+@@ -70,7 +130,7 @@ int wpa_bssid_ignore_add(struct wpa_supplicant *wpa_s, const u8 *bssid)
  	if (wpa_s == NULL || bssid == NULL)
  		return -1;
  
@@ -136,7 +139,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	os_get_reltime(&now);
  	if (e) {
  		e->start = now;
-@@ -86,8 +146,9 @@ int wpa_bssid_ignore_add(struct wpa_supp
+@@ -86,8 +146,9 @@ int wpa_bssid_ignore_add(struct wpa_supplicant *wpa_s, const u8 *bssid)
  		else
  			e->timeout_secs = 10;
  		wpa_msg(wpa_s, MSG_INFO, "BSSID " MACSTR
@@ -148,7 +151,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		return e->count;
  	}
  
-@@ -95,14 +156,16 @@ int wpa_bssid_ignore_add(struct wpa_supp
+@@ -95,14 +156,16 @@ int wpa_bssid_ignore_add(struct wpa_supplicant *wpa_s, const u8 *bssid)
  	if (e == NULL)
  		return -1;
  	os_memcpy(e->bssid, bssid, ETH_ALEN);
@@ -167,10 +170,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	return e->count;
  }
-@@ -116,6 +179,20 @@ int wpa_bssid_ignore_add(struct wpa_supp
+@@ -115,6 +178,20 @@ int wpa_bssid_ignore_add(struct wpa_supplicant *wpa_s, const u8 *bssid)
+  * Returns: 0 on success, -1 on failure
   */
  int wpa_bssid_ignore_del(struct wpa_supplicant *wpa_s, const u8 *bssid)
- {
++{
 +	return wpa_bssid_ignore_del_type(wpa_s, bssid, WPA_BSSID_IGNORE_BSS);
 +}
 +
@@ -184,11 +188,10 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 + */
 +int wpa_bssid_ignore_del_type(struct wpa_supplicant *wpa_s, const u8 *bssid,
 +			      enum wpa_bssid_ignore_type type)
-+{
+ {
  	struct wpa_bssid_ignore *e, *prev = NULL;
  
- 	if (wpa_s == NULL || bssid == NULL)
-@@ -123,14 +200,15 @@ int wpa_bssid_ignore_del(struct wpa_supp
+@@ -123,14 +200,15 @@ int wpa_bssid_ignore_del(struct wpa_supplicant *wpa_s, const u8 *bssid)
  
  	e = wpa_s->bssid_ignore;
  	while (e) {
@@ -206,7 +209,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			os_free(e);
  			return 0;
  		}
-@@ -176,7 +254,8 @@ void wpa_bssid_ignore_clear(struct wpa_s
+@@ -176,7 +254,8 @@ void wpa_bssid_ignore_clear(struct wpa_supplicant *wpa_s)
  		prev = e;
  		e = e->next;
  		wpa_msg(wpa_s, MSG_INFO, "Removed BSSID " MACSTR
@@ -216,7 +219,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		os_free(prev);
  	}
  }
-@@ -210,8 +289,9 @@ void wpa_bssid_ignore_update(struct wpa_
+@@ -210,8 +289,9 @@ void wpa_bssid_ignore_update(struct wpa_supplicant *wpa_s)
  				e = wpa_s->bssid_ignore;
  			}
  			wpa_msg(wpa_s, MSG_INFO, "Removed BSSID " MACSTR
@@ -228,6 +231,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			os_free(to_delete);
  		} else {
  			prev = e;
+diff --git a/wpa_supplicant/bssid_ignore.h b/wpa_supplicant/bssid_ignore.h
+index 721b0e126..44c6cd4c0 100644
 --- a/wpa_supplicant/bssid_ignore.h
 +++ b/wpa_supplicant/bssid_ignore.h
 @@ -9,9 +9,15 @@
@@ -246,7 +251,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	int count;
  	/* Time of the most recent trigger to ignore this BSSID. */
  	struct os_reltime start;
-@@ -27,6 +33,16 @@ struct wpa_bssid_ignore * wpa_bssid_igno
+@@ -27,6 +33,16 @@ struct wpa_bssid_ignore * wpa_bssid_ignore_get(struct wpa_supplicant *wpa_s,
  int wpa_bssid_ignore_add(struct wpa_supplicant *wpa_s, const u8 *bssid);
  int wpa_bssid_ignore_del(struct wpa_supplicant *wpa_s, const u8 *bssid);
  int wpa_bssid_ignore_is_listed(struct wpa_supplicant *wpa_s, const u8 *bssid);
@@ -263,9 +268,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void wpa_bssid_ignore_clear(struct wpa_supplicant *wpa_s);
  void wpa_bssid_ignore_update(struct wpa_supplicant *wpa_s);
  
+diff --git a/wpa_supplicant/ctrl_iface.c b/wpa_supplicant/ctrl_iface.c
+index fe30b4fc2..adc0f4c65 100644
 --- a/wpa_supplicant/ctrl_iface.c
 +++ b/wpa_supplicant/ctrl_iface.c
-@@ -2720,8 +2720,9 @@ static int wpa_supplicant_ctrl_iface_bss
+@@ -2722,8 +2722,9 @@ static int wpa_supplicant_ctrl_iface_bssid_ignore(struct wpa_supplicant *wpa_s,
  		end = buf + buflen;
  		e = wpa_s->bssid_ignore;
  		while (e) {
@@ -277,9 +284,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			if (os_snprintf_error(end - pos, ret))
  				return pos - buf;
  			pos += ret;
+diff --git a/wpa_supplicant/events.c b/wpa_supplicant/events.c
+index 690210cec..34754e874 100644
 --- a/wpa_supplicant/events.c
 +++ b/wpa_supplicant/events.c
-@@ -5186,7 +5186,8 @@ static void wpa_supplicant_event_disasso
+@@ -5170,7 +5170,8 @@ static void wpa_supplicant_event_disassoc_finish(struct wpa_supplicant *wpa_s,
  		bssid = wpa_s->bssid;
  		if (is_zero_ether_addr(bssid))
  			bssid = wpa_s->pending_bssid;
@@ -289,7 +298,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		wpas_auth_failed(wpa_s, "WRONG_KEY", wpa_s->pending_bssid);
  		wpas_notify_psk_mismatch(wpa_s);
  	}
-@@ -5330,7 +5331,9 @@ wpa_supplicant_event_michael_mic_failure
+@@ -5314,7 +5315,9 @@ wpa_supplicant_event_michael_mic_failure(struct wpa_supplicant *wpa_s,
  		/* initialize countermeasures */
  		wpa_s->countermeasures = 1;
  
@@ -300,9 +309,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  		wpa_msg(wpa_s, MSG_WARNING, "TKIP countermeasures started");
  
+diff --git a/wpa_supplicant/hs20_supplicant.c b/wpa_supplicant/hs20_supplicant.c
+index ef53c4cf3..306b622d5 100644
 --- a/wpa_supplicant/hs20_supplicant.c
 +++ b/wpa_supplicant/hs20_supplicant.c
-@@ -319,7 +319,9 @@ void hs20_rx_deauth_imminent_notice(stru
+@@ -319,7 +319,9 @@ void hs20_rx_deauth_imminent_notice(struct wpa_supplicant *wpa_s, u8 code,
  
  	if (code == HS20_DEAUTH_REASON_CODE_BSS) {
  		wpa_printf(MSG_DEBUG, "HS 2.0: Add BSS to ignore list");
@@ -313,9 +324,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		/* TODO: For now, disable full ESS since some drivers may not
  		 * support disabling per BSS. */
  		if (wpa_s->current_ssid) {
+diff --git a/wpa_supplicant/wpa_supplicant.c b/wpa_supplicant/wpa_supplicant.c
+index 1c28a528f..147503cf8 100644
 --- a/wpa_supplicant/wpa_supplicant.c
 +++ b/wpa_supplicant/wpa_supplicant.c
-@@ -230,7 +230,8 @@ static void wpa_supplicant_timeout(void
+@@ -230,7 +230,8 @@ static void wpa_supplicant_timeout(void *eloop_ctx, void *timeout_ctx)
  		bssid = wpa_s->pending_bssid;
  	wpa_msg(wpa_s, MSG_INFO, "Authentication with " MACSTR " timed out.",
  		MAC2STR(bssid));
@@ -325,7 +338,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	wpa_sm_notify_disassoc(wpa_s->wpa);
  	wpa_supplicant_deauthenticate(wpa_s, WLAN_REASON_DEAUTH_LEAVING);
  	wpa_s->reassociate = 1;
-@@ -298,7 +299,14 @@ void wpa_supplicant_cancel_auth_timeout(
+@@ -298,7 +299,14 @@ void wpa_supplicant_cancel_auth_timeout(struct wpa_supplicant *wpa_s)
  {
  	wpa_dbg(wpa_s, MSG_DEBUG, "Cancelling authentication timeout");
  	eloop_cancel_timeout(wpa_supplicant_timeout, wpa_s, NULL);
@@ -341,7 +354,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	os_free(wpa_s->last_con_fail_realm);
  	wpa_s->last_con_fail_realm = NULL;
  	wpa_s->last_con_fail_realm_len = 0;
-@@ -9189,7 +9197,8 @@ void wpas_connection_failed(struct wpa_s
+@@ -9284,7 +9292,8 @@ void wpas_connection_failed(struct wpa_supplicant *wpa_s, const u8 *bssid,
  	 * Add the failed BSSID into the ignore list and speed up next scan
  	 * attempt if there could be other APs that could accept association.
  	 */

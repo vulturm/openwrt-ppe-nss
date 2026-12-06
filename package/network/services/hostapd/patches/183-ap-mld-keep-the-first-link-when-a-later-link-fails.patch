@@ -24,6 +24,8 @@ Drop the borrowed instance when the link did not join the AP MLD.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/hostapd/main.c b/hostapd/main.c
+index de78a046c..cf3ab72f5 100644
 --- a/hostapd/main.c
 +++ b/hostapd/main.c
 @@ -371,7 +371,7 @@ setup_mld:

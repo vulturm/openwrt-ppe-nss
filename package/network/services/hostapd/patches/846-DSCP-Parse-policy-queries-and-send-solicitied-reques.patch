@@ -19,9 +19,11 @@ Backport of hostap commit 35245b849a7f.
 
 Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 ---
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 23f5beea5..7920e6a5a 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -8350,6 +8350,33 @@ static void handle_beacon(struct hostapd
+@@ -8426,6 +8426,33 @@ static void handle_beacon(struct hostapd_data *hapd,
  }
  
  
@@ -55,7 +57,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  static int hostapd_action_vs(struct hostapd_data *hapd,
  			     struct sta_info *sta,
  			     const struct ieee80211_mgmt *mgmt, size_t len,
-@@ -8372,6 +8399,16 @@ static int hostapd_action_vs(struct host
+@@ -8448,6 +8475,16 @@ static int hostapd_action_vs(struct hostapd_data *hapd,
  	case WFA_CAPAB_VENDOR_TYPE:
  		hostapd_wfa_capab(hapd, sta, pos, end);
  		return 0;
@@ -72,9 +74,11 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  	default:
  		wpa_printf(MSG_DEBUG,
  			   "Ignore unknown Vendor Specific Action frame OUI/type %08x%s",
+diff --git a/src/ap/robust_av.c b/src/ap/robust_av.c
+index 5c2db0958..502331dc6 100644
 --- a/src/ap/robust_av.c
 +++ b/src/ap/robust_av.c
-@@ -663,3 +663,753 @@ int hostapd_send_unsolicited_dscp_policy
+@@ -663,3 +663,753 @@ int hostapd_send_unsolicited_dscp_policy_request(struct hostapd_data *hapd,
  	sta->dscp_state.pending_more = more;
  	return 0;
  }
@@ -828,6 +832,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 +	os_free(ctx.req_policy);
 +	return 0;
 +}
+diff --git a/src/ap/robust_av.h b/src/ap/robust_av.h
+index 0a61b4701..7ea9dd35d 100644
 --- a/src/ap/robust_av.h
 +++ b/src/ap/robust_av.h
 @@ -15,6 +15,7 @@ struct sta_info;
@@ -856,7 +862,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  
  #ifdef CONFIG_ROBUST_AV
  
-@@ -122,5 +134,8 @@ int hostapd_send_unsolicited_dscp_policy
+@@ -122,5 +134,8 @@ int hostapd_send_unsolicited_dscp_policy_request(struct hostapd_data *hapd,
  						 u8 reset,
  						 const int *policy_ids,
  						 unsigned int num_policies);

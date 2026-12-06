@@ -48,9 +48,11 @@ Fixes: 3cf7bf68f43d ("AP MLD: Fix deferred first link BSS's authentication serve
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/authsrv.c b/src/ap/authsrv.c
+index d7c5abab8..a049c1913 100644
 --- a/src/ap/authsrv.c
 +++ b/src/ap/authsrv.c
-@@ -417,6 +417,14 @@ int authsrv_init(struct hostapd_data *ha
+@@ -417,6 +417,14 @@ int authsrv_init(struct hostapd_data *hapd)
  	}
  #endif /* CONFIG_IEEE80211BE */
  
@@ -65,19 +67,17 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef EAP_TLS_FUNCS
  	if (hapd->conf->eap_server &&
  	    (hapd->conf->ca_cert || hapd->conf->server_cert ||
-@@ -522,8 +530,10 @@ int authsrv_init(struct hostapd_data *ha
- 
- #ifdef RADIUS_SERVER
- 	if (hapd->conf->radius_server_clients &&
--	    hostapd_setup_radius_srv(hapd))
-+	    hostapd_setup_radius_srv(hapd)) {
-+		authsrv_deinit(hapd);
+@@ -525,8 +533,7 @@ int authsrv_init(struct hostapd_data *hapd)
+ 	    hostapd_setup_radius_srv(hapd)) {
+ 		authsrv_deinit(hapd);
  		return -1;
+-	    }
+-
 +	}
  #endif /* RADIUS_SERVER */
  
  	return 0;
-@@ -537,6 +547,19 @@ int authsrv_init(struct hostapd_data *ha
+@@ -540,6 +547,19 @@ int authsrv_init(struct hostapd_data *hapd)
  void authsrv_mld_first_bss_moved(struct hostapd_data *old,
  				 struct hostapd_data *first)
  {
@@ -97,9 +97,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (first->eap_cfg && first->eap_cfg == old->eap_cfg) {
  		first->eap_cfg->wps = first->wps;
  		first->eap_cfg->msg_ctx = first->msg_ctx;
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index a66ab40f0..7b7f93ae5 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -1128,6 +1128,39 @@ void hostapd_adv_ttlm_event(struct hosta
+@@ -1128,6 +1128,39 @@ void hostapd_adv_ttlm_event(struct hostapd_data *hapd,
  #endif /* CONFIG_IEEE80211BE */
  
  
@@ -139,7 +141,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void hostapd_free_hapd_data(struct hostapd_data *hapd)
  {
  #ifdef CONFIG_IEEE80211BE
-@@ -1178,34 +1211,7 @@ void hostapd_free_hapd_data(struct hosta
+@@ -1178,34 +1211,7 @@ void hostapd_free_hapd_data(struct hostapd_data *hapd)
  	hostapd_deinit_wpa(hapd);
  	vlan_deinit(hapd);
  	hostapd_acl_deinit(hapd);
@@ -175,7 +177,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	hostapd_deinit_wps(hapd);
  	ieee802_1x_dealloc_kay_sm_hapd(hapd);
-@@ -1363,6 +1369,14 @@ void hostapd_bss_link_deinit(struct host
+@@ -1363,6 +1369,14 @@ void hostapd_bss_link_deinit(struct hostapd_data *hapd)
  		return;
  
  	hostapd_mld_remove_link(hapd);
@@ -190,7 +192,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_IEEE80211BE */
  }
  
-@@ -6314,6 +6328,13 @@ static void hostapd_mld_move_radius(stru
+@@ -6314,6 +6328,13 @@ static void hostapd_mld_move_radius(struct hostapd_data *old_fbss,
  #ifndef CONFIG_NO_RADIUS
  	struct hostapd_radius_servers *servers;
  
@@ -204,9 +206,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (!new_fbss->radius || new_fbss->radius != old_fbss->radius)
  		return;
  
+diff --git a/src/ap/ieee802_1x.c b/src/ap/ieee802_1x.c
+index 525e029e1..fc859866d 100644
 --- a/src/ap/ieee802_1x.c
 +++ b/src/ap/ieee802_1x.c
-@@ -2648,6 +2648,12 @@ int ieee802_1x_init(struct hostapd_data
+@@ -2651,6 +2651,12 @@ int ieee802_1x_init(struct hostapd_data *hapd)
  	}
  #endif /* CONFIG_IEEE80211BE */
  
@@ -219,7 +223,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	os_memset(&conf, 0, sizeof(conf));
  	conf.eap_cfg = hapd->eap_cfg;
  	conf.ctx = hapd;
-@@ -2688,12 +2694,12 @@ int ieee802_1x_init(struct hostapd_data
+@@ -2691,12 +2697,12 @@ int ieee802_1x_init(struct hostapd_data *hapd)
  
  	if ((hapd->conf->ieee802_1x || hapd->conf->wpa) &&
  	    hostapd_set_drv_ieee8021x(hapd, hapd->conf->iface, 1))
@@ -234,7 +238,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_NO_RADIUS */
  
  #ifdef CONFIG_WEP
-@@ -2708,11 +2714,15 @@ int ieee802_1x_init(struct hostapd_data
+@@ -2711,11 +2717,15 @@ int ieee802_1x_init(struct hostapd_data *hapd)
  		ieee802_1x_rekey(hapd, NULL);
  
  		if (!hapd->eapol_auth->default_wep_key)
@@ -251,7 +255,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
-@@ -2734,11 +2744,15 @@ void ieee802_1x_erp_flush(struct hostapd
+@@ -2737,11 +2747,15 @@ void ieee802_1x_erp_flush(struct hostapd_data *hapd)
  void ieee802_1x_mld_first_bss_moved(struct hostapd_data *old,
  				    struct hostapd_data *first)
  {

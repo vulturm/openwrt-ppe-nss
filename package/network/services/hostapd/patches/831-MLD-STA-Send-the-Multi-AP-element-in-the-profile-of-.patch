@@ -29,6 +29,8 @@ for an added link.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/drivers/driver.h b/src/drivers/driver.h
+index 45bc4a479..22ad4a2ae 100644
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
 @@ -3010,12 +3010,18 @@ struct wpa_mlo_signal_info {
@@ -50,9 +52,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	u16 delete_links;
  };
  
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index baff7c3ea..abfe0a65c 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -15880,7 +15880,10 @@ nl80211_send_link_reconfig_request(void
+@@ -15899,7 +15899,10 @@ nl80211_send_link_reconfig_request(void *priv,
  		    nla_put(msg, NL80211_ATTR_MAC, ETH_ALEN,
  			    info->add_link_bssid[link_id]) ||
  		    nla_put_u32(msg, NL80211_ATTR_WIPHY_FREQ,
@@ -64,9 +68,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			goto error;
  
  		nla_nest_end(msg, attr);
+diff --git a/wpa_supplicant/ctrl_iface.c b/wpa_supplicant/ctrl_iface.c
+index f3f658189..1b86a97a8 100644
 --- a/wpa_supplicant/ctrl_iface.c
 +++ b/wpa_supplicant/ctrl_iface.c
-@@ -12672,6 +12672,8 @@ wpa_supplicant_ctrl_iface_setup_link_rec
+@@ -12683,6 +12683,8 @@ wpa_supplicant_ctrl_iface_setup_link_reconfig(struct wpa_supplicant *wpa_s,
  {
  	const char *pos, *add_pos, *dlt_pos;
  	struct wpa_mlo_reconfig_info info;
@@ -75,7 +81,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	int link_id;
  
  	add_pos = os_strstr(cmd, "add=");
-@@ -12687,8 +12689,7 @@ wpa_supplicant_ctrl_iface_setup_link_rec
+@@ -12698,8 +12700,7 @@ wpa_supplicant_ctrl_iface_setup_link_reconfig(struct wpa_supplicant *wpa_s,
  		return -1;
  	}
  
@@ -85,7 +91,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	if (add_pos) {
  		pos = add_pos + 4;
-@@ -12741,6 +12742,14 @@ wpa_supplicant_ctrl_iface_setup_link_rec
+@@ -12752,6 +12753,14 @@ wpa_supplicant_ctrl_iface_setup_link_reconfig(struct wpa_supplicant *wpa_s,
  		} while (pos && pos != add_pos);
  	}
  
@@ -100,9 +106,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	return wpa_drv_setup_link_reconfig(wpa_s, &info);
  }
  
+diff --git a/wpa_supplicant/sme.c b/wpa_supplicant/sme.c
+index f3c7fc8bf..f469a0ca0 100644
 --- a/wpa_supplicant/sme.c
 +++ b/wpa_supplicant/sme.c
-@@ -4395,21 +4395,14 @@ mscs_fail:
+@@ -4396,21 +4396,14 @@ mscs_fail:
  
  	if (ssid && ssid->multi_ap_backhaul_sta) {
  		size_t multi_ap_ie_len;
@@ -128,9 +136,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		wpa_s->sme.assoc_req_ie_len += multi_ap_ie_len;
  	}
  
+diff --git a/wpa_supplicant/wpa_supplicant.c b/wpa_supplicant/wpa_supplicant.c
+index d9050e758..55d15f639 100644
 --- a/wpa_supplicant/wpa_supplicant.c
 +++ b/wpa_supplicant/wpa_supplicant.c
-@@ -3828,6 +3828,21 @@ int wpas_populate_wfa_capa(struct wpa_su
+@@ -3879,6 +3879,21 @@ int wpas_populate_wfa_capa(struct wpa_supplicant *wpa_s, struct wpa_bss *bss,
  }
  
  
@@ -152,15 +162,15 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef CONFIG_IEEE8021X_AUTH
  static bool wpas_set_802_1x_auth_alg(struct wpa_supplicant *wpa_s,
  				     struct wpa_bss *bss,
-@@ -4464,17 +4479,10 @@ mscs_end:
+@@ -4517,17 +4532,10 @@ mscs_end:
  
  	if (ssid->multi_ap_backhaul_sta) {
  		size_t multi_ap_ie_len;
 -		struct multi_ap_params multi_ap = { 0 };
--
+ 
 -		multi_ap.capability = MULTI_AP_BACKHAUL_STA;
 -		multi_ap.profile = ssid->multi_ap_profile;
- 
+-
 -		multi_ap_ie_len = add_multi_ap_ie(wpa_ie + wpa_ie_len,
 -						  max_wpa_ie_len - wpa_ie_len,
 -						  &multi_ap);
@@ -172,9 +182,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			os_free(wpa_ie);
  			return NULL;
  		}
+diff --git a/wpa_supplicant/wpa_supplicant_i.h b/wpa_supplicant/wpa_supplicant_i.h
+index 01a2420b9..9aa695d05 100644
 --- a/wpa_supplicant/wpa_supplicant_i.h
 +++ b/wpa_supplicant/wpa_supplicant_i.h
-@@ -1922,6 +1922,7 @@ int wpas_build_ext_capab(struct wpa_supp
+@@ -1933,6 +1933,7 @@ int wpas_build_ext_capab(struct wpa_supplicant *wpa_s, u8 *buf, size_t buflen,
  int wpas_populate_wfa_capa(struct wpa_supplicant *wpa_s, struct wpa_bss *bss,
  			   u8 *wpa_ie, size_t wpa_ie_len,
  			   size_t max_wpa_ie_len);

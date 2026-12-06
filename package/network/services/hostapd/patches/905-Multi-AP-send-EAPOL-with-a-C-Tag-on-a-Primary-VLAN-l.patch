@@ -28,9 +28,11 @@ the kernel passes it to the station before the 4-address mode is set.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ap_drv_ops.h b/src/ap/ap_drv_ops.h
+index 8b976b132..b188325d4 100644
 --- a/src/ap/ap_drv_ops.h
 +++ b/src/ap/ap_drv_ops.h
-@@ -223,6 +223,17 @@ static inline int hostapd_drv_sta_remove
+@@ -223,6 +223,17 @@ static inline int hostapd_drv_sta_remove(struct hostapd_data *hapd,
  	return hapd->driver->sta_remove(hapd->drv_priv, addr);
  }
  
@@ -48,9 +50,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static inline int hostapd_drv_hapd_send_eapol(struct hostapd_data *hapd,
  					      const u8 *addr, const u8 *data,
  					      size_t data_len, int encrypt,
+diff --git a/src/ap/wpa_auth_glue.c b/src/ap/wpa_auth_glue.c
+index ad7718b12..f1bbc56a6 100644
 --- a/src/ap/wpa_auth_glue.c
 +++ b/src/ap/wpa_auth_glue.c
-@@ -728,6 +728,52 @@ static int hostapd_wpa_auth_eapol_link_i
+@@ -728,6 +728,52 @@ static int hostapd_wpa_auth_eapol_link_id(void *ctx, const u8 *addr)
  }
  
  
@@ -103,7 +107,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  int hostapd_wpa_auth_send_eapol(void *ctx, const u8 *addr,
  				const u8 *data, size_t data_len,
  				int encrypt)
-@@ -755,6 +801,10 @@ int hostapd_wpa_auth_send_eapol(void *ct
+@@ -755,6 +801,10 @@ int hostapd_wpa_auth_send_eapol(void *ctx, const u8 *addr,
  	if (sta)
  		flags = hostapd_sta_flags_to_drv(sta->flags);
  
@@ -114,12 +118,15 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	return hostapd_drv_hapd_send_eapol(hapd, addr, data, data_len,
  					   encrypt, flags,
  					   hostapd_sta_eapol_link_id(hapd, sta));
+diff --git a/src/common/wpa_common.c b/src/common/wpa_common.c
+index 463a8d48d..689884aec 100644
 --- a/src/common/wpa_common.c
 +++ b/src/common/wpa_common.c
-@@ -352,6 +352,31 @@ static int rsn_eapol_key_mic_hash(const
+@@ -351,6 +351,31 @@ static int rsn_eapol_key_mic_hash(const u8 *key, size_t key_len, int akmp,
+ #endif /* CONFIG_SAE || CONFIG_OWE || CONFIG_DPP */
  
  
- /**
++/**
 + * wpa_eapol_vlan_tag - Build the control port payload of a tagged EAPOL frame
 + * @data: The EAPOL frame, from its IEEE 802.1X header on
 + * @data_len: Length of data
@@ -144,10 +151,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +}
 +
 +
-+/**
+ /**
   * wpa_eapol_key_mic - Calculate EAPOL-Key MIC
   * @key: EAPOL-Key Key Confirmation Key (KCK)
-  * @key_len: KCK length in octets
+diff --git a/src/common/wpa_common.h b/src/common/wpa_common.h
+index 51bd3886f..c0772a5ff 100644
 --- a/src/common/wpa_common.h
 +++ b/src/common/wpa_common.h
 @@ -479,6 +479,8 @@ struct rsn_rdie {
@@ -159,9 +167,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  int wpa_eapol_key_mic(const u8 *key, size_t key_len, int akmp,
  		      enum rsn_hash_alg hash, int ver,
  		      const u8 *buf, size_t len, u8 *mic);
+diff --git a/src/drivers/driver_nl80211_event.c b/src/drivers/driver_nl80211_event.c
+index 085ae3853..9a47cabb4 100644
 --- a/src/drivers/driver_nl80211_event.c
 +++ b/src/drivers/driver_nl80211_event.c
-@@ -4279,6 +4279,11 @@ nl80211_control_port_frame_tx_status(str
+@@ -4304,6 +4304,11 @@ nl80211_control_port_frame_tx_status(struct i802_bss *bss,
  	event.eapol_tx_status.dst = frame;
  	event.eapol_tx_status.data = frame + ETH_HLEN;
  	event.eapol_tx_status.data_len = len - ETH_HLEN;
@@ -173,9 +183,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	event.eapol_tx_status.ack = ack != NULL;
  	event.eapol_tx_status.link_id =
  		nla_get_u64(cookie) == drv->eapol_tx_cookie ?
+diff --git a/wpa_supplicant/events.c b/wpa_supplicant/events.c
+index 5f543962d..4f445bd40 100644
 --- a/wpa_supplicant/events.c
 +++ b/wpa_supplicant/events.c
-@@ -365,6 +365,7 @@ void wpa_supplicant_mark_disassoc(struct
+@@ -365,6 +365,7 @@ void wpa_supplicant_mark_disassoc(struct wpa_supplicant *wpa_s)
  {
  	int bssid_changed;
  
@@ -183,7 +195,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	wnm_bss_keep_alive_deinit(wpa_s);
  
  #ifdef CONFIG_IBSS_RSN
-@@ -7526,6 +7527,14 @@ void supplicant_event(void *ctx, enum wp
+@@ -7510,6 +7511,14 @@ void supplicant_event(void *ctx, enum wpa_event_type event,
  #endif /* CONFIG_PR */
  		break;
  	case EVENT_EAPOL_RX:
@@ -198,9 +210,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		wpa_supplicant_rx_eapol(wpa_s, data->eapol_rx.src,
  					data->eapol_rx.data,
  					data->eapol_rx.data_len,
+diff --git a/wpa_supplicant/wpa_supplicant.c b/wpa_supplicant/wpa_supplicant.c
+index 015add420..b67a88e8f 100644
 --- a/wpa_supplicant/wpa_supplicant.c
 +++ b/wpa_supplicant/wpa_supplicant.c
-@@ -6699,6 +6699,7 @@ wpa_supplicant_alloc(struct wpa_supplica
+@@ -6777,6 +6777,7 @@ wpa_supplicant_alloc(struct wpa_supplicant *parent)
  #endif /* CONFIG_P2P */
  	wpa_s->sched_scanning = 0;
  	wpa_s->setband_mask = WPA_SETBAND_AUTO;
@@ -208,9 +222,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	dl_list_init(&wpa_s->bss_tmp_disallowed);
  	dl_list_init(&wpa_s->fils_hlp_req);
+diff --git a/wpa_supplicant/wpa_supplicant_i.h b/wpa_supplicant/wpa_supplicant_i.h
+index 66d5b223e..c02dc066b 100644
 --- a/wpa_supplicant/wpa_supplicant_i.h
 +++ b/wpa_supplicant/wpa_supplicant_i.h
-@@ -1056,6 +1056,7 @@ struct wpa_supplicant {
+@@ -1061,6 +1061,7 @@ struct wpa_supplicant {
  	enum frame_encryption pending_eapol_encrypted;
  	int pending_eapol_link_id;
  	unsigned int last_eapol_matches_bssid:1;
@@ -218,9 +234,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	unsigned int eapol_failed:1;
  	unsigned int eap_expected_failure:1;
  	unsigned int reattach:1; /* reassociation to the same BSS requested */
+diff --git a/wpa_supplicant/wpas_glue.c b/wpa_supplicant/wpas_glue.c
+index 1d9217825..7dbe1eb0c 100644
 --- a/wpa_supplicant/wpas_glue.c
 +++ b/wpa_supplicant/wpas_glue.c
-@@ -86,6 +86,25 @@ static u8 * wpa_alloc_eapol(const struct
+@@ -86,6 +86,25 @@ static u8 * wpa_alloc_eapol(const struct wpa_supplicant *wpa_s, u8 type,
  }
  
  
@@ -246,7 +264,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  /**
   * wpa_ether_send - Send Ethernet frame
   * @wpa_s: Pointer to wpa_supplicant data
-@@ -118,6 +137,11 @@ int wpa_ether_send(struct wpa_supplicant
+@@ -118,6 +137,11 @@ int wpa_ether_send(struct wpa_supplicant *wpa_s, const u8 *dest,
  		int encrypt = wpa_s->wpa &&
  			wpa_sm_has_ptk_installed(wpa_s->wpa);
  

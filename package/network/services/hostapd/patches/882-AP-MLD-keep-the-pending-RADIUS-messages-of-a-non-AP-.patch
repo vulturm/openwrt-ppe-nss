@@ -19,9 +19,11 @@ Depends on 836-AP-MLD-keep-the-association-of-a-non-AP-MLD-at-a-lin.patch.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index d41586358..be58ae4cf 100644
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -573,7 +573,9 @@ void ap_free_sta(struct hostapd_data *ha
+@@ -573,7 +573,9 @@ void ap_free_sta(struct hostapd_data *hapd, struct sta_info *sta)
  
  	rsn_preauth_free_station(hapd, sta);
  #ifndef CONFIG_NO_RADIUS
