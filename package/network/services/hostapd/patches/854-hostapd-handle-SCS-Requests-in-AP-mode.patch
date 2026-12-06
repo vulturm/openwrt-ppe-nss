@@ -29,6 +29,8 @@ Co-developed-by: Howard Hsu <howard-yh.hsu@mediatek.com>
 Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/hostapd/Makefile b/hostapd/Makefile
+index 4196f1416..e061f161b 100644
 --- a/hostapd/Makefile
 +++ b/hostapd/Makefile
 @@ -1401,6 +1401,7 @@ endif
@@ -39,6 +41,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  endif
  
  OBJS += ../src/drivers/driver_common.o
+diff --git a/src/ap/Makefile b/src/ap/Makefile
+index 900d71487..d4c0aab05 100644
 --- a/src/ap/Makefile
 +++ b/src/ap/Makefile
 @@ -49,6 +49,7 @@ LIB_OBJS= \
@@ -49,6 +53,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	rrm.o \
  	sta_info.o \
  	tkip_countermeasures.o \
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 563d973cb..a90f5bd44 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
 @@ -63,6 +63,7 @@
@@ -59,7 +65,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  #ifdef CONFIG_APUP
  #	include "apup.h"
-@@ -8627,6 +8628,12 @@ static int handle_action(struct hostapd_
+@@ -8703,6 +8704,12 @@ static int handle_action(struct hostapd_data *hapd,
  		ieee802_11_rx_protected_eht_action(hapd, mgmt, len);
  		return 1;
  #endif /* CONFIG_IEEE80211BE */
@@ -72,6 +78,25 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	}
  
  	hostapd_logger(hapd, mgmt->sa, HOSTAPD_MODULE_IEEE80211,
+diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
+index c8e2d3843..d164deade 100644
+--- a/src/ap/ieee802_11_eht.c
++++ b/src/ap/ieee802_11_eht.c
+@@ -1683,6 +1683,11 @@ struct sta_info * hostapd_ml_move_assoc_sta(struct hostapd_data *hapd,
+ 
+ 	wpa_reset_assoc_sm_info(assoc_sta->wpa_sm, (*assoc_hapd)->wpa_auth,
+ 				link_id);
++#ifdef CONFIG_ROBUST_AV
++	os_memcpy(assoc_sta->scs_active, sta->scs_active,
++		  sizeof(sta->scs_active));
++	os_memset(sta->scs_active, 0, sizeof(sta->scs_active));
++#endif /* CONFIG_ROBUST_AV */
+ 	return assoc_sta;
+ }
+ 
+diff --git a/src/ap/scs.c b/src/ap/scs.c
+new file mode 100644
+index 000000000..26f7d73df
 --- /dev/null
 +++ b/src/ap/scs.c
 @@ -0,0 +1,264 @@
@@ -339,6 +364,9 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +		break;
 +	}
 +}
+diff --git a/src/ap/scs.h b/src/ap/scs.h
+new file mode 100644
+index 000000000..cc4194e10
 --- /dev/null
 +++ b/src/ap/scs.h
 @@ -0,0 +1,14 @@
@@ -356,9 +384,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +					const u8 *buf, size_t len);
 +
 +#endif /* SCS_H */
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 89cd98ef8..a22df85a0 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -388,6 +388,7 @@ struct sta_info {
+@@ -381,6 +381,7 @@ struct sta_info {
  	bool dscp_reset;
  	u8 unsolicited_dialog_token;
  	struct dscp_policy_state dscp_state;
@@ -366,9 +396,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_ROBUST_AV */
  };
  
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index b2f8c9958..b92525b33 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -3208,6 +3208,11 @@ static int nl80211_action_subscribe_ap(s
+@@ -3209,6 +3209,11 @@ static int nl80211_action_subscribe_ap(struct i802_bss *bss)
  	if (nl80211_register_action_frame(bss, (u8 *) "\x25\x0b", 2) < 0)
  		ret = -1;
  #endif /* CONFIG_IEEE80211BE */
@@ -380,6 +412,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	/* Vendor-specific Protected */
  	if (nl80211_register_action_frame(bss, (u8 *) "\x7e", 1) < 0)
  		ret = -1;
+diff --git a/wpa_supplicant/Makefile b/wpa_supplicant/Makefile
+index 2d57456fd..84bfcbf91 100644
 --- a/wpa_supplicant/Makefile
 +++ b/wpa_supplicant/Makefile
 @@ -1102,6 +1102,7 @@ endif
@@ -390,17 +424,3 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  endif
  
  CFLAGS += -DEAP_SERVER -DEAP_SERVER_IDENTITY
---- a/src/ap/ieee802_11_eht.c
-+++ b/src/ap/ieee802_11_eht.c
-@@ -1668,6 +1668,11 @@ struct sta_info * hostapd_ml_move_assoc_
- 
- 	wpa_reset_assoc_sm_info(assoc_sta->wpa_sm, (*assoc_hapd)->wpa_auth,
- 				link_id);
-+#ifdef CONFIG_ROBUST_AV
-+	os_memcpy(assoc_sta->scs_active, sta->scs_active,
-+		  sizeof(sta->scs_active));
-+	os_memset(sta->scs_active, 0, sizeof(sta->scs_active));
-+#endif /* CONFIG_ROBUST_AV */
- 	return assoc_sta;
- }
- 

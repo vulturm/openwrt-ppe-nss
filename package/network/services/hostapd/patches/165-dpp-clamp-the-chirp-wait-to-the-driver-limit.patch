@@ -21,6 +21,8 @@ gets the same limit.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/wpa_supplicant/offchannel.c b/wpa_supplicant/offchannel.c
+index 688718cd7..1e74165cc 100644
 --- a/wpa_supplicant/offchannel.c
 +++ b/wpa_supplicant/offchannel.c
 @@ -245,7 +245,8 @@ void offchannel_send_action_tx_status(
@@ -33,7 +35,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
   * @tx_cb: Callback function for indicating TX status or %NULL for no callback
   * @no_cck: Whether CCK rates are to be disallowed for TX rate selection
   * Returns: 0 on success or -1 on failure
-@@ -309,6 +310,8 @@ int offchannel_send_action(struct wpa_su
+@@ -309,6 +310,8 @@ int offchannel_send_action(struct wpa_supplicant *wpa_s, unsigned int freq,
  		int ret;
  
  		iface = wpas_get_tx_interface(wpa_s, src);

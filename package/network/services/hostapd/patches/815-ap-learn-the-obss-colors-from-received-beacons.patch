@@ -19,9 +19,11 @@ HE uses no colour and ignores the element.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index acf850f3c..14a000c1a 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -6021,9 +6021,10 @@ void hostapd_switch_color_timeout_handle
+@@ -6021,9 +6021,10 @@ void hostapd_switch_color_timeout_handler(void *eloop_data, void *user_ctx)
  
  
  /* The colours of the OBSSs around the radio, which the kernel's BSS colour
@@ -35,11 +37,10 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
   * - the kernel repeats an event every 500 ms while it hears the colliding
   *   OBSS, and hostapd judges a collision persistent within
   *   DOT11BSS_COLOR_COLLISION_AP_PERIOD + 10 s;
-@@ -6120,6 +6121,30 @@ void hostapd_bss_colors_collision_event(
- 				      BSS_COLOR_EVENT_AGE);
+@@ -6121,6 +6122,30 @@ void hostapd_bss_colors_collision_event(struct hostapd_iface *iface,
  }
  
-+
+ 
 +/* An OBSS sends about ten Beacon frames a second, so its colour is renewed
 + * once a second at most. */
 +void hostapd_bss_colors_beacon(struct hostapd_iface *iface, u8 color)
@@ -63,12 +64,15 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +				      BSS_COLOR_EVENT_AGE);
 +}
 +
- 
++
  /* The colours of a BSS Color Collision report of a station. */
  void hostapd_bss_colors_collision_report(struct hostapd_iface *iface,
+ 					 u64 bitmap)
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index ca88e4250..3e484d430 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
-@@ -926,6 +926,7 @@ void hostapd_bss_colors_collision_event(
+@@ -931,6 +931,7 @@ void hostapd_bss_colors_collision_event(struct hostapd_iface *iface,
  					u64 bitmap);
  void hostapd_bss_colors_collision_report(struct hostapd_iface *iface,
  					 u64 bitmap);
@@ -76,9 +80,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void hostapd_bss_color_disabled_set(struct hostapd_iface *iface, u8 disabled);
  u64 hostapd_bss_colors_avoided(struct hostapd_iface *iface);
  void hostapd_cleanup_cca_params(struct hostapd_data *hapd);
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 85187eb0f..a1cb69e0d 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -8140,6 +8140,28 @@ static void handle_deauth(struct hostapd
+@@ -8216,6 +8216,28 @@ static void handle_deauth(struct hostapd_data *hapd,
  }
  
  
@@ -107,7 +113,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static void handle_beacon(struct hostapd_data *hapd,
  			  const struct ieee80211_mgmt *mgmt, size_t len,
  			  struct hostapd_frame_info *fi)
-@@ -8161,6 +8183,10 @@ static void handle_beacon(struct hostapd
+@@ -8237,6 +8259,10 @@ static void handle_beacon(struct hostapd_data *hapd,
  					     sizeof(mgmt->u.beacon)), &elems,
  				      0);
  

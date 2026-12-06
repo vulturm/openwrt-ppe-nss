@@ -9,9 +9,11 @@ or hostapd might run into an error and refuse to service the client.
 Fix this by preventing hostapd from adding interfaces to the bridge and
 instead rely entirely on netifd handling this properly
 
+diff --git a/hostapd/config_file.c b/hostapd/config_file.c
+index f15f46054..85227b7d0 100644
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -2379,6 +2379,8 @@ static int hostapd_config_fill(struct ho
+@@ -2379,6 +2379,8 @@ static int hostapd_config_fill(struct hostapd_config *conf,
  			   sizeof(conf->bss[0]->iface));
  	} else if (os_strcmp(buf, "bridge") == 0) {
  		os_strlcpy(bss->bridge, pos, sizeof(bss->bridge));
@@ -20,9 +22,11 @@ instead rely entirely on netifd handling this properly
  	} else if (os_strcmp(buf, "bridge_hairpin") == 0) {
  		bss->bridge_hairpin = atoi(pos);
  	} else if (os_strcmp(buf, "vlan_bridge") == 0) {
+diff --git a/src/ap/ap_drv_ops.c b/src/ap/ap_drv_ops.c
+index 554e9adca..c65d92bce 100644
 --- a/src/ap/ap_drv_ops.c
 +++ b/src/ap/ap_drv_ops.c
-@@ -397,8 +397,6 @@ int hostapd_set_wds_sta(struct hostapd_d
+@@ -397,8 +397,6 @@ int hostapd_set_wds_sta(struct hostapd_data *hapd, char *ifname_wds,
  		return -1;
  	if (hapd->conf->wds_bridge[0])
  		bridge = hapd->conf->wds_bridge;

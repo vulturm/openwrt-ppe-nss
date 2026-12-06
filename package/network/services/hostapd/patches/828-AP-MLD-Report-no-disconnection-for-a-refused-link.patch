@@ -21,9 +21,11 @@ a station that stays associated.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 8f9d88aa7..56ecc95b8 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -6676,8 +6676,12 @@ out:
+@@ -6743,8 +6743,12 @@ out:
  	if (status != WLAN_STATUS_SUCCESS) {
  		wpa_release_link_auth_ref(origin_sta->wpa_sm,
  					  hapd->mld_link_id, true);

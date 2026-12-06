@@ -19,9 +19,11 @@ Signed-off-by: Denton Gentry <denny@geekhold.com>
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/hostapd/hostapd_cli.c b/hostapd/hostapd_cli.c
+index 60d176a29..fb0a1e079 100644
 --- a/hostapd/hostapd_cli.c
 +++ b/hostapd/hostapd_cli.c
-@@ -763,7 +763,8 @@ static int wpa_ctrl_command_sta(struct w
+@@ -763,7 +763,8 @@ static int wpa_ctrl_command_sta(struct wpa_ctrl *ctrl, const char *cmd,
  	}
  
  	buf[len] = '\0';

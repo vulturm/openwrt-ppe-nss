@@ -21,9 +21,11 @@ on the stopped link, so free it on all its links first.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index ed0d7aa76..33afc2999 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -2017,6 +2017,21 @@ void hostapd_bss_deinit_no_free(struct h
+@@ -2017,6 +2017,21 @@ void hostapd_bss_deinit_no_free(struct hostapd_data *hapd)
  }
  
  
@@ -45,9 +47,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  /**
   * hostapd_validate_bssid_configuration - Validate BSSID configuration
   * @iface: Pointer to interface data
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index 335ebdc53..d0bc85a48 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
-@@ -906,6 +906,7 @@ int hostapd_reload_iface(struct hostapd_
+@@ -911,6 +911,7 @@ int hostapd_reload_iface(struct hostapd_iface *hapd_iface);
  int hostapd_reload_bss_only(struct hostapd_data *bss);
  int hostapd_disable_iface(struct hostapd_iface *hapd_iface);
  void hostapd_bss_deinit_no_free(struct hostapd_data *hapd);
@@ -55,9 +59,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void hostapd_free_hapd_data(struct hostapd_data *hapd);
  void hostapd_cleanup_iface_partial(struct hostapd_iface *iface);
  int hostapd_add_iface(struct hapd_interfaces *ifaces, char *buf);
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index 2e44ab16f..71f130029 100644
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -2401,6 +2401,28 @@ void hostapd_free_mld_partner_stas(struc
+@@ -2384,6 +2384,28 @@ void hostapd_free_mld_partner_stas(struct hostapd_data *hapd)
  		ap_sta_remove_link_sta(hapd, sta);
  	}
  }
@@ -86,9 +92,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_IEEE80211BE */
  
  
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 70f434968..bdc4a0a50 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -524,6 +524,7 @@ void ap_sta_mld_info_copy(struct mld_inf
+@@ -517,6 +517,7 @@ void ap_sta_mld_info_copy(struct mld_info *dst, const struct mld_info *src);
  void ap_free_link_sta(struct hostapd_data *lhapd, struct sta_info *lsta);
  void hostapd_free_link_stas(struct hostapd_data *hapd);
  void hostapd_free_mld_partner_stas(struct hostapd_data *hapd);

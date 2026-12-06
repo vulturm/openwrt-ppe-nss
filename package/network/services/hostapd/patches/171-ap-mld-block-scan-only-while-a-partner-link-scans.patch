@@ -21,9 +21,11 @@ Fixes: 76f8cfd6a206 ("AP MLD: Fix ACS and HT scan related issues")
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/ap_drv_ops.c b/src/ap/ap_drv_ops.c
+index 4e4c637d5..87290f0ed 100644
 --- a/src/ap/ap_drv_ops.c
 +++ b/src/ap/ap_drv_ops.c
-@@ -784,7 +784,9 @@ int hostapd_driver_scan(struct hostapd_d
+@@ -784,7 +784,9 @@ int hostapd_driver_scan(struct hostapd_data *hapd,
  
  	if (!hapd->iface->scan_cb && hapd->conf->mld_ap &&
  	    hapd->iface->interfaces) {
@@ -34,7 +36,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		unsigned int i;
  
  		for (i = 0; i < hapd->iface->interfaces->count; i++) {
-@@ -799,9 +801,9 @@ int hostapd_driver_scan(struct hostapd_d
+@@ -799,9 +801,9 @@ int hostapd_driver_scan(struct hostapd_data *hapd,
  			h_hapd = h_iface->bss[0];
  
  			if (hostapd_is_ml_partner(hapd, h_hapd) &&

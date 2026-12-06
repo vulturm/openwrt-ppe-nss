@@ -37,6 +37,8 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
  create mode 100644 src/ap/apup.c
  create mode 100644 src/ap/apup.h
 
+diff --git a/hostapd/Makefile b/hostapd/Makefile
+index f904fded9..86e22c068 100644
 --- a/hostapd/Makefile
 +++ b/hostapd/Makefile
 @@ -1462,6 +1462,11 @@ CFLAGS += -DCONFIG_PROCESS_COORDINATION
@@ -51,9 +53,11 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
  $(DESTDIR)$(BINDIR)/%: %
  	install -D $(<) $(@)
  
+diff --git a/hostapd/config_file.c b/hostapd/config_file.c
+index 9e9a86f2f..92fc6473f 100644
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -5263,6 +5263,15 @@ static int hostapd_config_fill(struct ho
+@@ -5263,6 +5263,15 @@ static int hostapd_config_fill(struct hostapd_config *conf,
  #endif /* CONFIG_IEEE80211BE */
  	} else if (os_strcmp(buf, "i2r_lmr_policy") == 0) {
  		conf->i2r_lmr_policy = atoi(pos);
@@ -69,12 +73,14 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
  	} else {
  		wpa_printf(MSG_ERROR,
  			   "Line %d: unknown configuration item '%s'",
+diff --git a/src/ap/ap_config.h b/src/ap/ap_config.h
+index b3accc110..014fef1f1 100644
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1025,6 +1025,35 @@ struct hostapd_bss_config {
- 	unsigned int pmksa_caching_privacy:1;
- 	unsigned int eap_using_authentication_frames:1;
+@@ -1027,6 +1027,35 @@ struct hostapd_bss_config {
  #endif /* CONFIG_ENC_ASSOC  */
+ 
+ 	unsigned int gas_max_peers;
 +
 +#ifdef CONFIG_APUP
 +	/**
@@ -107,9 +113,11 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
  };
  
  /**
+diff --git a/src/ap/ap_drv_ops.c b/src/ap/ap_drv_ops.c
+index c65d92bce..083b9107f 100644
 --- a/src/ap/ap_drv_ops.c
 +++ b/src/ap/ap_drv_ops.c
-@@ -392,13 +392,39 @@ int hostapd_set_wds_sta(struct hostapd_d
+@@ -392,13 +392,39 @@ int hostapd_set_wds_sta(struct hostapd_data *hapd, char *ifname_wds,
  			const u8 *addr, int aid, int val)
  {
  	const char *bridge = NULL;
@@ -150,9 +158,11 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
  }
  
  
+diff --git a/src/ap/ap_drv_ops.h b/src/ap/ap_drv_ops.h
+index a4db27945..5ababe9c8 100644
 --- a/src/ap/ap_drv_ops.h
 +++ b/src/ap/ap_drv_ops.h
-@@ -35,6 +35,9 @@ int hostapd_set_drv_ieee8021x(struct hos
+@@ -35,6 +35,9 @@ int hostapd_set_drv_ieee8021x(struct hostapd_data *hapd, const char *ifname,
  			      int enabled);
  int hostapd_vlan_if_add(struct hostapd_data *hapd, const char *ifname);
  int hostapd_vlan_if_remove(struct hostapd_data *hapd, const char *ifname);
@@ -162,6 +172,9 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
  int hostapd_set_wds_sta(struct hostapd_data *hapd, char *ifname_wds,
  			const u8 *addr, int aid, int val);
  int hostapd_sta_add(struct hostapd_data *hapd,
+diff --git a/src/ap/apup.c b/src/ap/apup.c
+new file mode 100644
+index 000000000..0ca4b1bd4
 --- /dev/null
 +++ b/src/ap/apup.c
 @@ -0,0 +1,199 @@
@@ -364,6 +377,9 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
 +	hostapd_ucode_apup_newpeer(hapd, mIfname);
 +#endif
 +}
+diff --git a/src/ap/apup.h b/src/ap/apup.h
+new file mode 100644
+index 000000000..a14a283bb
 --- /dev/null
 +++ b/src/ap/apup.h
 @@ -0,0 +1,24 @@
@@ -391,6 +407,8 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
 +void apup_process_beacon(struct hostapd_data *hapd,
 +              const struct ieee80211_mgmt *mgmt, size_t len,
 +              const struct ieee802_11_elems *elems );
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index cace33490..827b910a2 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
 @@ -63,6 +63,9 @@
@@ -403,7 +421,7 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
  
  #ifdef CONFIG_FILS
  static struct wpabuf *
-@@ -5035,8 +5038,8 @@ static u16 check_multi_ap(struct hostapd
+@@ -5102,8 +5105,8 @@ static u16 check_multi_ap(struct hostapd_data *hapd, struct sta_info *sta,
  }
  
  
@@ -414,7 +432,7 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
  {
  	/* Supported rates not used in IEEE 802.11ad/DMG */
  	if (hapd->iface->current_mode &&
-@@ -5504,7 +5507,7 @@ static int __check_assoc_ies(struct host
+@@ -5571,7 +5574,7 @@ static int __check_assoc_ies(struct hostapd_data *hapd, struct sta_info *sta,
  			       elems->ext_capab_len);
  	if (resp != WLAN_STATUS_SUCCESS)
  		goto out;
@@ -423,7 +441,7 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
  	if (resp != WLAN_STATUS_SUCCESS)
  		goto out;
  
-@@ -8155,6 +8158,11 @@ static void handle_beacon(struct hostapd
+@@ -8231,6 +8234,11 @@ static void handle_beacon(struct hostapd_data *hapd,
  				      0);
  
  	ap_list_process_beacon(hapd->iface, mgmt, &elems, fi);
@@ -435,9 +453,11 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
  }
  
  
+diff --git a/src/ap/ieee802_11.h b/src/ap/ieee802_11.h
+index ba2a04e99..473709aff 100644
 --- a/src/ap/ieee802_11.h
 +++ b/src/ap/ieee802_11.h
-@@ -148,6 +148,8 @@ int hostapd_process_ml_assoc_req_addr(st
+@@ -148,6 +148,8 @@ int hostapd_process_ml_assoc_req_addr(struct hostapd_data *hapd,
  				      const u8 *basic_mle, size_t basic_mle_len,
  				      u8 *mld_addr);
  int hostapd_get_aid(struct hostapd_data *hapd, struct sta_info *sta);
@@ -446,6 +466,8 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
  u16 copy_sta_ht_capab(struct hostapd_data *hapd, struct sta_info *sta,
  		      const u8 *ht_capab);
  u16 copy_sta_vendor_vht(struct hostapd_data *hapd, struct sta_info *sta,
+diff --git a/src/drivers/driver.h b/src/drivers/driver.h
+index 0b8c8d37a..173d7a40b 100644
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
 @@ -4558,7 +4558,7 @@ struct wpa_driver_ops {
@@ -457,9 +479,11 @@ Hotfix-by: Sebastian Gottschall https://github.com/mirror/dd-wrt/commit/0c3001a6
  
  	/**
  	 * send_action - Transmit an Action frame
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index 43082df07..eb94747cd 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -9382,24 +9382,13 @@ int nl80211_has_ifidx(struct wpa_driver_
+@@ -9390,24 +9390,13 @@ int nl80211_has_ifidx(struct wpa_driver_nl80211_data *drv, int ifidx,
  
  
  static int i802_set_wds_sta(void *priv, const u8 *addr, int aid, int val,

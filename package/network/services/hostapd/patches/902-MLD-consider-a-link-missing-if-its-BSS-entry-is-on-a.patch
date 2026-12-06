@@ -25,6 +25,8 @@ ignore list entry.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/wpa_supplicant/bss.c b/wpa_supplicant/bss.c
+index eeae3f027..66f694c15 100644
 --- a/wpa_supplicant/bss.c
 +++ b/wpa_supplicant/bss.c
 @@ -1879,6 +1879,20 @@ u16 wpa_bss_get_usable_links(struct wpa_supplicant *wpa_s, struct wpa_bss *bss,

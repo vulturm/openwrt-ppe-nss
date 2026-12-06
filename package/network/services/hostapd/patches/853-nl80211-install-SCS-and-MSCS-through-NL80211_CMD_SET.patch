@@ -15,9 +15,11 @@ MSCS of a peer and return the status code of the kernel's reply.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ap_drv_ops.c b/src/ap/ap_drv_ops.c
+index 0a654e8e5..d8445a86a 100644
 --- a/src/ap/ap_drv_ops.c
 +++ b/src/ap/ap_drv_ops.c
-@@ -1191,6 +1191,26 @@ int hostapd_drv_set_qos_map(struct hosta
+@@ -1191,6 +1191,26 @@ int hostapd_drv_set_qos_map(struct hostapd_data *hapd,
  }
  
  
@@ -44,9 +46,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void hostapd_get_hw_mode_any_channels(struct hostapd_data *hapd,
  				      struct hostapd_hw_modes *mode,
  				      int acs_ch_list_all, bool allow_disabled,
+diff --git a/src/ap/ap_drv_ops.h b/src/ap/ap_drv_ops.h
+index d513f9cd3..4d363f859 100644
 --- a/src/ap/ap_drv_ops.h
 +++ b/src/ap/ap_drv_ops.h
-@@ -165,6 +165,10 @@ int hostapd_drv_wnm_oper(struct hostapd_
+@@ -165,6 +165,10 @@ int hostapd_drv_wnm_oper(struct hostapd_data *hapd,
  			 enum wnm_oper oper, const u8 *peer,
  			 u8 *buf, u16 *buf_len);
  
@@ -57,12 +61,15 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  int hostapd_drv_set_qos_map(struct hostapd_data *hapd, const u8 *qos_map_set,
  			    u8 qos_map_set_len);
  
+diff --git a/src/drivers/driver.h b/src/drivers/driver.h
+index 22ad4a2ae..c885ea10c 100644
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
-@@ -826,6 +826,46 @@ enum wps_mode {
+@@ -825,6 +825,46 @@ enum wps_mode {
+ 	WPS_MODE_PRIVACY
  };
  
- /**
++/**
 + * struct hostapd_scs_desc - One SCS Descriptor element of an SCS Request
 + * @id: SCSID
 + * @req_type: Request Type (enum scs_request_type)
@@ -102,10 +109,9 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +	size_t tclas_mask_len;
 +};
 +
-+/**
+ /**
   * struct hostapd_freq_params - Channel parameters
   */
- struct hostapd_freq_params {
 @@ -2597,6 +2637,10 @@ struct wpa_driver_capa {
   * in the Beacon frames and reports its expiry with
   * EVENT_AP_REMOVAL_TIMER_EXPIRED */
@@ -117,10 +123,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	u64 flags2;
  
  #define FULL_AP_CLIENT_STATE_SUPP(drv_flags) \
-@@ -4844,6 +4888,30 @@ struct wpa_driver_ops {
+@@ -4843,6 +4887,30 @@ struct wpa_driver_ops {
+ 	int (*set_qos_map)(void *priv, const u8 *qos_map_set,
  			   u8 qos_map_set_len);
  
- 	/**
++	/**
 +	 * set_scs - Install, change or remove one SCS descriptor of a peer
 +	 * @priv: Private driver interface data
 +	 * @addr: Address of the peer, the MLD address of a non-AP MLD
@@ -144,13 +151,14 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +	int (*set_mscs)(void *priv, const u8 *addr,
 +			const struct hostapd_mscs_desc *desc, u16 *status);
 +
-+	/**
+ 	/**
  	 * br_add_ip_neigh - Add a neigh to the bridge ip neigh table
  	 * @priv: Private driver interface data
- 	 * @version: IP version of the IP address, 4 or 6
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index acf9ac3d3..b2f8c9958 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -12985,6 +12985,144 @@ static int nl80211_set_qos_map(void *pri
+@@ -13004,6 +13004,144 @@ static int nl80211_set_qos_map(void *priv, const u8 *qos_map_set,
  }
  
  
@@ -295,7 +303,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static int get_wowlan_handler(struct nl_msg *msg, void *arg)
  {
  	struct nlattr *tb[NL80211_ATTR_MAX + 1];
-@@ -17037,6 +17175,8 @@ const struct wpa_driver_ops wpa_driver_n
+@@ -17056,6 +17194,8 @@ const struct wpa_driver_ops wpa_driver_nl80211_ops = {
  #endif /* ANDROID */
  	.vendor_cmd = nl80211_vendor_cmd,
  	.set_qos_map = nl80211_set_qos_map,
@@ -304,9 +312,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	.get_wowlan = nl80211_get_wowlan,
  	.set_wowlan = nl80211_set_wowlan,
  	.set_mac_addr = nl80211_set_mac_addr,
+diff --git a/src/drivers/driver_nl80211_capa.c b/src/drivers/driver_nl80211_capa.c
+index 032ad1bb5..0186ce180 100644
 --- a/src/drivers/driver_nl80211_capa.c
 +++ b/src/drivers/driver_nl80211_capa.c
-@@ -615,6 +615,10 @@ static void wiphy_info_ext_feature_flags
+@@ -615,6 +615,10 @@ static void wiphy_info_ext_feature_flags(struct wiphy_info_data *info,
  	if (ext_feature_isset(ext_features, len,
  			      NL80211_EXT_FEATURE_AP_REMOVAL_TIMER_OFFLOAD))
  		capa->flags2 |= WPA_DRIVER_FLAGS2_AP_REMOVAL_TIMER_OFFLOAD;
@@ -317,9 +327,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (ext_feature_isset(ext_features, len,
  			      NL80211_EXT_FEATURE_SCHED_SCAN_RELATIVE_RSSI))
  		capa->flags |= WPA_DRIVER_FLAGS_SCHED_SCAN_RELATIVE_RSSI;
+diff --git a/src/drivers/driver_nl80211_event.c b/src/drivers/driver_nl80211_event.c
+index ba4a41148..806aad7b9 100644
 --- a/src/drivers/driver_nl80211_event.c
 +++ b/src/drivers/driver_nl80211_event.c
-@@ -205,6 +205,8 @@ static const char * nl80211_command_to_s
+@@ -205,6 +205,8 @@ static const char * nl80211_command_to_string(enum nl80211_commands cmd)
  	C2S(NL80211_CMD_ADV_TTLM_STARTED)
  	C2S(NL80211_CMD_ADV_TTLM_ESTABLISHED)
  	C2S(NL80211_CMD_ADV_TTLM_ENDED)
@@ -328,6 +340,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	C2S(__NL80211_CMD_AFTER_LAST)
  	}
  #undef C2S
+diff --git a/src/drivers/nl80211_copy.h b/src/drivers/nl80211_copy.h
+index 7c0c85e7f..e34eda787 100644
 --- a/src/drivers/nl80211_copy.h
 +++ b/src/drivers/nl80211_copy.h
 @@ -1505,6 +1505,18 @@
@@ -382,10 +396,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	/* add attributes here, update the policy in nl80211.c */
  
  	__NL80211_ATTR_AFTER_LAST,
-@@ -6203,6 +6227,87 @@ enum nl80211_tx_power_setting {
+@@ -6202,6 +6226,87 @@ enum nl80211_tx_power_setting {
+ 	NL80211_TX_POWER_FIXED,
  };
  
- /**
++/**
 + * enum nl80211_scs_req_type - SCS or MSCS request type
 + *
 + * The values match the Request Type field of the descriptor on the air.
@@ -466,7 +481,6 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +	NL80211_MSCS_DESC_ATTR_MAX = __NL80211_MSCS_DESC_ATTR_AFTER_LAST - 1
 +};
 +
-+/**
+ /**
   * enum nl80211_tid_config - TID config state
   * @NL80211_TID_CONFIG_ENABLE: Enable config for the TID
-  * @NL80211_TID_CONFIG_DISABLE: Disable config for the TID

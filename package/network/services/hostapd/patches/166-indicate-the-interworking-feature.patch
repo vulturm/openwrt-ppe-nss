@@ -7,16 +7,18 @@ CONFIG_INTERWORKING, which SET_QOS_MAP_SET and SEND_QOS_MAP_CONF need.
 Answer "interworking" in has_feature(), so that `hostapd -vinterworking`
 tells it.
 
+diff --git a/src/utils/build_features.h b/src/utils/build_features.h
+index aad9a3191..9c8132053 100644
 --- a/src/utils/build_features.h
 +++ b/src/utils/build_features.h
-@@ -69,6 +69,10 @@ static inline int has_feature(const char
+@@ -68,6 +68,10 @@ static inline int has_feature(const char *feat)
+ 		return 1;
  	if (!strcmp(feat, "dpp-map"))
  		return 1;
- #endif
++#endif
 +#ifdef CONFIG_INTERWORKING
 +	if (!strcmp(feat, "interworking"))
 +		return 1;
-+#endif
+ #endif
  	return 0;
  }
- 

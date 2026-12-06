@@ -27,9 +27,11 @@ wpa_supplicant, drv->bssid stays the AP MLD address.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/drivers/driver_nl80211_event.c b/src/drivers/driver_nl80211_event.c
+index 9a47cabb4..e49802f70 100644
 --- a/src/drivers/driver_nl80211_event.c
 +++ b/src/drivers/driver_nl80211_event.c
-@@ -377,8 +377,9 @@ static void nl80211_mlo_assoc_link_move(
+@@ -377,8 +377,9 @@ static void nl80211_mlo_assoc_link_move(struct wpa_driver_nl80211_data *drv)
  		wpa_printf(MSG_DEBUG,
  			   "nl80211: MLO: association link %u removed, use link %d",
  			   mlo->assoc_link_id, i);

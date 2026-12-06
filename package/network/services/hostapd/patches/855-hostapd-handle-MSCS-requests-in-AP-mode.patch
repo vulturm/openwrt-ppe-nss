@@ -30,19 +30,21 @@ Co-developed-by: Howard Hsu <howard-yh.hsu@mediatek.com>
 Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index a90f5bd44..3c3ae2e5c 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -6972,6 +6972,9 @@ static u16 send_assoc_resp(struct hostap
+@@ -7039,6 +7039,9 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
  	u16 res = WLAN_STATUS_SUCCESS;
  
- 	buflen = sizeof(struct ieee80211_mgmt) + 1024;
+ 	buflen = sizeof(struct ieee80211_mgmt) + 1224;
 +#ifdef CONFIG_ROBUST_AV
 +	buflen += 14; /* MSCS Descriptor element with an MSCS Status */
 +#endif /* CONFIG_ROBUST_AV */
  #ifdef CONFIG_FILS
  	if (sta && sta->fils_hlp_resp)
  		buflen += wpabuf_len(sta->fils_hlp_resp);
-@@ -7149,6 +7152,11 @@ static u16 send_assoc_resp(struct hostap
+@@ -7226,6 +7229,11 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
  rsnxe_done:
  #endif /* CONFIG_TESTING_OPTIONS */
  
@@ -54,6 +56,21 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef CONFIG_IEEE80211BE
  	if (hostapd_is_eht_enabled(hapd)) {
  		if (hapd->conf->mld_ap)
+diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
+index d164deade..2bc6cda2d 100644
+--- a/src/ap/ieee802_11_eht.c
++++ b/src/ap/ieee802_11_eht.c
+@@ -1687,6 +1687,8 @@ struct sta_info * hostapd_ml_move_assoc_sta(struct hostapd_data *hapd,
+ 	os_memcpy(assoc_sta->scs_active, sta->scs_active,
+ 		  sizeof(sta->scs_active));
+ 	os_memset(sta->scs_active, 0, sizeof(sta->scs_active));
++	assoc_sta->mscs_active = sta->mscs_active;
++	sta->mscs_active = false;
+ #endif /* CONFIG_ROBUST_AV */
+ 	return assoc_sta;
+ }
+diff --git a/src/ap/scs.c b/src/ap/scs.c
+index 26f7d73df..012a165cc 100644
 --- a/src/ap/scs.c
 +++ b/src/ap/scs.c
 @@ -15,6 +15,9 @@
@@ -225,7 +242,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static void send_scs_response(struct hostapd_data *hapd, const u8 *da,
  			      u8 dialog_token, const struct wpabuf *duples,
  			      u8 count)
-@@ -258,6 +413,9 @@ void hostapd_handle_robust_av_streaming(
+@@ -258,6 +413,9 @@ void hostapd_handle_robust_av_streaming(struct hostapd_data *hapd,
  	case ROBUST_AV_SCS_REQ:
  		hostapd_handle_scs_req(sta_hapd, sta, mgmt->sa, body, len);
  		break;
@@ -235,6 +252,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	default:
  		break;
  	}
+diff --git a/src/ap/scs.h b/src/ap/scs.h
+index cc4194e10..64ab110b2 100644
 --- a/src/ap/scs.h
 +++ b/src/ap/scs.h
 @@ -7,8 +7,11 @@
@@ -249,9 +268,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +			    const u8 *ies, size_t ies_len, u8 *eid);
  
  #endif /* SCS_H */
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index a22df85a0..77f2d7053 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -389,6 +389,7 @@ struct sta_info {
+@@ -382,6 +382,7 @@ struct sta_info {
  	u8 unsolicited_dialog_token;
  	struct dscp_policy_state dscp_state;
  	u8 scs_active[32]; /* bitmap of the SCSIDs with an active stream */
@@ -259,9 +280,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_ROBUST_AV */
  };
  
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index b92525b33..4c8e30182 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -3212,6 +3212,9 @@ static int nl80211_action_subscribe_ap(s
+@@ -3213,6 +3213,9 @@ static int nl80211_action_subscribe_ap(struct i802_bss *bss)
  	/* Robust AV Streaming - SCS Request */
  	if (nl80211_register_action_frame(bss, (u8 *) "\x13\x00", 2) < 0)
  		ret = -1;
@@ -271,14 +294,3 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_ROBUST_AV */
  	/* Vendor-specific Protected */
  	if (nl80211_register_action_frame(bss, (u8 *) "\x7e", 1) < 0)
---- a/src/ap/ieee802_11_eht.c
-+++ b/src/ap/ieee802_11_eht.c
-@@ -1672,6 +1672,8 @@ struct sta_info * hostapd_ml_move_assoc_
- 	os_memcpy(assoc_sta->scs_active, sta->scs_active,
- 		  sizeof(sta->scs_active));
- 	os_memset(sta->scs_active, 0, sizeof(sta->scs_active));
-+	assoc_sta->mscs_active = sta->mscs_active;
-+	sta->mscs_active = false;
- #endif /* CONFIG_ROBUST_AV */
- 	return assoc_sta;
- }

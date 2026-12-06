@@ -6,9 +6,11 @@ Subject: [PATCH] hostapd: configure inter-AP communication interface for
 In setups using VLAN bridge filtering, hostapd may need to communicate using
 a VLAN interface on top of the bridge, instead of using the bridge directly
 
+diff --git a/hostapd/config_file.c b/hostapd/config_file.c
+index dcc015854..fb77cb5b2 100644
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -3202,6 +3202,8 @@ static int hostapd_config_fill(struct ho
+@@ -3201,6 +3201,8 @@ static int hostapd_config_fill(struct hostapd_config *conf,
  		wpa_printf(MSG_INFO,
  			   "Line %d: Obsolete peerkey parameter ignored", line);
  #ifdef CONFIG_IEEE80211R_AP
@@ -17,6 +19,8 @@ a VLAN interface on top of the bridge, instead of using the bridge directly
  	} else if (os_strcmp(buf, "mobility_domain") == 0) {
  		if (os_strlen(pos) != 2 * MOBILITY_DOMAIN_ID_LEN ||
  		    hexstr2bin(pos, bss->mobility_domain,
+diff --git a/src/ap/ap_config.h b/src/ap/ap_config.h
+index b0da9cda3..59d486bb5 100644
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
 @@ -285,6 +285,7 @@ struct airtime_sta_weight {
@@ -27,9 +31,11 @@ a VLAN interface on top of the bridge, instead of using the bridge directly
  	char vlan_bridge[IFNAMSIZ + 1];
  	char wds_bridge[IFNAMSIZ + 1];
  	int bridge_hairpin; /* hairpin_mode on bridge members */
+diff --git a/src/ap/wpa_auth_glue.c b/src/ap/wpa_auth_glue.c
+index 0cb718815..c8a2eda0d 100644
 --- a/src/ap/wpa_auth_glue.c
 +++ b/src/ap/wpa_auth_glue.c
-@@ -1930,8 +1930,12 @@ int hostapd_setup_wpa(struct hostapd_dat
+@@ -1930,8 +1930,12 @@ int hostapd_setup_wpa(struct hostapd_data *hapd)
  	    wpa_key_mgmt_ft(hapd->conf->wpa_key_mgmt)) {
  		const char *ft_iface;
  

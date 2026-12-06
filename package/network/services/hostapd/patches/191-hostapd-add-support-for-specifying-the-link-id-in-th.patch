@@ -15,9 +15,11 @@ take the configured link ID of another affiliated AP.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/hostapd/config_file.c b/hostapd/config_file.c
+index 4780b4b18..7014c89a8 100644
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -5209,6 +5209,16 @@ static int hostapd_config_fill(struct ho
+@@ -5209,6 +5209,16 @@ static int hostapd_config_fill(struct hostapd_config *conf,
  		conf->punct_acs_threshold = val;
  	} else if (os_strcmp(buf, "mld_ap") == 0) {
  		bss->mld_ap = !!atoi(pos);
@@ -34,6 +36,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	} else if (os_strcmp(buf, "mld_addr") == 0) {
  		if (hwaddr_aton(pos, bss->mld_addr)) {
  			wpa_printf(MSG_ERROR, "Line %d: Invalid mld_addr",
+diff --git a/hostapd/hostapd.conf b/hostapd/hostapd.conf
+index 8c88ffb7d..2faca8138 100644
 --- a/hostapd/hostapd.conf
 +++ b/hostapd/hostapd.conf
 @@ -1168,6 +1168,12 @@ wmm_ac_vo_acm=0
@@ -49,9 +53,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  # AP MLD MAC address
  # The configured address will be set as the interface hardware address and used
  # as the AP MLD MAC address. If not set, the current interface hardware address
+diff --git a/src/ap/ap_config.c b/src/ap/ap_config.c
+index fe5578073..dd081df0e 100644
 --- a/src/ap/ap_config.c
 +++ b/src/ap/ap_config.c
-@@ -180,6 +180,9 @@ void hostapd_config_defaults_bss(struct
+@@ -180,6 +180,9 @@ void hostapd_config_defaults_bss(struct hostapd_bss_config *bss)
  #endif /* CONFIG_PASN */
  	bss->urnm_mfpr_x20 = -1;
  	bss->urnm_mfpr = -1;
@@ -61,6 +67,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef CONFIG_ENC_ASSOC
  	bss->assoc_frame_encryption = 0;
  	bss->pmksa_caching_privacy = 0;
+diff --git a/src/ap/ap_config.h b/src/ap/ap_config.h
+index cd0df4f35..af59c3d1f 100644
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
 @@ -1002,6 +1002,9 @@ struct hostapd_bss_config {
@@ -73,9 +81,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef CONFIG_TESTING_OPTIONS
  	/*
  	 * If set indicate the AP as disabled in the RNR element included in the
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 18a483553..cc7081543 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -3266,13 +3266,23 @@ static int hostapd_mld_unused_link_id(st
+@@ -3266,13 +3266,23 @@ static int hostapd_mld_unused_link_id(struct hostapd_mld *mld)
  static int hostapd_bss_alloc_link_id(struct hostapd_data *hapd,
  				     struct hostapd_mld *mld)
  {

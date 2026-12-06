@@ -20,9 +20,11 @@ not have.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
+index 589af3681..2490682ae 100644
 --- a/src/ap/ieee802_11_eht.c
 +++ b/src/ap/ieee802_11_eht.c
-@@ -2308,6 +2308,12 @@ hostapd_parse_link_reconf_req_sta_profil
+@@ -2323,6 +2323,12 @@ hostapd_parse_link_reconf_req_sta_profile(struct hostapd_data *hapd,
  		goto add_to_list;
  	}
  
