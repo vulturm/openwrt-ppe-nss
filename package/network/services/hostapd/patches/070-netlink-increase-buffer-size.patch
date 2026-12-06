@@ -15,9 +15,11 @@ this socket are small.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/drivers/netlink.c b/src/drivers/netlink.c
+index 7780479c3..4ea4b4094 100644
 --- a/src/drivers/netlink.c
 +++ b/src/drivers/netlink.c
-@@ -92,6 +92,7 @@ struct netlink_data * netlink_init(struc
+@@ -92,6 +92,7 @@ struct netlink_data * netlink_init(struct netlink_config *cfg)
  {
  	struct netlink_data *netlink;
  	struct sockaddr_nl local;
@@ -25,7 +27,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	netlink = os_zalloc(sizeof(*netlink));
  	if (netlink == NULL)
-@@ -105,6 +106,12 @@ struct netlink_data * netlink_init(struc
+@@ -105,6 +106,12 @@ struct netlink_data * netlink_init(struct netlink_config *cfg)
  		return NULL;
  	}
  

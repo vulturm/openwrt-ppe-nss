@@ -14,9 +14,11 @@ trailing key-type.
 Fix up both issues to adhere to the specification and make
 hostapd-mbedtls work with the OWE security type.
 
+diff --git a/src/crypto/crypto_mbedtls.c b/src/crypto/crypto_mbedtls.c
+index 8d0bb78f4..7a91c965f 100644
 --- a/src/crypto/crypto_mbedtls.c
 +++ b/src/crypto/crypto_mbedtls.c
-@@ -2299,25 +2299,30 @@ struct crypto_ecdh * crypto_ecdh_init2(i
+@@ -2299,25 +2299,30 @@ struct crypto_ecdh * crypto_ecdh_init2(int group,
  struct wpabuf * crypto_ecdh_get_pubkey(struct crypto_ecdh *ecdh, int inc_y)
  {
  	mbedtls_ecp_group *grp = &ecdh->grp;
@@ -57,7 +59,7 @@ hostapd-mbedtls work with the OWE security type.
  	return NULL;
  }
  
-@@ -2379,10 +2384,7 @@ struct wpabuf * crypto_ecdh_set_peerkey(
+@@ -2379,10 +2384,7 @@ struct wpabuf * crypto_ecdh_set_peerkey(struct crypto_ecdh *ecdh, int inc_y,
  				os_memcpy(buf+2, key, len);
  			}
  			len >>= 1; /*(repurpose len to prime_len)*/
@@ -69,7 +71,7 @@ hostapd-mbedtls work with the OWE security type.
  			/* mbedtls_ecp_point_read_binary() does not currently support
  			 * MBEDTLS_ECP_PF_COMPRESSED format (buf[1] = 0x02 or 0x03)
  			 * (returns MBEDTLS_ERR_ECP_FEATURE_UNAVAILABLE) */
-@@ -2390,22 +2392,21 @@ struct wpabuf * crypto_ecdh_set_peerkey(
+@@ -2390,22 +2392,21 @@ struct wpabuf * crypto_ecdh_set_peerkey(struct crypto_ecdh *ecdh, int inc_y,
  			/* derive y, amend buf[] with y for UNCOMPRESSED format */
  			if (sizeof(buf)-2 < len*2 || len == 0)
  				return NULL;

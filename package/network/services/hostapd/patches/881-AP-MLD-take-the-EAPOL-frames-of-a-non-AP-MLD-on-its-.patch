@@ -26,9 +26,11 @@ Depends on 854-hostapd-handle-SCS-Requests-in-AP-mode.patch.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ieee802_1x.c b/src/ap/ieee802_1x.c
+index 5c1d1f6e5..e83a16a8b 100644
 --- a/src/ap/ieee802_1x.c
 +++ b/src/ap/ieee802_1x.c
-@@ -1153,6 +1153,8 @@ void ieee802_1x_receive(struct hostapd_d
+@@ -1153,6 +1153,8 @@ void ieee802_1x_receive(struct hostapd_data *hapd, const u8 *sa, const u8 *buf,
  		   " (encrypted=%d)",
  		   (unsigned long) len, MAC2STR(sa), encrypted);
  	sta = ap_get_sta(hapd, sa);
@@ -37,6 +39,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (!sta || (!(sta->flags & (WLAN_STA_ASSOC | WLAN_STA_PREAUTH)) &&
  #ifdef CONFIG_IEEE8021X_AUTH
  		     !sta->epp_sta &&
+diff --git a/src/ap/scs.c b/src/ap/scs.c
+index 81801953a..09df4e231 100644
 --- a/src/ap/scs.c
 +++ b/src/ap/scs.c
 @@ -18,25 +18,6 @@
@@ -65,7 +69,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  bool hostapd_is_robust_av_scs_disabled(struct hostapd_data *hapd)
  {
  #ifdef CONFIG_IEEE80211BE
-@@ -460,7 +441,7 @@ static struct sta_info * robust_av_assoc
+@@ -460,7 +441,7 @@ static struct sta_info * robust_av_assoc_sta(struct hostapd_data **hapd,
  	if (!sta)
  		return NULL;
  
@@ -74,7 +78,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
-@@ -536,7 +517,7 @@ u8 * hostapd_eid_mscs_assoc(struct hosta
+@@ -536,7 +517,7 @@ u8 * hostapd_eid_mscs_assoc(struct hostapd_data *hapd, struct sta_info *sta,
  	if (!req || hostapd_is_robust_av_scs_disabled(hapd))
  		return eid;
  
@@ -83,7 +87,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	status = hostapd_set_mscs(hapd, sta, &req[2], req[1]);
  	if (req[1] >= MSCS_DESCRIPTOR_FIXED_LEN)
  		robust_av_notify(hapd, sta, HOSTAPD_ROBUST_AV_MSCS, req[3], req,
-@@ -760,7 +741,7 @@ void hostapd_handle_robust_av_streaming(
+@@ -760,7 +741,7 @@ void hostapd_handle_robust_av_streaming(struct hostapd_data *hapd,
  		return;
  	}
  
@@ -92,9 +96,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	switch (body[1]) {
  	case ROBUST_AV_SCS_REQ:
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index a40e60745..d41586358 100644
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -122,6 +122,26 @@ struct sta_info * ap_get_sta_mld_links(s
+@@ -122,6 +122,26 @@ struct sta_info * ap_get_sta_mld_links(struct hostapd_data **hapd,
  }
  
  
@@ -121,9 +127,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef CONFIG_IEEE80211BE
  struct sta_info * ap_get_link_sta(struct hostapd_data *hapd,
  				  const u8 *link_addr)
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index fdd344b5b..199eb1616 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -433,6 +433,8 @@ struct sta_info * ap_get_sta_mld_links(s
+@@ -426,6 +426,8 @@ struct sta_info * ap_get_sta_mld_links(struct hostapd_data **hapd,
  				       const u8 *addr,
  				       bool (*match)(struct hostapd_data *hapd,
  						     struct sta_info *sta));

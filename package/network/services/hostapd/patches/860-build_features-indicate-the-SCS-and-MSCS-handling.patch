@@ -9,9 +9,11 @@ handling does not. Answer "robust-av-scs" in has_feature(), so that
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/utils/build_features.h b/src/utils/build_features.h
+index bf6712f76..f527eac62 100644
 --- a/src/utils/build_features.h
 +++ b/src/utils/build_features.h
-@@ -76,6 +76,8 @@ static inline int has_feature(const char
+@@ -76,6 +76,8 @@ static inline int has_feature(const char *feat)
  #ifdef CONFIG_ROBUST_AV
  	if (!strcmp(feat, "robust-av"))
  		return 1;

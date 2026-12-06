@@ -48,6 +48,8 @@ removed from the tls_ctx.
 
 Signed-off-by: Karsten Sperling <ksperling@apple.com>
 
+diff --git a/src/crypto/tls_mbedtls.c b/src/crypto/tls_mbedtls.c
+index 8ae05f735..369385961 100644
 --- a/src/crypto/tls_mbedtls.c
 +++ b/src/crypto/tls_mbedtls.c
 @@ -53,7 +53,6 @@
@@ -77,7 +79,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  	char *ca_cert_file;
  	struct os_reltime crl_reload_previous;
  	unsigned int crl_reload_interval;
-@@ -330,14 +326,6 @@ void * tls_init(const struct tls_config
+@@ -330,14 +326,6 @@ void * tls_init(const struct tls_config *conf)
  		return &tls_ctx_global;
  
  	tls_ctx_global.ctr_drbg = crypto_mbedtls_ctr_drbg();
@@ -102,7 +104,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  	os_memset(&tls_ctx_global, 0, sizeof(tls_ctx_global));
  }
  
-@@ -1917,13 +1902,14 @@ static int tls_mbedtls_ssl_ticket_write(
+@@ -1917,13 +1902,14 @@ static int tls_mbedtls_ssl_ticket_write(void *p_ticket,
  {
  	struct tls_connection *conn = p_ticket;
  	if (conn && conn->session_ticket_cb) {
@@ -119,7 +121,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  }
  
  
-@@ -1961,12 +1947,7 @@ static int tls_mbedtls_ssl_ticket_parse(
+@@ -1961,12 +1947,7 @@ static int tls_mbedtls_ssl_ticket_parse(void *p_ticket,
  		/*(non-zero return used for mbedtls debug logging)*/
  	}
  
@@ -157,7 +159,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  	os_free(tls_ctx_global.ocsp_stapling_response);
  	tls_ctx_global.ocsp_stapling_response = NULL;
  	if (params->ocsp_stapling_response)
-@@ -2319,14 +2283,16 @@ struct wpabuf * tls_connection_handshake
+@@ -2319,14 +2283,16 @@ struct wpabuf * tls_connection_handshake(void *tls_ctx,
  	/* (unable to use mbedtls_ssl_set_user_data_p() with mbedtls 3.2.0+
  	 *  since ticket write and parse callbacks take (mbedtls_ssl_session *)
  	 *  param instead of (mbedtls_ssl_context *) param) */
@@ -178,7 +180,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
    #endif
  
    #if MBEDTLS_VERSION_NUMBER >= 0x03020000 /* mbedtls 3.2.0 */
-@@ -2341,10 +2307,9 @@ struct wpabuf * tls_connection_handshake
+@@ -2341,10 +2307,9 @@ struct wpabuf * tls_connection_handshake(void *tls_ctx,
    #endif
  
    #ifdef TLS_MBEDTLS_SESSION_TICKETS
@@ -192,7 +194,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
    #endif
  
  	switch (ret) {
-@@ -2629,13 +2594,10 @@ int tls_connection_set_session_ticket_cb
+@@ -2629,13 +2594,10 @@ int tls_connection_set_session_ticket_cb(
  	void *tls_ctx, struct tls_connection *conn,
  	tls_session_ticket_cb cb, void *ctx)
  {

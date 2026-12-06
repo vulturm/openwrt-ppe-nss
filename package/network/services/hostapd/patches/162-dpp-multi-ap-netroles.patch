@@ -17,9 +17,11 @@ wpa_supplicant run Network Introduction only over Wi-Fi.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/common/dpp.c b/src/common/dpp.c
+index 79eb38778..164898d64 100644
 --- a/src/common/dpp.c
 +++ b/src/common/dpp.c
-@@ -4104,10 +4104,20 @@ fail:
+@@ -4107,10 +4107,20 @@ fail:
  }
  
  

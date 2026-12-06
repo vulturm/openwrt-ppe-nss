@@ -16,9 +16,11 @@ MLD-level cache"). Do the same for the Private Peer Introduction.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/wpa_supplicant/dpp_supplicant.c b/wpa_supplicant/dpp_supplicant.c
+index 170adfd1d..0746793fb 100644
 --- a/wpa_supplicant/dpp_supplicant.c
 +++ b/wpa_supplicant/dpp_supplicant.c
-@@ -2775,6 +2775,28 @@ wpas_dpp_rx_reconfig_auth_conf(struct wp
+@@ -2787,6 +2787,28 @@ wpas_dpp_rx_reconfig_auth_conf(struct wpa_supplicant *wpa_s, const u8 *src,
  #endif /* CONFIG_DPP2 */
  
  
@@ -47,7 +49,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static void wpas_dpp_rx_peer_disc_resp(struct wpa_supplicant *wpa_s,
  				       const u8 *src,
  				       const u8 *buf, size_t len)
-@@ -2917,7 +2939,7 @@ static void wpas_dpp_rx_peer_disc_resp(s
+@@ -2929,7 +2951,7 @@ static void wpas_dpp_rx_peer_disc_resp(struct wpa_supplicant *wpa_s,
  	entry->expiration = rnow.sec + seconds;
  	entry->reauth_time = rnow.sec + seconds;
  	entry->network_ctx = ssid;
@@ -56,7 +58,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_INTRO "peer=" MACSTR
  		" status=%u version=%u", MAC2STR(src), status[0], peer_version);
-@@ -4070,7 +4092,7 @@ wpas_dpp_rx_priv_peer_intro_notify(struc
+@@ -4087,7 +4109,7 @@ wpas_dpp_rx_priv_peer_intro_notify(struct wpa_supplicant *wpa_s,
  	entry->expiration = rnow.sec + seconds;
  	entry->reauth_time = rnow.sec + seconds;
  	entry->network_ctx = ssid;

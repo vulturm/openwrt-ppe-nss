@@ -9,16 +9,18 @@ frames need. Answer "robust-av" in has_feature(), so that
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/utils/build_features.h b/src/utils/build_features.h
+index 9c8132053..bf6712f76 100644
 --- a/src/utils/build_features.h
 +++ b/src/utils/build_features.h
-@@ -73,6 +73,10 @@ static inline int has_feature(const char
+@@ -72,6 +72,10 @@ static inline int has_feature(const char *feat)
+ #ifdef CONFIG_INTERWORKING
  	if (!strcmp(feat, "interworking"))
  		return 1;
- #endif
++#endif
 +#ifdef CONFIG_ROBUST_AV
 +	if (!strcmp(feat, "robust-av"))
 +		return 1;
-+#endif
+ #endif
  	return 0;
  }
- 

@@ -19,9 +19,11 @@ log, as MEASURE-RESP-RX <addr> <token> <type> <report mode> <report>.
 The request layouts follow the measurement requests of Intel's hostapd
 2.6 for its WAVE APs (BSD).
 ---
+diff --git a/hostapd/ctrl_iface.c b/hostapd/ctrl_iface.c
+index a5075a351..496c91e6b 100644
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
-@@ -3375,6 +3375,41 @@
+@@ -3377,6 +3377,41 @@ static int hostapd_ctrl_iface_req_beacon(struct hostapd_data *hapd,
  }
  
  
@@ -63,7 +65,7 @@ The request layouts follow the measurement requests of Intel's hostapd
  static int hostapd_ctrl_iface_req_link_measurement(struct hostapd_data *hapd,
  						   const char *cmd, char *reply,
  						   size_t reply_size)
-@@ -4584,6 +4619,9 @@
+@@ -4586,6 +4621,9 @@ static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
  	} else if (os_strncmp(buf, "REQ_LINK_MEASUREMENT ", 21) == 0) {
  		reply_len = hostapd_ctrl_iface_req_link_measurement(
  			hapd, buf + 21, reply, reply_size);
@@ -73,9 +75,11 @@ The request layouts follow the measurement requests of Intel's hostapd
  	} else if (os_strcmp(buf, "DRIVER_FLAGS") == 0) {
  		reply_len = hostapd_ctrl_driver_flags(hapd->iface, reply,
  						      reply_size);
+diff --git a/hostapd/hostapd_cli.c b/hostapd/hostapd_cli.c
+index 85bd9c911..338688018 100644
 --- a/hostapd/hostapd_cli.c
 +++ b/hostapd/hostapd_cli.c
-@@ -1736,6 +1736,13 @@
+@@ -1736,6 +1736,13 @@ static int hostapd_cli_cmd_req_link_measurement(struct wpa_ctrl *ctrl, int argc,
  }
  
  
@@ -89,7 +93,7 @@ The request layouts follow the measurement requests of Intel's hostapd
  static int hostapd_cli_cmd_reload_wpa_psk(struct wpa_ctrl *ctrl, int argc,
  					  char *argv[])
  {
-@@ -2017,6 +2024,8 @@
+@@ -2017,6 +2024,8 @@ static const struct hostapd_cli_cmd hostapd_cli_commands[] = {
  	  "<addr> [req_mode=] <measurement request hexdump>  = send a Beacon report request to a station" },
  	{ "req_link_measurement", hostapd_cli_cmd_req_link_measurement, NULL,
  	  "<addr> = send a link measurement report request to a station"},
@@ -98,9 +102,11 @@ The request layouts follow the measurement requests of Intel's hostapd
  	{ "reload_wpa_psk", hostapd_cli_cmd_reload_wpa_psk, NULL,
  	  "= reload wpa_psk_file only" },
  #ifdef CONFIG_IEEE80211R_AP
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index 60807e26a..22c32a022 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
-@@ -472,6 +472,7 @@
+@@ -472,6 +472,7 @@ struct hostapd_data {
  	u8 lci_req_token;
  	u8 range_req_token;
  	u8 link_measurement_req_token;
@@ -108,9 +114,11 @@ The request layouts follow the measurement requests of Intel's hostapd
  	unsigned int lci_req_active:1;
  	unsigned int range_req_active:1;
  	unsigned int link_mesr_req_active:1;
+diff --git a/src/ap/rrm.c b/src/ap/rrm.c
+index 17bc4cabc..bc6422bb7 100644
 --- a/src/ap/rrm.c
 +++ b/src/ap/rrm.c
-@@ -95,6 +95,27 @@
+@@ -96,6 +96,27 @@ static void hostapd_handle_beacon_report(struct hostapd_data *hapd,
  }
  
  
@@ -138,7 +146,7 @@ The request layouts follow the measurement requests of Intel's hostapd
  static void hostapd_handle_radio_msmt_report(struct hostapd_data *hapd,
  					     const u8 *buf, size_t len)
  {
-@@ -127,6 +148,14 @@
+@@ -128,6 +149,14 @@ static void hostapd_handle_radio_msmt_report(struct hostapd_data *hapd,
  			hostapd_handle_beacon_report(hapd, mgmt->sa, token,
  						     rep_mode, ie + 2, ie[1]);
  			break;
@@ -153,7 +161,7 @@ The request layouts follow the measurement requests of Intel's hostapd
  		default:
  			wpa_printf(MSG_DEBUG,
  				   "Measurement report type %u is not supported",
-@@ -720,6 +749,100 @@
+@@ -721,6 +750,100 @@ int hostapd_send_beacon_req(struct hostapd_data *hapd, const u8 *addr,
  }
  
  
@@ -254,9 +262,11 @@ The request layouts follow the measurement requests of Intel's hostapd
  void hostapd_rrm_beacon_req_tx_status(struct hostapd_data *hapd,
  				      const struct ieee80211_mgmt *mgmt,
  				      size_t len, int ok)
+diff --git a/src/ap/rrm.h b/src/ap/rrm.h
+index 17751e02c..0f3bd088a 100644
 --- a/src/ap/rrm.h
 +++ b/src/ap/rrm.h
-@@ -29,6 +29,8 @@
+@@ -29,6 +29,8 @@ int hostapd_send_beacon_req(struct hostapd_data *hapd, const u8 *addr,
  void hostapd_rrm_beacon_req_tx_status(struct hostapd_data *hapd,
  				      const struct ieee80211_mgmt *mgmt,
  				      size_t len, int ok);
@@ -265,6 +275,8 @@ The request layouts follow the measurement requests of Intel's hostapd
  int hostapd_send_link_measurement_req(struct hostapd_data *hapd,
  				      const u8 *addr);
  
+diff --git a/src/common/ieee802_11_defs.h b/src/common/ieee802_11_defs.h
+index f082ef6d6..904fa30ac 100644
 --- a/src/common/ieee802_11_defs.h
 +++ b/src/common/ieee802_11_defs.h
 @@ -825,7 +825,11 @@
@@ -279,9 +291,11 @@ The request layouts follow the measurement requests of Intel's hostapd
  /* byte 5 (out of 5) */
  #define WLAN_RRM_CAPS_FTM_RANGE_REPORT BIT(2)
  #define WLAN_RRM_CAPS_CIVIC_LOCATION_MEASUREMENT BIT(3)
+diff --git a/src/common/wpa_ctrl.h b/src/common/wpa_ctrl.h
+index ae93e1e4e..0526a5677 100644
 --- a/src/common/wpa_ctrl.h
 +++ b/src/common/wpa_ctrl.h
-@@ -452,6 +452,10 @@
+@@ -452,6 +452,10 @@ extern "C" {
  /* parameters: <STA address> <dialog token> <link measurement report> */
  #define LINK_MSR_RESP_RX "LINK-MSR-RESP-RX "
  

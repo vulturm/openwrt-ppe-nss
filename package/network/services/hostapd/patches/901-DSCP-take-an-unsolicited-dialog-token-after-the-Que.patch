@@ -21,6 +21,8 @@ hostapd_ml_move_assoc_sta() already moves.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/robust_av.c b/src/ap/robust_av.c
+index eb641d298..ad87282e8 100644
 --- a/src/ap/robust_av.c
 +++ b/src/ap/robust_av.c
 @@ -485,8 +485,22 @@ void free_dscp_policies(struct sta_info *sta)

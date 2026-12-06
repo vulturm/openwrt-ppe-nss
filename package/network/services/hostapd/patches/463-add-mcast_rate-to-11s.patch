@@ -17,6 +17,8 @@ because newer drivers seem to support 802.11s but not IBSS anymore.
 Signed-off-by: Sven Eckelmann <sven.eckelmann@openmesh.com>
 Tested-by: Simon Wunderlich <simon.wunderlich@openmesh.com>
 
+diff --git a/src/drivers/driver.h b/src/drivers/driver.h
+index df9056856..5b1f1dbbf 100644
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
 @@ -1981,6 +1981,7 @@ struct wpa_driver_mesh_join_params {
@@ -27,9 +29,11 @@ Tested-by: Simon Wunderlich <simon.wunderlich@openmesh.com>
  };
  
  struct wpa_driver_set_key_params {
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index 831ace6e4..084466e9e 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -13129,6 +13129,18 @@ static int nl80211_put_mesh_id(struct nl
+@@ -13148,6 +13148,18 @@ static int nl80211_put_mesh_id(struct nl_msg *msg, const u8 *mesh_id,
  }
  
  
@@ -48,7 +52,7 @@ Tested-by: Simon Wunderlich <simon.wunderlich@openmesh.com>
  static int nl80211_put_mesh_config(struct nl_msg *msg,
  				   struct wpa_driver_mesh_bss_params *params)
  {
-@@ -13190,6 +13202,7 @@ static int nl80211_join_mesh(struct i802
+@@ -13209,6 +13221,7 @@ static int nl80211_join_mesh(struct i802_bss *bss,
  	    nl80211_put_basic_rates(msg, params->basic_rates) ||
  	    nl80211_put_mesh_id(msg, params->meshid, params->meshid_len) ||
  	    nl80211_put_beacon_int(msg, params->beacon_int) ||
@@ -56,9 +60,11 @@ Tested-by: Simon Wunderlich <simon.wunderlich@openmesh.com>
  	    nl80211_put_dtim_period(msg, params->dtim_period))
  		goto fail;
  
+diff --git a/wpa_supplicant/mesh.c b/wpa_supplicant/mesh.c
+index d659f50fe..48f629096 100644
 --- a/wpa_supplicant/mesh.c
 +++ b/wpa_supplicant/mesh.c
-@@ -636,6 +636,7 @@ int wpa_supplicant_join_mesh(struct wpa_
+@@ -636,6 +636,7 @@ int wpa_supplicant_join_mesh(struct wpa_supplicant *wpa_s,
  
  	params->meshid = ssid->ssid;
  	params->meshid_len = ssid->ssid_len;

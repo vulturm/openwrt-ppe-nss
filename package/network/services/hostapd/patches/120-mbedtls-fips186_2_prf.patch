@@ -10,6 +10,8 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
  wpa_supplicant/Makefile     |  4 ---
  3 files changed, 60 insertions(+), 8 deletions(-)
 
+diff --git a/hostapd/Makefile b/hostapd/Makefile
+index d01f1668d..c0a1f2397 100644
 --- a/hostapd/Makefile
 +++ b/hostapd/Makefile
 @@ -796,10 +796,6 @@ endif
@@ -23,6 +25,8 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
  ifeq ($(CONFIG_CRYPTO), mbedtls)
  ifdef CONFIG_DPP
  LIBS += -lmbedx509
+diff --git a/src/crypto/crypto_mbedtls.c b/src/crypto/crypto_mbedtls.c
+index 1cf36a071..0110e18e3 100644
 --- a/src/crypto/crypto_mbedtls.c
 +++ b/src/crypto/crypto_mbedtls.c
 @@ -132,6 +132,12 @@
@@ -38,7 +42,7 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
  #if defined(EAP_FAST) || defined(EAP_FAST_DYNAMIC) || defined(EAP_SERVER_FAST) \
   || defined(EAP_TEAP) || defined(EAP_TEAP_DYNAMIC) || defined(EAP_SERVER_FAST)
  #define CRYPTO_MBEDTLS_SHA1_T_PRF
-@@ -813,6 +819,60 @@ int sha1_t_prf(const u8 *key, size_t key
+@@ -813,6 +819,60 @@ int sha1_t_prf(const u8 *key, size_t key_len, const char *label,
  
  #endif /* CRYPTO_MBEDTLS_SHA1_T_PRF */
  
@@ -99,6 +103,8 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
  #endif /* MBEDTLS_SHA1_C */
  
  
+diff --git a/wpa_supplicant/Makefile b/wpa_supplicant/Makefile
+index 943581295..fc6ce31e2 100644
 --- a/wpa_supplicant/Makefile
 +++ b/wpa_supplicant/Makefile
 @@ -1287,10 +1287,6 @@ endif

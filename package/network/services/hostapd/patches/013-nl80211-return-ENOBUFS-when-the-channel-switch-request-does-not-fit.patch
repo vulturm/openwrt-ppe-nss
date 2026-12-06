@@ -15,9 +15,11 @@ Fixes: a862e4a38fa2 ("nl80211: Continue getting rid of NLA_PUT* macro use")
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index 597c829bf..8d97096b2 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -12376,15 +12376,20 @@ static int nl80211_switch_channel(void *
+@@ -12395,15 +12395,20 @@ static int nl80211_switch_channel(void *priv, struct csa_settings *settings)
  
  	if (!(msg = nl80211_bss_msg(bss, 0, NL80211_CMD_CHANNEL_SWITCH)) ||
  	    nla_put_u32(msg, NL80211_ATTR_CH_SWITCH_COUNT,

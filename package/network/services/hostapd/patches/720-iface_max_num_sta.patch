@@ -6,9 +6,11 @@ Subject: [PATCH] hostapd: add support for specifying the maxassoc parameter as
 It allows enforcing a limit on associated stations to be enforced for the
 full device, e.g. in order to deal with hardware/driver limitations
 
+diff --git a/hostapd/config_file.c b/hostapd/config_file.c
+index 85227b7d0..dcc015854 100644
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -2995,6 +2995,14 @@ static int hostapd_config_fill(struct ho
+@@ -2995,6 +2995,14 @@ static int hostapd_config_fill(struct hostapd_config *conf,
  				   line, bss->max_num_sta, MAX_STA_COUNT);
  			return 1;
  		}
@@ -23,9 +25,11 @@ full device, e.g. in order to deal with hardware/driver limitations
  	} else if (os_strcmp(buf, "wpa") == 0) {
  		bss->wpa = atoi(pos);
  	} else if (os_strcmp(buf, "extended_key_id") == 0) {
+diff --git a/src/ap/ap_config.h b/src/ap/ap_config.h
+index 8a4d0c1ba..b0da9cda3 100644
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1107,6 +1107,8 @@ struct hostapd_config {
+@@ -1109,6 +1109,8 @@ struct hostapd_config {
  	unsigned int track_sta_max_num;
  	unsigned int track_sta_max_age;
  
@@ -34,9 +38,11 @@ full device, e.g. in order to deal with hardware/driver limitations
  	char country[3]; /* first two octets: country code as described in
  			  * ISO/IEC 3166-1. Third octet:
  			  * ' ' (ascii 32): all environments
+diff --git a/src/ap/beacon.c b/src/ap/beacon.c
+index acbbec8d8..c745a14fd 100644
 --- a/src/ap/beacon.c
 +++ b/src/ap/beacon.c
-@@ -1730,7 +1730,7 @@ void handle_probe_req(struct hostapd_dat
+@@ -1730,7 +1730,7 @@ void handle_probe_req(struct hostapd_data *hapd,
  	if (hapd->conf->no_probe_resp_if_max_sta &&
  	    is_multicast_ether_addr(mgmt->da) &&
  	    is_multicast_ether_addr(mgmt->bssid) &&
@@ -45,9 +51,11 @@ full device, e.g. in order to deal with hardware/driver limitations
  	    !ap_get_sta(hapd, mgmt->sa)) {
  		wpa_printf(MSG_MSGDUMP, "%s: Ignore Probe Request from " MACSTR
  			   " since no room for additional STA",
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 76f9e081a..643148347 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -288,6 +288,29 @@ static int hostapd_remove_hapd_iface(str
+@@ -288,6 +288,29 @@ static int hostapd_remove_hapd_iface(struct hostapd_iface *hapd_iface)
  	return 0;
  }
  
@@ -77,9 +85,11 @@ full device, e.g. in order to deal with hardware/driver limitations
  
  int hostapd_reload_config(struct hostapd_iface *iface)
  {
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index 9d39acae2..ca88e4250 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
-@@ -919,6 +919,7 @@ int hostapd_owe_trans_get_info(struct ho
+@@ -924,6 +924,7 @@ int hostapd_owe_trans_get_info(struct hostapd_data *hapd);
  bool hostapd_owe_trans_static(struct hostapd_bss_config *conf);
  void hostapd_owe_update_trans(struct hostapd_iface *iface);
  void hostapd_ocv_check_csa_sa_query(void *eloop_ctx, void *timeout_ctx);

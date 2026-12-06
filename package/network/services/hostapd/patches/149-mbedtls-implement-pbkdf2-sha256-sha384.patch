@@ -9,6 +9,8 @@ also fixes pbkdf2_sha1() ignoring buflen and always deriving 32 bytes.
 
 Signed-off-by: Karsten Sperling <ksperling@apple.com>
 
+diff --git a/src/crypto/crypto_mbedtls.c b/src/crypto/crypto_mbedtls.c
+index 7a91c965f..25c437b3f 100644
 --- a/src/crypto/crypto_mbedtls.c
 +++ b/src/crypto/crypto_mbedtls.c
 @@ -151,6 +151,11 @@
@@ -23,7 +25,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  #if defined(EAP_IKEV2) \
   || defined(EAP_IKEV2_DYNAMIC) \
   || defined(EAP_SERVER_IKEV2) /* CONFIG_EAP_IKEV2=y */
-@@ -933,19 +938,22 @@ int des_encrypt(const u8 *clear, const u
+@@ -933,19 +938,22 @@ int des_encrypt(const u8 *clear, const u8 *key, u8 *cypher)
  #endif
  
  
@@ -53,7 +55,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  	if (md_info == NULL)
  		return -1;
  	mbedtls_md_context_t ctx;
-@@ -953,13 +961,41 @@ int pbkdf2_sha1(const char *passphrase,
+@@ -953,13 +961,41 @@ int pbkdf2_sha1(const char *passphrase, const u8 *ssid, size_t ssid_len,
  	int ret = mbedtls_md_setup(&ctx, md_info, 1)
  	       || mbedtls_pkcs5_pbkdf2_hmac(&ctx,
  			(const u8 *)passphrase, os_strlen(passphrase),

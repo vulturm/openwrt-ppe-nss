@@ -28,6 +28,8 @@ With these changes, most EAP-TLS 1.3 hwsim tests pass on mbedtls.
 
 Signed-off-by: Karsten Sperling <ksperling@apple.com>
 
+diff --git a/src/crypto/tls_mbedtls.c b/src/crypto/tls_mbedtls.c
+index c11418bb4..eb40f2db8 100644
 --- a/src/crypto/tls_mbedtls.c
 +++ b/src/crypto/tls_mbedtls.c
 @@ -11,7 +11,6 @@
@@ -62,7 +64,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  
  struct tls_conf {
  	mbedtls_ssl_config conf;
-@@ -644,7 +653,7 @@ static int tls_mbedtls_data_is_pem(const
+@@ -644,7 +653,7 @@ static int tls_mbedtls_data_is_pem(const u8 *data)
  static void tls_mbedtls_set_allowed_tls_vers(struct tls_conf *tls_conf,
                                               mbedtls_ssl_config *conf)
  {
@@ -71,7 +73,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  	tls_conf->flags |= TLS_CONN_DISABLE_TLSv1_3;
    #endif
  
-@@ -2057,7 +2066,16 @@ int tls_connection_export_key(void *tls_
+@@ -2057,7 +2066,16 @@ int tls_connection_export_key(void *tls_ctx, struct tls_connection *conn,
  			      size_t context_len, u8 *out, size_t out_len)
  {
  	/* (EAP-PEAP EAP-TLS EAP-TTLS) */
@@ -89,7 +91,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  	return (conn && conn->established && conn->tls_prf_type)
  	  ? mbedtls_ssl_tls_prf(conn->tls_prf_type,
  				conn->expkey_secret, conn->expkey_secret_len, label,
-@@ -2283,8 +2301,32 @@ struct wpabuf * tls_connection_handshake
+@@ -2283,8 +2301,32 @@ struct wpabuf * tls_connection_handshake(void *tls_ctx,
  			/* Need to return something to get final TLS ACK. */
  			conn->push_buf = wpabuf_alloc(0);
  
@@ -124,6 +126,8 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  		break;
  	case MBEDTLS_ERR_SSL_WANT_WRITE:
  	case MBEDTLS_ERR_SSL_WANT_READ:
+diff --git a/tests/hwsim/test_ap_eap.py b/tests/hwsim/test_ap_eap.py
+index fdd66586b..59b8774b1 100644
 --- a/tests/hwsim/test_ap_eap.py
 +++ b/tests/hwsim/test_ap_eap.py
 @@ -134,10 +134,19 @@ def check_pkcs5_v15_support(dev):
@@ -147,7 +151,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
      ok = ['run=OpenSSL', 'wolfSSL']
      for s in ok:
          if s in tls:
-@@ -6268,15 +6277,13 @@ def test_ap_wpa2_eap_tls_versions(dev, a
+@@ -6276,15 +6285,13 @@ def test_ap_wpa2_eap_tls_versions(dev, apdev):
      elif tls.startswith("internal") or tls.startswith("mbed TLS"):
          check_tls_ver(dev[0], hapd,
                        "tls_disable_tlsv1_0=1 tls_disable_tlsv1_1=1", "TLSv1.2")

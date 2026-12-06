@@ -16,6 +16,8 @@ fixed_freq in wpa_supplicant.conf, which did not describe it.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/wpa_supplicant/config_ssid.h b/wpa_supplicant/config_ssid.h
+index 28a0172e8..a6852a0e8 100644
 --- a/wpa_supplicant/config_ssid.h
 +++ b/wpa_supplicant/config_ssid.h
 @@ -565,7 +565,7 @@ struct wpa_ssid {
@@ -27,9 +29,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	 */
  	int fixed_freq;
  
+diff --git a/wpa_supplicant/wpa_supplicant.c b/wpa_supplicant/wpa_supplicant.c
+index 601c5183a..f84a09bbf 100644
 --- a/wpa_supplicant/wpa_supplicant.c
 +++ b/wpa_supplicant/wpa_supplicant.c
-@@ -3592,6 +3592,9 @@ void ibss_mesh_setup_freq(struct wpa_sup
+@@ -3641,6 +3641,9 @@ void ibss_mesh_setup_freq(struct wpa_supplicant *wpa_s,
  
  	freq->freq = ssid->frequency;
  
@@ -39,6 +43,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (ssid->mode == WPAS_MODE_IBSS && !ssid->fixed_freq) {
  		struct wpa_bss *bss = ibss_find_existing_bss(wpa_s, ssid);
  
+diff --git a/wpa_supplicant/wpa_supplicant.conf b/wpa_supplicant/wpa_supplicant.conf
+index 56533cb17..7b85f1e89 100644
 --- a/wpa_supplicant/wpa_supplicant.conf
 +++ b/wpa_supplicant/wpa_supplicant.conf
 @@ -1021,6 +1021,16 @@ fast_reauth=1

@@ -13,9 +13,11 @@ subfield for its AP interface type without that support, and the value
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 
+diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
+index 4e1c4b8cc..73ec0346f 100644
 --- a/src/ap/ieee802_11_eht.c
 +++ b/src/ap/ieee802_11_eht.c
-@@ -523,8 +523,8 @@ u8 * hostapd_eid_eht_basic_ml_common(str
+@@ -530,8 +530,8 @@ u8 * hostapd_eid_eht_basic_ml_common(struct hostapd_data *hapd,
  	mld_cap &= ~EHT_ML_MLD_CAPA_MAX_NUM_SIM_LINKS_MASK;
  	mld_cap |= active_links & EHT_ML_MLD_CAPA_MAX_NUM_SIM_LINKS_MASK;
  

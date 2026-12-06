@@ -23,6 +23,8 @@ Co-developed-by: Howard Hsu <howard-yh.hsu@mediatek.com>
 Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/hostapd/ctrl_iface.c b/hostapd/ctrl_iface.c
+index 8ad6f0e5a..ae42e572c 100644
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
 @@ -67,6 +67,7 @@
@@ -33,7 +35,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #include "wps/wps_defs.h"
  #include "wps/wps.h"
  #include "fst/fst_ctrl_iface.h"
-@@ -919,6 +920,18 @@ static int hostapd_ctrl_send_unsolicited
+@@ -919,6 +920,18 @@ static int hostapd_ctrl_send_unsolicited_dscp_req(struct hostapd_data *hapd,
  	return ret;
  }
  
@@ -52,7 +54,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_ROBUST_AV */
  
  
-@@ -4865,6 +4878,9 @@ static int hostapd_ctrl_iface_receive_pr
+@@ -4867,6 +4880,9 @@ static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
  	} else if (os_strncmp(buf, "SEND_UNSOLICITED_DSCP_REQ ", 26) == 0) {
  		if (hostapd_ctrl_send_unsolicited_dscp_req(hapd, buf + 26))
  			reply_len = -1;
@@ -62,9 +64,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_ROBUST_AV */
  	} else {
  		os_memcpy(reply, "UNKNOWN COMMAND\n", 16);
+diff --git a/hostapd/hostapd_cli.c b/hostapd/hostapd_cli.c
+index cdfa73c47..85bd9c911 100644
 --- a/hostapd/hostapd_cli.c
 +++ b/hostapd/hostapd_cli.c
-@@ -947,6 +947,13 @@ static int hostapd_cli_cmd_send_unsolici
+@@ -947,6 +947,13 @@ static int hostapd_cli_cmd_send_unsolicited_dscp_req(struct wpa_ctrl *ctrl,
  	return wpa_ctrl_command(ctrl, cmd);
  }
  
@@ -78,7 +82,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_ROBUST_AV */
  
  
-@@ -2038,6 +2045,8 @@ static const struct hostapd_cli_cmd host
+@@ -2038,6 +2045,8 @@ static const struct hostapd_cli_cmd hostapd_cli_commands[] = {
  	{"send_unsolicited_dscp_req", hostapd_cli_cmd_send_unsolicited_dscp_req,
  	 NULL,
  	 "<addr>, [reset=], [policy_id_list=], Send unsolicited DSCP request"},
@@ -87,6 +91,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_ROBUST_AV */
  	{ NULL, NULL, NULL, NULL }
  };
+diff --git a/src/ap/scs.c b/src/ap/scs.c
+index 012a165cc..e66b27bcb 100644
 --- a/src/ap/scs.c
 +++ b/src/ap/scs.c
 @@ -290,6 +290,34 @@ out:
@@ -124,9 +130,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  /*
   * The MSCS Descriptor element of a (Re)Association Request: the response
   * carries the outcome in the MSCS Status subelement of an MSCS Descriptor
+diff --git a/src/ap/scs.h b/src/ap/scs.h
+index 64ab110b2..6b4eeac5b 100644
 --- a/src/ap/scs.h
 +++ b/src/ap/scs.h
-@@ -13,5 +13,6 @@ void hostapd_handle_robust_av_streaming(
+@@ -13,5 +13,6 @@ void hostapd_handle_robust_av_streaming(struct hostapd_data *hapd,
  					const u8 *buf, size_t len);
  u8 * hostapd_eid_mscs_assoc(struct hostapd_data *hapd, struct sta_info *sta,
  			    const u8 *ies, size_t ies_len, u8 *eid);

@@ -18,9 +18,11 @@ Backport of hostap commit 241f79bbcf75.
 
 Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 ---
+diff --git a/hostapd/ctrl_iface.c b/hostapd/ctrl_iface.c
+index 49ea2ee8b..8ad6f0e5a 100644
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
-@@ -774,6 +774,7 @@ static int hostapd_ctrl_iface_send_qos_m
+@@ -774,6 +774,7 @@ static int hostapd_ctrl_iface_send_qos_map_conf(struct hostapd_data *hapd,
  
  
  #ifdef CONFIG_ROBUST_AV
@@ -28,7 +30,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  static int hostapd_ctrl_iface_set_dscp_policy(struct hostapd_data *hapd,
  					      const char *cmd)
  {
-@@ -829,6 +830,95 @@ static int hostapd_ctrl_iface_set_dscp_p
+@@ -829,6 +830,95 @@ static int hostapd_ctrl_iface_set_dscp_policy(struct hostapd_data *hapd,
  	free_dscp_policy(&policy);
  	return 0;
  }
@@ -124,7 +126,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  #endif /* CONFIG_ROBUST_AV */
  
  
-@@ -4772,6 +4862,9 @@ static int hostapd_ctrl_iface_receive_pr
+@@ -4774,6 +4864,9 @@ static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
  	} else if (os_strncmp(buf, "DSCP_POLICY ", 12) == 0) {
  		if (hostapd_ctrl_iface_set_dscp_policy(hapd, buf + 12))
  			reply_len = -1;
@@ -134,9 +136,11 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  #endif /* CONFIG_ROBUST_AV */
  	} else {
  		os_memcpy(reply, "UNKNOWN COMMAND\n", 16);
+diff --git a/hostapd/hostapd_cli.c b/hostapd/hostapd_cli.c
+index 8fb4717c7..cdfa73c47 100644
 --- a/hostapd/hostapd_cli.c
 +++ b/hostapd/hostapd_cli.c
-@@ -880,6 +880,7 @@ static int hostapd_cli_cmd_send_qos_map_
+@@ -880,6 +880,7 @@ static int hostapd_cli_cmd_send_qos_map_conf(struct wpa_ctrl *ctrl,
  
  
  #ifdef CONFIG_ROBUST_AV
@@ -144,7 +148,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  static int hostapd_cli_cmd_set_dscp_policy(struct wpa_ctrl *ctrl,
  					   int argc, char *argv[])
  {
-@@ -914,6 +915,38 @@ static int hostapd_cli_cmd_set_dscp_poli
+@@ -914,6 +915,38 @@ static int hostapd_cli_cmd_set_dscp_policy(struct wpa_ctrl *ctrl,
  
  	return wpa_ctrl_command(ctrl, cmd);
  }
@@ -183,7 +187,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  #endif /* CONFIG_ROBUST_AV */
  
  
-@@ -2002,6 +2035,9 @@ static const struct hostapd_cli_cmd host
+@@ -2002,6 +2035,9 @@ static const struct hostapd_cli_cmd hostapd_cli_commands[] = {
  	 "<sta_addr> <policy_id=> <request_type=> <dscp=> [classifier_mask=]\n"
  	 "[ip_version=] [src_ip=] [dst_ip=] [src_port=] [dst_port=]\n"
  	 "[protocol=] [domain_name=] [reset=] = Set DSCP policy"},
@@ -193,9 +197,11 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  #endif /* CONFIG_ROBUST_AV */
  	{ NULL, NULL, NULL, NULL }
  };
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 69fb851ae..23f5beea5 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -9213,6 +9213,27 @@ skip_update:
+@@ -9289,6 +9289,27 @@ skip_update:
  		sta->pending_eapol_rx = NULL;
  	}
  
@@ -223,9 +229,11 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  handle_ml:
  	hostapd_ml_handle_assoc_cb(hapd, sta, ok);
  }
+diff --git a/src/ap/robust_av.c b/src/ap/robust_av.c
+index 9621959bd..5c2db0958 100644
 --- a/src/ap/robust_av.c
 +++ b/src/ap/robust_av.c
-@@ -483,3 +483,183 @@ void free_dscp_policies(struct sta_info
+@@ -483,3 +483,183 @@ void free_dscp_policies(struct sta_info *sta)
  	sta->policies = NULL;
  	sta->num_dscp_policies = 0;
  }
@@ -409,6 +417,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 +	sta->dscp_state.pending_more = more;
 +	return 0;
 +}
+diff --git a/src/ap/robust_av.h b/src/ap/robust_av.h
+index c8c53a75c..0a61b4701 100644
 --- a/src/ap/robust_av.h
 +++ b/src/ap/robust_av.h
 @@ -30,6 +30,9 @@ struct sta_info;
@@ -421,7 +431,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  
  enum ip_version {
  	IPV4 = 4,
-@@ -114,5 +117,10 @@ int parse_dscp_policy_string(struct sta_
+@@ -114,5 +117,10 @@ int parse_dscp_policy_string(struct sta_info *sta,
  int build_frame_classifier(struct hostapd_dscp_policy *policy);
  int add_dscp_policy_to_sta(struct sta_info *sta,
  			   const struct hostapd_dscp_policy *new_policy);
@@ -432,9 +442,11 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 +						 unsigned int num_policies);
  
  #endif /* ROBUST_AV_H */
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 0467d63c0..89cd98ef8 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -101,6 +101,12 @@ struct mld_info {
+@@ -100,6 +100,12 @@ struct mld_info {
  	struct mld_link_info links[MAX_NUM_MLD_LINKS];
  };
  
@@ -447,7 +459,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  struct sta_info {
  	struct sta_info *next; /* next entry in sta list */
  	struct sta_info *hnext; /* next entry in hash table list */
-@@ -380,6 +386,8 @@ struct sta_info {
+@@ -373,6 +379,8 @@ struct sta_info {
  	struct hostapd_dscp_policy **policies;
  	unsigned int num_dscp_policies;
  	bool dscp_reset;

@@ -35,9 +35,25 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  src/ap/ubus.h     |   5 +-
  4 files changed, 115 insertions(+), 34 deletions(-)
 
+diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
+index c16bf3834..527503e73 100644
+--- a/src/ap/ieee802_11_eht.c
++++ b/src/ap/ieee802_11_eht.c
+@@ -1696,6 +1696,9 @@ struct sta_info * hostapd_ml_move_assoc_sta(struct hostapd_data *hapd,
+ 	os_memset(sta->scs_active, 0, sizeof(sta->scs_active));
+ 	assoc_sta->mscs_active = sta->mscs_active;
+ 	sta->mscs_active = false;
++	os_memcpy(assoc_sta->scs_configured, sta->scs_configured,
++		  sizeof(sta->scs_configured));
++	os_memset(sta->scs_configured, 0, sizeof(sta->scs_configured));
+ #endif /* CONFIG_ROBUST_AV */
+ 	return assoc_sta;
+ }
+diff --git a/src/ap/scs.c b/src/ap/scs.c
+index e8abc438d..81801953a 100644
 --- a/src/ap/scs.c
 +++ b/src/ap/scs.c
-@@ -63,14 +63,15 @@ static void robust_av_notify(struct host
+@@ -63,14 +63,15 @@ static void robust_av_notify(struct hostapd_data *hapd, struct sta_info *sta,
  		return;
  
  	hostapd_ubus_notify_robust_av(hapd, sta, kind, elem, elem_len,
@@ -55,7 +71,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  {
  	u8 elem[2 + MSCS_DESCRIPTOR_FIXED_LEN];
  	size_t len;
-@@ -92,22 +93,39 @@ static void robust_av_notify_removed(str
+@@ -92,22 +93,39 @@ static void robust_av_notify_removed(struct hostapd_data *hapd,
  
  	hostapd_ubus_notify_robust_av(hapd, sta, kind, elem, len,
  				      WLAN_STATUS_TCLAS_PROCESSING_TERMINATED,
@@ -102,7 +118,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
-@@ -119,18 +137,39 @@ static u16 hostapd_scs_desc_set(struct h
+@@ -119,17 +137,38 @@ static u16 hostapd_scs_desc_set(struct hostapd_data *hapd, struct sta_info *sta,
  	if (hostapd_drv_set_scs(hapd, sta->addr, desc, &status))
  		return WLAN_STATUS_REQUEST_DECLINED;
  
@@ -118,7 +134,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
- /*
++/*
 + * The request of the station takes precedence over a configured rule with
 + * the same SCSID, so that rule leaves the driver first. Returns false where
 + * the driver keeps it.
@@ -144,11 +160,10 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +}
 +
 +
-+/*
+ /*
   * The optional elements of an SCS Descriptor element of Request Type Add or
   * Change. The TCLAS elements and the TCLAS Processing element go to the
-  * driver as one list, in the order received, in *tclas, which the caller
-@@ -189,9 +228,11 @@ static bool scs_desc_elems_parse(const s
+@@ -189,9 +228,11 @@ static bool scs_desc_elems_parse(const struct element *scs,
  }
  
  
@@ -161,7 +176,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  {
  	struct hostapd_scs_desc desc;
  	u8 *tclas = NULL;
-@@ -215,7 +256,7 @@ static u16 hostapd_process_scs_descripto
+@@ -215,7 +256,7 @@ static u16 hostapd_process_scs_descriptor(struct hostapd_data *hapd,
  		goto out;
  	}
  
@@ -170,7 +185,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	switch (desc.req_type) {
  	case SCS_REQ_ADD:
-@@ -235,6 +276,13 @@ static u16 hostapd_process_scs_descripto
+@@ -235,6 +276,13 @@ static u16 hostapd_process_scs_descriptor(struct hostapd_data *hapd,
  	    !scs_desc_elems_parse(scs, &desc, &tclas))
  		goto out;
  
@@ -184,7 +199,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	status = hostapd_scs_desc_set(hapd, sta, &desc);
  
  out:
-@@ -435,7 +483,7 @@ int hostapd_del_mscs(struct hostapd_data
+@@ -435,7 +483,7 @@ int hostapd_del_mscs(struct hostapd_data *hapd, const u8 *addr)
  
  	sta->mscs_active = false;
  	send_mscs_response(hapd, sta->addr, 0, status);
@@ -193,7 +208,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	return 0;
  }
-@@ -443,7 +491,8 @@ int hostapd_del_mscs(struct hostapd_data
+@@ -443,7 +491,8 @@ int hostapd_del_mscs(struct hostapd_data *hapd, const u8 *addr)
  
  /*
   * The driver dropped the streams of a station with its entry: report each
@@ -203,7 +218,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
   */
  void hostapd_robust_av_sta_removed(struct hostapd_data *hapd, const u8 *addr)
  {
-@@ -455,15 +504,18 @@ void hostapd_robust_av_sta_removed(struc
+@@ -455,15 +504,18 @@ void hostapd_robust_av_sta_removed(struct hostapd_data *hapd, const u8 *addr)
  		return;
  
  	for (id = 1; id < 256; id++) {
@@ -226,7 +241,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	}
  }
  
-@@ -536,7 +588,14 @@ static int robust_av_configure_scs(struc
+@@ -536,7 +588,14 @@ static int robust_av_configure_scs(struct hostapd_data *hapd,
  		goto out;
  	}
  
@@ -241,7 +256,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  out:
  	os_free(tclas);
  	return ret;
-@@ -570,15 +629,19 @@ static int robust_av_configure_mscs(stru
+@@ -570,15 +629,19 @@ static int robust_av_configure_mscs(struct hostapd_data *hapd,
  /*
   * A rule that the AP configures on behalf of the network, for example for a
   * Multi-AP Controller (EasyMesh 6.1, 20.2.4), and not at the request of the
@@ -264,7 +279,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
   */
  int hostapd_robust_av_configure(struct hostapd_data *hapd, const u8 *addr,
  				const u8 *client,
-@@ -641,6 +704,8 @@ static void hostapd_handle_scs_req(struc
+@@ -641,6 +704,8 @@ static void hostapd_handle_scs_req(struct hostapd_data *hapd,
  		return;
  
  	for_each_element(elem, body + 3, len - 3) {
@@ -273,7 +288,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		if (count == 255) {
  			wpa_printf(MSG_DEBUG, "SCS: Too many SCS Descriptors");
  			break;
-@@ -651,10 +716,15 @@ static void hostapd_handle_scs_req(struc
+@@ -651,10 +716,15 @@ static void hostapd_handle_scs_req(struct hostapd_data *hapd,
  			break;
  		}
  
@@ -290,9 +305,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		wpabuf_put_u8(duples, elem->data[0]);
  		wpabuf_put_le16(duples, status);
  		count++;
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 5eaec92a7..81cdd5d01 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -389,6 +389,7 @@ struct sta_info {
+@@ -382,6 +382,7 @@ struct sta_info {
  	u8 unsolicited_dialog_token;
  	struct dscp_policy_state dscp_state;
  	u8 scs_active[32]; /* bitmap of the SCSIDs with an active stream */
@@ -300,15 +317,3 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	bool mscs_active;
  #endif /* CONFIG_ROBUST_AV */
  };
---- a/src/ap/ieee802_11_eht.c
-+++ b/src/ap/ieee802_11_eht.c
-@@ -1681,6 +1681,9 @@ struct sta_info * hostapd_ml_move_assoc_
- 	os_memset(sta->scs_active, 0, sizeof(sta->scs_active));
- 	assoc_sta->mscs_active = sta->mscs_active;
- 	sta->mscs_active = false;
-+	os_memcpy(assoc_sta->scs_configured, sta->scs_configured,
-+		  sizeof(sta->scs_configured));
-+	os_memset(sta->scs_configured, 0, sizeof(sta->scs_configured));
- #endif /* CONFIG_ROBUST_AV */
- 	return assoc_sta;
- }

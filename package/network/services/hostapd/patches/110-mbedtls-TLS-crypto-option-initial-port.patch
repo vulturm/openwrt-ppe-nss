@@ -19,6 +19,8 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
  create mode 100644 src/crypto/tls_mbedtls.c
  create mode 100644 tests/build/build-wpa_supplicant-mbedtls.config
 
+diff --git a/hostapd/Makefile b/hostapd/Makefile
+index f6fee0b46..d01f1668d 100644
 --- a/hostapd/Makefile
 +++ b/hostapd/Makefile
 @@ -782,6 +782,40 @@ endif
@@ -314,6 +316,8 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
  SOBJS += ../src/utils/eloop.o
  
  _OBJS_VAR := NOBJS
+diff --git a/hostapd/defconfig b/hostapd/defconfig
+index 13bce7aaa..caf0315b2 100644
 --- a/hostapd/defconfig
 +++ b/hostapd/defconfig
 @@ -6,9 +6,19 @@
@@ -345,6 +349,9 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
  # linux = Linux kernel AF_ALG and internal TLSv1 implementation (experimental)
  # none = Empty template
  #CONFIG_TLS=openssl
+diff --git a/src/crypto/crypto_mbedtls.c b/src/crypto/crypto_mbedtls.c
+new file mode 100644
+index 000000000..1cf36a071
 --- /dev/null
 +++ b/src/crypto/crypto_mbedtls.c
 @@ -0,0 +1,4043 @@
@@ -4391,6 +4398,9 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
 +}
 +
 +#endif
+diff --git a/src/crypto/tls_mbedtls.c b/src/crypto/tls_mbedtls.c
+new file mode 100644
+index 000000000..c11418bb4
 --- /dev/null
 +++ b/src/crypto/tls_mbedtls.c
 @@ -0,0 +1,3321 @@
@@ -7715,6 +7725,9 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
 +
 +	return 0;
 +}
+diff --git a/tests/build/build-wpa_supplicant-mbedtls.config b/tests/build/build-wpa_supplicant-mbedtls.config
+new file mode 100644
+index 000000000..896d3d78b
 --- /dev/null
 +++ b/tests/build/build-wpa_supplicant-mbedtls.config
 @@ -0,0 +1,24 @@
@@ -7742,6 +7755,8 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
 +CONFIG_SUITEB192=y
 +
 +CFLAGS += -Werror
+diff --git a/tests/hwsim/example-hostapd.config b/tests/hwsim/example-hostapd.config
+index 982508ec0..ae5ac0584 100644
 --- a/tests/hwsim/example-hostapd.config
 +++ b/tests/hwsim/example-hostapd.config
 @@ -4,6 +4,7 @@ CONFIG_DRIVER_NONE=y
@@ -7762,6 +7777,8 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
  CONFIG_EAP_EKE=y
  CONFIG_PKCS12=y
  CONFIG_RADIUS_SERVER=y
+diff --git a/tests/hwsim/example-wpa_supplicant.config b/tests/hwsim/example-wpa_supplicant.config
+index c5b364757..f16e8763a 100644
 --- a/tests/hwsim/example-wpa_supplicant.config
 +++ b/tests/hwsim/example-wpa_supplicant.config
 @@ -2,6 +2,7 @@
@@ -7782,6 +7799,8 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
  
  CONFIG_USIM_SIMULATOR=y
  CONFIG_SIM_SIMULATOR=y
+diff --git a/wpa_supplicant/Makefile b/wpa_supplicant/Makefile
+index 67f337df3..943581295 100644
 --- a/wpa_supplicant/Makefile
 +++ b/wpa_supplicant/Makefile
 @@ -1276,6 +1276,29 @@ endif
@@ -8039,6 +8058,8 @@ Signed-off-by: Glenn Strauss <gstrauss@gluelogic.com>
  
  OBJS += $(SHA1OBJS) $(DESOBJS)
  
+diff --git a/wpa_supplicant/defconfig b/wpa_supplicant/defconfig
+index 389ae1879..730817d76 100644
 --- a/wpa_supplicant/defconfig
 +++ b/wpa_supplicant/defconfig
 @@ -10,8 +10,8 @@

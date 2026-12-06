@@ -26,9 +26,11 @@ Signed-off-by: David Bauer <mail@david-bauer.net>
  src/ap/beacon.c | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
+diff --git a/src/ap/beacon.c b/src/ap/beacon.c
+index c745a14fd..990ca48d6 100644
 --- a/src/ap/beacon.c
 +++ b/src/ap/beacon.c
-@@ -1552,7 +1552,7 @@ void handle_probe_req(struct hostapd_dat
+@@ -1552,7 +1552,7 @@ void handle_probe_req(struct hostapd_data *hapd,
  	 * is less likely to see them (Probe Request frame sent on a
  	 * neighboring, but partially overlapping, channel).
  	 */

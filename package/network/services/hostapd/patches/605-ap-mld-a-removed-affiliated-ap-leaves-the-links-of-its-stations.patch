@@ -19,9 +19,11 @@ This depends on 604 (hostapd_ubus_notify_sta_links()) and on 199
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index a60334028..0f2a5a445 100644
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -693,7 +693,8 @@ void ap_free_link_sta(struct hostapd_dat
+@@ -683,7 +683,8 @@ void ap_free_link_sta(struct hostapd_data *lhapd, struct sta_info *lsta)
  
  void hostapd_free_link_stas(struct hostapd_data *hapd)
  {
@@ -31,7 +33,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	sta = hapd->sta_list;
  	while (sta) {
-@@ -707,7 +708,10 @@ void hostapd_free_link_stas(struct hosta
+@@ -697,7 +698,10 @@ void hostapd_free_link_stas(struct hostapd_data *hapd)
  			   MAC2STR(prev->addr));
  		ap_sta_link_event(hapd, WPA_EVENT_LINK_STA_REMOVED, prev->addr,
  				  hapd->mld_link_id);

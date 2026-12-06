@@ -19,9 +19,11 @@ does for an existing entry.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 3c3ae2e5c..c63c566c4 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -6681,7 +6681,7 @@ int ieee80211_ml_process_link(struct hos
+@@ -6748,7 +6748,7 @@ int ieee80211_ml_process_link(struct hostapd_data *hapd,
  		   hapd->mld_link_id, sta->aid);
  
  	sta->flags |= WLAN_STA_AUTH | WLAN_STA_ASSOC_REQ_OK;
@@ -30,9 +32,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	/* TODO: What other processing is required? */
  
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index a95589e88..24983b83f 100644
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -1654,6 +1654,43 @@ int ap_sta_set_vlan(struct hostapd_data
+@@ -1638,6 +1638,43 @@ int ap_sta_set_vlan(struct hostapd_data *hapd, struct sta_info *sta,
  }
  
  
@@ -76,9 +80,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static int ap_sta_bind_vlan_helper(struct hostapd_data *hapd,
  				   struct sta_info *sta)
  {
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 77f2d7053..ec3ed4c0e 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -449,6 +449,8 @@ int ap_sta_wps_cancel(struct hostapd_dat
+@@ -442,6 +442,8 @@ int ap_sta_wps_cancel(struct hostapd_data *hapd,
  int ap_sta_bind_vlan(struct hostapd_data *hapd, struct sta_info *sta);
  int ap_sta_set_vlan(struct hostapd_data *hapd, struct sta_info *sta,
  		    struct vlan_description *vlan_desc);

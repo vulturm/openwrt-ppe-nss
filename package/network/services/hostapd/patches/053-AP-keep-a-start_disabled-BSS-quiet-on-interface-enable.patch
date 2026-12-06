@@ -20,9 +20,11 @@ beacons before the interface disable starts beaconing again on enable.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/beacon.c b/src/ap/beacon.c
+index 1a0ac922e..7404fc60d 100644
 --- a/src/ap/beacon.c
 +++ b/src/ap/beacon.c
-@@ -2768,6 +2768,7 @@ static int __ieee802_11_set_beacon(struc
+@@ -2768,6 +2768,7 @@ static int __ieee802_11_set_beacon(struct hostapd_data *hapd)
  #endif /* CONFIG_IEEE80211AX */
  
  	hapd->beacon_set_done = 1;
@@ -30,9 +32,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	if (ieee802_11_build_ap_params(hapd, &params) < 0)
  		return -1;
+diff --git a/src/ap/drv_callbacks.c b/src/ap/drv_callbacks.c
+index 3111c52be..641e82c88 100644
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -2542,7 +2542,8 @@ static void hostapd_iface_enable(struct
+@@ -2543,7 +2543,8 @@ static void hostapd_iface_enable(struct hostapd_data *hapd)
  		else
  			hostapd_reconfig_encryption(hapd);
  		hapd->reenable_beacon = 1;
@@ -42,9 +46,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef NEED_AP_MLME
  	} else if (hapd->disabled && hapd->iface->cac_started) {
  		wpa_printf(MSG_DEBUG, "DFS: restarting pending CAC");
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 0accf0e7d..fdd75d580 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -523,6 +523,7 @@ void hostapd_free_hapd_data(struct hosta
+@@ -523,6 +523,7 @@ void hostapd_free_hapd_data(struct hostapd_data *hapd)
  	}
  	hapd->started = 0;
  	hapd->beacon_set_done = 0;
@@ -52,6 +58,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	wpa_printf(MSG_DEBUG, "%s(%s)", __func__, hapd->conf->iface);
  	accounting_deinit(hapd);
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index 138c2b81a..ba1da2057 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
 @@ -200,6 +200,7 @@ struct hostapd_data {

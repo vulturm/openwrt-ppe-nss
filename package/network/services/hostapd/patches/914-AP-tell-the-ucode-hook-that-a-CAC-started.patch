@@ -10,9 +10,11 @@ chain does not use the channel of the interface and stays out.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ap_drv_ops.c b/src/ap/ap_drv_ops.c
+index f0c90b009..b43a70357 100644
 --- a/src/ap/ap_drv_ops.c
 +++ b/src/ap/ap_drv_ops.c
-@@ -1203,6 +1203,8 @@ int hostapd_start_dfs_cac(struct hostapd
+@@ -1203,6 +1203,8 @@ int hostapd_start_dfs_cac(struct hostapd_iface *iface,
  		else
  			iface->cac_started = 1;
  		os_get_reltime(&iface->dfs_cac_start);

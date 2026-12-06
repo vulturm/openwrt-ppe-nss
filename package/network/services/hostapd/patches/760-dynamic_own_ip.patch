@@ -5,9 +5,11 @@ Subject: [PATCH] hostapd: add support for automatically setting RADIUS own-ip
 
 Some servers use the NAS-IP-Address attribute as a destination address
 
+diff --git a/hostapd/config_file.c b/hostapd/config_file.c
+index 80833851a..9e9a86f2f 100644
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -2770,6 +2770,8 @@ static int hostapd_config_fill(struct ho
+@@ -2770,6 +2770,8 @@ static int hostapd_config_fill(struct hostapd_config *conf,
  	} else if (os_strcmp(buf, "iapp_interface") == 0) {
  		wpa_printf(MSG_INFO, "DEPRECATED: iapp_interface not used");
  #endif /* CONFIG_IAPP */
@@ -16,6 +18,8 @@ Some servers use the NAS-IP-Address attribute as a destination address
  	} else if (os_strcmp(buf, "own_ip_addr") == 0) {
  		if (hostapd_parse_ip_addr(pos, &bss->own_ip_addr)) {
  			wpa_printf(MSG_ERROR,
+diff --git a/src/ap/ap_config.h b/src/ap/ap_config.h
+index 352094f57..b3accc110 100644
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
 @@ -315,6 +315,7 @@ struct hostapd_bss_config {
@@ -26,9 +30,11 @@ Some servers use the NAS-IP-Address attribute as a destination address
  	char *nas_identifier;
  	struct hostapd_radius_servers *radius;
  	int radius_require_message_authenticator;
+diff --git a/src/ap/ieee802_1x.c b/src/ap/ieee802_1x.c
+index dede4a6f2..ed7d0d56c 100644
 --- a/src/ap/ieee802_1x.c
 +++ b/src/ap/ieee802_1x.c
-@@ -602,6 +602,10 @@ int add_common_radius_attr(struct hostap
+@@ -602,6 +602,10 @@ int add_common_radius_attr(struct hostapd_data *hapd,
  	struct hostapd_radius_attr *attr;
  	int len;
  
@@ -39,6 +45,8 @@ Some servers use the NAS-IP-Address attribute as a destination address
  	if (!hostapd_config_get_radius_attr(req_attr,
  					    RADIUS_ATTR_NAS_IP_ADDRESS) &&
  	    hapd->conf->own_ip_addr.af == AF_INET &&
+diff --git a/src/radius/radius_client.c b/src/radius/radius_client.c
+index 1d98f76f6..bffd64723 100644
 --- a/src/radius/radius_client.c
 +++ b/src/radius/radius_client.c
 @@ -165,6 +165,8 @@ struct radius_client_data {
@@ -50,10 +58,11 @@ Some servers use the NAS-IP-Address attribute as a destination address
  	/**
  	 * conf - RADIUS client configuration (list of RADIUS servers to use)
  	 */
-@@ -822,6 +824,30 @@ static void radius_close_acct_socket(str
+@@ -821,6 +823,30 @@ static void radius_close_acct_socket(struct radius_client_data *radius)
+ }
  
  
- /**
++/**
 + * radius_client_send - Get local address for the RADIUS auth socket
 + * @radius: RADIUS client context from radius_client_init()
 + * @addr: pointer to store the address
@@ -77,11 +86,10 @@ Some servers use the NAS-IP-Address attribute as a destination address
 +	return 0;
 +}
 +
-+/**
+ /**
   * radius_client_send - Send a RADIUS request
   * @radius: RADIUS client context from radius_client_init()
-  * @msg: RADIUS message to be sent
-@@ -1733,6 +1759,10 @@ radius_change_server(struct radius_clien
+@@ -1733,6 +1759,10 @@ radius_change_server(struct radius_client_data *radius,
  			wpa_printf(MSG_DEBUG, "RADIUS local address: %s:%u",
  				   inet_ntoa(claddr.sin_addr),
  				   ntohs(claddr.sin_port));
@@ -92,7 +100,7 @@ Some servers use the NAS-IP-Address attribute as a destination address
  		}
  		break;
  #ifdef CONFIG_IPV6
-@@ -1744,6 +1774,10 @@ radius_change_server(struct radius_clien
+@@ -1744,6 +1774,10 @@ radius_change_server(struct radius_client_data *radius,
  				   inet_ntop(AF_INET6, &claddr6.sin6_addr,
  					     abuf, sizeof(abuf)),
  				   ntohs(claddr6.sin6_port));
@@ -103,9 +111,11 @@ Some servers use the NAS-IP-Address attribute as a destination address
  		}
  		break;
  	}
+diff --git a/src/radius/radius_client.h b/src/radius/radius_client.h
+index db40637ea..9a89b0382 100644
 --- a/src/radius/radius_client.h
 +++ b/src/radius/radius_client.h
-@@ -274,6 +274,8 @@ int radius_client_register(struct radius
+@@ -274,6 +274,8 @@ int radius_client_register(struct radius_client_data *radius,
  void radius_client_set_interim_error_cb(struct radius_client_data *radius,
  					void (*cb)(const u8 *addr, void *ctx),
  					void *ctx);

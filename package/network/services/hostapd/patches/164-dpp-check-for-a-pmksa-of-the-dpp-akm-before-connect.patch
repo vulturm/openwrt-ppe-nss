@@ -25,12 +25,15 @@ an AP MLD, since an MLO association uses the PMKSA of the AP MLD.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/wpa_supplicant/bss.c b/wpa_supplicant/bss.c
+index c594f2523..eeae3f027 100644
 --- a/wpa_supplicant/bss.c
 +++ b/wpa_supplicant/bss.c
-@@ -1968,6 +1968,29 @@ u16 wpa_bss_get_usable_links(struct wpa_
+@@ -1967,6 +1967,29 @@ u16 wpa_bss_get_usable_links(struct wpa_supplicant *wpa_s, struct wpa_bss *bss,
+ }
  
  
- /**
++/**
 + * wpa_bss_assoc_mld_addr - Get the AP MLD address of an association
 + * @wpa_s: Pointer to wpa_supplicant data
 + * @bss: BSS table entry
@@ -53,13 +56,14 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +}
 +
 +
-+/**
+ /**
   * wpa_bss_parse_basic_ml_element - Parse the Basic Multi-Link element
   * @wpa_s: Pointer to wpa_supplicant data
-  * @bss: BSS table entry
+diff --git a/wpa_supplicant/bss.h b/wpa_supplicant/bss.h
+index d9d0401ce..244d240c2 100644
 --- a/wpa_supplicant/bss.h
 +++ b/wpa_supplicant/bss.h
-@@ -228,6 +228,8 @@ void calculate_update_time(const struct
+@@ -228,6 +228,8 @@ void calculate_update_time(const struct os_reltime *fetch_time,
  
  u16 wpa_bss_get_usable_links(struct wpa_supplicant *wpa_s, struct wpa_bss *bss,
  			     struct wpa_ssid *ssid, u16 *missing_links);
@@ -68,9 +72,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void wpa_bss_parse_basic_ml_element(struct wpa_supplicant *wpa_s,
  				    struct wpa_bss *bss);
  u16 wpa_bss_parse_reconf_ml_element(struct wpa_supplicant *wpa_s,
+diff --git a/wpa_supplicant/dpp_supplicant.c b/wpa_supplicant/dpp_supplicant.c
+index 0746793fb..4aa50d1ae 100644
 --- a/wpa_supplicant/dpp_supplicant.c
 +++ b/wpa_supplicant/dpp_supplicant.c
-@@ -4565,24 +4565,54 @@ static int wpas_dpp_start_private_peer_i
+@@ -4582,24 +4582,54 @@ static int wpas_dpp_start_private_peer_intro(struct wpa_supplicant *wpa_s,
  #endif /* CONFIG_DPP3 */
  
  
@@ -135,9 +141,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	if (!ssid->dpp_connector || !ssid->dpp_netaccesskey ||
  	    !ssid->dpp_csign) {
+diff --git a/wpa_supplicant/dpp_supplicant.h b/wpa_supplicant/dpp_supplicant.h
+index 427032023..9ab2eb8f0 100644
 --- a/wpa_supplicant/dpp_supplicant.h
 +++ b/wpa_supplicant/dpp_supplicant.h
-@@ -33,6 +33,8 @@ int wpas_dpp_pkex_remove(struct wpa_supp
+@@ -33,6 +33,8 @@ int wpas_dpp_pkex_remove(struct wpa_supplicant *wpa_s, const char *id);
  void wpas_dpp_stop(struct wpa_supplicant *wpa_s);
  int wpas_dpp_init(struct wpa_supplicant *wpa_s);
  void wpas_dpp_deinit(struct wpa_supplicant *wpa_s);
@@ -146,6 +154,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  int wpas_dpp_check_connect(struct wpa_supplicant *wpa_s, struct wpa_ssid *ssid,
  			   struct wpa_bss *bss);
  int wpas_dpp_controller_start(struct wpa_supplicant *wpa_s, const char *cmd);
+diff --git a/wpa_supplicant/events.c b/wpa_supplicant/events.c
+index a4de0a0cb..8eec011d5 100644
 --- a/wpa_supplicant/events.c
 +++ b/wpa_supplicant/events.c
 @@ -1574,9 +1574,9 @@ skip_assoc_disallow:
@@ -161,9 +171,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	    (!ssid->dpp_connector || !ssid->dpp_netaccesskey ||
  	     !ssid->dpp_csign)) {
  		if (debug_print)
+diff --git a/wpa_supplicant/wpa_supplicant.c b/wpa_supplicant/wpa_supplicant.c
+index 8e646d4ae..8347ee5c7 100644
 --- a/wpa_supplicant/wpa_supplicant.c
 +++ b/wpa_supplicant/wpa_supplicant.c
-@@ -3999,8 +3999,7 @@ static u8 * wpas_populate_assoc_ies(
+@@ -4050,8 +4050,7 @@ static u8 * wpas_populate_assoc_ies(
  		const u8 *addr = bss->bssid;
  
  		if (!(wpa_s->drv_flags & WPA_DRIVER_FLAGS_SME) &&

@@ -76,9 +76,23 @@ headers of the mac80211 patches.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ap_drv_ops.h b/src/ap/ap_drv_ops.h
+index 8c5406ccf..d513f9cd3 100644
+--- a/src/ap/ap_drv_ops.h
++++ b/src/ap/ap_drv_ops.h
+@@ -399,6 +399,7 @@ static inline int hostapd_drv_stop_ap(struct hostapd_data *hapd)
+ 	if (!hapd->driver || !hapd->driver->stop_ap || !hapd->drv_priv)
+ 		return 0;
+ #ifdef CONFIG_IEEE80211BE
++	hapd->eht_mld_beacon_start_held = false;
+ 	if (hapd->conf->mld_ap)
+ 		link_id = hapd->mld_link_id;
+ #endif /* CONFIG_IEEE80211BE */
+diff --git a/src/ap/beacon.c b/src/ap/beacon.c
+index 990ca48d6..83fd288b9 100644
 --- a/src/ap/beacon.c
 +++ b/src/ap/beacon.c
-@@ -2792,6 +2792,9 @@ static int __ieee802_11_set_beacon(struc
+@@ -2792,6 +2792,9 @@ static int __ieee802_11_set_beacon(struct hostapd_data *hapd)
  	bool twt_he_responder = false;
  	int res, ret = -1, i;
  	struct hostapd_hw_modes *mode;
@@ -88,7 +102,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	if (hostapd_beacon_held(hapd))
  		return 0;
-@@ -2913,10 +2916,17 @@ static int __ieee802_11_set_beacon(struc
+@@ -2913,10 +2916,17 @@ static int __ieee802_11_set_beacon(struct hostapd_data *hapd)
  
  	res = hostapd_drv_set_ap(hapd, &params);
  	hostapd_free_ap_extra_ies(hapd, beacon, proberesp, assocresp);
@@ -106,9 +120,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  fail:
  	ieee802_11_free_ap_params(&params);
  	return ret;
+diff --git a/src/ap/drv_callbacks.c b/src/ap/drv_callbacks.c
+index 658fdc235..630aa6e35 100644
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -3050,6 +3050,10 @@ void hostapd_wpa_event(void *ctx, enum w
+@@ -3063,6 +3063,10 @@ void hostapd_wpa_event(void *ctx, enum wpa_event_type event,
  	case EVENT_ADV_TTLM:
  		hostapd_adv_ttlm_event(hapd, &data->adv_ttlm);
  		break;
@@ -119,9 +135,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_IEEE80211BE */
  	default:
  		wpa_printf(MSG_DEBUG, "Unknown event %d", event);
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 14a000c1a..2f4ac42ee 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -477,6 +477,7 @@ static int hostapd_broadcast_wep_set(str
+@@ -477,6 +477,7 @@ static int hostapd_broadcast_wep_set(struct hostapd_data *hapd)
  
  static void hostapd_link_remove_timeout_handler(void *eloop_data,
  						void *user_ctx);
@@ -129,7 +147,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  
  /* A nontransmitted BSSID sends no Beacon frames of its own, so the driver does
-@@ -542,6 +543,47 @@ static unsigned int hostapd_link_remove_
+@@ -542,6 +543,47 @@ static unsigned int hostapd_link_remove_tx_wait_us(struct hostapd_data *hapd)
  }
  
  
@@ -177,7 +195,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static u64 hostapd_link_remove_expiry_us(struct hostapd_data *hapd)
  {
  	struct os_reltime now, left;
-@@ -575,21 +617,86 @@ u64 hostapd_link_remove_expiry_ms(struct
+@@ -575,21 +617,86 @@ u64 hostapd_link_remove_expiry_ms(struct hostapd_data *hapd)
   * caller commits no earlier than the link stops. */
  u64 hostapd_link_remove_ms(struct hostapd_data *hapd)
  {
@@ -266,7 +284,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static struct hostapd_data *
  hostapd_link_remove_partner(struct hostapd_data *hapd, struct sta_info *sta)
  {
-@@ -741,21 +848,28 @@ static void hostapd_link_remove_notify_s
+@@ -741,21 +848,28 @@ static void hostapd_link_remove_notify_stas(struct hostapd_data *hapd)
  }
  
  
@@ -299,7 +317,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	hostapd_free_link_stas(hapd);
  	hostapd_link_remove_notify_stas(hapd);
  
-@@ -773,6 +887,144 @@ static void hostapd_link_remove_expire(s
+@@ -773,6 +887,144 @@ static void hostapd_link_remove_expire(struct hostapd_data *hapd)
  }
  
  
@@ -444,7 +462,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  /* hostapd sees no TBTT: the countdown runs from the return of the first
   * Beacon update and expires before the TBTT that the count names. */
  static void hostapd_link_remove_timeout_handler(void *eloop_data,
-@@ -780,7 +1032,9 @@ static void hostapd_link_remove_timeout_
+@@ -780,7 +1032,9 @@ static void hostapd_link_remove_timeout_handler(void *eloop_data,
  {
  	struct hostapd_data *hapd = (struct hostapd_data *) eloop_data;
  
@@ -455,7 +473,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		return;
  	hapd->eht_mld_link_removal_count--;
  
-@@ -788,6 +1042,14 @@ static void hostapd_link_remove_timeout_
+@@ -788,6 +1042,14 @@ static void hostapd_link_remove_timeout_handler(void *eloop_data,
  		   hapd->mld_link_id,
  		   hapd->eht_mld_link_removal_count);
  
@@ -470,7 +488,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (!hapd->eht_mld_link_removal_count) {
  		hostapd_link_remove_expire(hapd);
  		return;
-@@ -861,13 +1123,82 @@ int hostapd_link_remove(struct hostapd_d
+@@ -861,13 +1123,82 @@ int hostapd_link_remove(struct hostapd_data *hapd, u32 count)
  		hapd->eht_mld_bss_param_change = 0;
  
  	hostapd_mld_crit_update_start(hapd);
@@ -554,7 +572,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  /* Unlike switch_link_hapd(), a link that hostapd no longer has is not
   * replaced by the first link */
  void hostapd_crit_update_done(struct hostapd_data *hapd, int link_id, u32 id)
-@@ -1164,12 +1495,24 @@ static void hostapd_bss_radius_deinit(st
+@@ -1164,12 +1495,24 @@ static void hostapd_bss_radius_deinit(struct hostapd_data *hapd)
  void hostapd_free_hapd_data(struct hostapd_data *hapd)
  {
  #ifdef CONFIG_IEEE80211BE
@@ -579,7 +597,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_IEEE80211BE */
  
  	os_free(hapd->probereq_cb);
-@@ -5729,6 +6072,29 @@ void hostapd_chan_switch_config(struct h
+@@ -5729,6 +6072,29 @@ void hostapd_chan_switch_config(struct hostapd_data *hapd,
  }
  
  
@@ -609,7 +627,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  int hostapd_switch_channel(struct hostapd_data *hapd,
  			   struct csa_settings *settings)
  {
-@@ -5751,6 +6117,7 @@ int hostapd_switch_channel(struct hostap
+@@ -5751,6 +6117,7 @@ int hostapd_switch_channel(struct hostapd_data *hapd,
  #endif /* CONFIG_IEEE80211AX */
  
  	if (ret) {
@@ -617,7 +635,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		/* if we failed, clean cs parameters */
  		hostapd_cleanup_cs_params(hapd);
  		return ret;
-@@ -5958,10 +6325,12 @@ int hostapd_cca_start(struct hostapd_ifa
+@@ -5958,10 +6325,12 @@ int hostapd_cca_start(struct hostapd_iface *iface, u8 color)
  		}
  
  		ret = hostapd_drv_switch_color(bss, &settings);
@@ -632,6 +650,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  		free_beacon_data(&settings.beacon_cca);
  		free_beacon_data(&settings.beacon_after);
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index 3e484d430..c8d0bd14d 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
 @@ -555,6 +555,16 @@ struct hostapd_data {
@@ -651,7 +671,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	/* Critical Update flag set until EVENT_CRIT_UPDATE_DONE */
  	bool eht_mld_crit_update;
  	u32 eht_mld_crit_update_id;
-@@ -1034,6 +1044,9 @@ u64 hostapd_link_remove_expiry_ms(struct
+@@ -1039,6 +1049,9 @@ u64 hostapd_link_remove_expiry_ms(struct hostapd_data *hapd);
  u64 hostapd_link_remove_ms(struct hostapd_data *hapd);
  void hostapd_mld_beacons_update(struct hostapd_data *hapd);
  void hostapd_link_remove_tx_status(struct hostapd_data *hapd, const u8 *addr);
@@ -661,6 +681,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  bool hostapd_is_ml_partner(struct hostapd_data *hapd1,
  			   struct hostapd_data *hapd2);
  u8 hostapd_get_mld_id(struct hostapd_data *hapd);
+diff --git a/src/drivers/driver.h b/src/drivers/driver.h
+index 27e65fb4e..45bc4a479 100644
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
 @@ -2593,6 +2593,10 @@ struct wpa_driver_capa {
@@ -674,7 +696,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	u64 flags2;
  
  #define FULL_AP_CLIENT_STATE_SUPP(drv_flags) \
-@@ -6751,6 +6755,14 @@ enum wpa_event_type {
+@@ -6752,6 +6756,14 @@ enum wpa_event_type {
  	 * Described in wpa_event_data.adv_ttlm.
  	 */
  	EVENT_ADV_TTLM,
@@ -690,9 +712,10 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  
 @@ -7757,6 +7769,15 @@ union wpa_event_data {
+ 		s64 tbtt_age_us;
  	} adv_ttlm;
  
- 	/**
++	/**
 +	 * struct ap_removal_timer_expired - Data for
 +	 *	EVENT_AP_REMOVAL_TIMER_EXPIRED
 +	 * @links: Bitmap of the link IDs of the affiliated APs
@@ -701,13 +724,14 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +		u16 links;
 +	} ap_removal_timer_expired;
 +
-+	/**
+ 	/**
  	 * struct pasn_auth - Data for EVENT_PASN_AUTH
  	 */
- 	struct pasn_auth pasn_auth;
+diff --git a/src/drivers/driver_common.c b/src/drivers/driver_common.c
+index 723ae5751..c2a37b484 100644
 --- a/src/drivers/driver_common.c
 +++ b/src/drivers/driver_common.c
-@@ -112,6 +112,7 @@ const char * event_to_string(enum wpa_ev
+@@ -112,6 +112,7 @@ const char * event_to_string(enum wpa_event_type event)
  	E2S(PEER_MEASUREMENT_COMPLETE);
  	E2S(CRIT_UPDATE_DONE);
  	E2S(ADV_TTLM);
@@ -715,18 +739,22 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	}
  
  	return "UNKNOWN";
+diff --git a/src/drivers/driver_nl80211_capa.c b/src/drivers/driver_nl80211_capa.c
+index 8b53a3a34..032ad1bb5 100644
 --- a/src/drivers/driver_nl80211_capa.c
 +++ b/src/drivers/driver_nl80211_capa.c
-@@ -613,6 +613,9 @@ static void wiphy_info_ext_feature_flags
+@@ -612,6 +612,9 @@ static void wiphy_info_ext_feature_flags(struct wiphy_info_data *info,
+ 	if (ext_feature_isset(ext_features, len,
  			      NL80211_EXT_FEATURE_AP_ADV_TTLM))
  		capa->flags2 |= WPA_DRIVER_FLAGS2_AP_ADV_TTLM;
- 	if (ext_feature_isset(ext_features, len,
++	if (ext_feature_isset(ext_features, len,
 +			      NL80211_EXT_FEATURE_AP_REMOVAL_TIMER_OFFLOAD))
 +		capa->flags2 |= WPA_DRIVER_FLAGS2_AP_REMOVAL_TIMER_OFFLOAD;
-+	if (ext_feature_isset(ext_features, len,
+ 	if (ext_feature_isset(ext_features, len,
  			      NL80211_EXT_FEATURE_SCHED_SCAN_RELATIVE_RSSI))
  		capa->flags |= WPA_DRIVER_FLAGS_SCHED_SCAN_RELATIVE_RSSI;
- 	if (ext_feature_isset(ext_features, len,
+diff --git a/src/drivers/driver_nl80211_event.c b/src/drivers/driver_nl80211_event.c
+index 34cc24a3c..ba4a41148 100644
 --- a/src/drivers/driver_nl80211_event.c
 +++ b/src/drivers/driver_nl80211_event.c
 @@ -942,15 +942,12 @@ out:
@@ -748,7 +776,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	nla_for_each_nested(link, mlo_links, rem_links) {
  		struct nlattr *tb[NL80211_ATTR_MAX + 1];
  		int link_id;
-@@ -965,9 +962,23 @@ static void mlme_event_link_removal(stru
+@@ -965,9 +962,23 @@ static void mlme_event_link_removal(struct wpa_driver_nl80211_data *drv,
  		if (link_id >= MAX_NUM_MLD_LINKS)
  			continue;
  
@@ -773,7 +801,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	drv->sta_mlo_info.valid_links &= ~removed_links;
  	drv->sta_mlo_info.req_links &= ~removed_links;
  
-@@ -983,6 +994,24 @@ static void mlme_event_link_removal(stru
+@@ -996,6 +1007,24 @@ static void mlme_event_link_removal(struct wpa_driver_nl80211_data *drv,
  }
  
  
@@ -798,7 +826,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static void mlme_event_connect(struct wpa_driver_nl80211_data *drv,
  			       enum nl80211_commands cmd, bool qca_roam_auth,
  			       struct nlattr *status,
-@@ -5199,7 +5228,11 @@ static void do_process_drv_event(struct
+@@ -5255,7 +5284,11 @@ static void do_process_drv_event(struct i802_bss *bss, int cmd,
  		break;
  #endif /* CONFIG_IEEE80211AX */
  	case NL80211_CMD_LINKS_REMOVED:
@@ -811,6 +839,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		break;
  	case NL80211_CMD_CRIT_UPDATE_DONE:
  		nl80211_crit_update_done_event(bss, tb);
+diff --git a/src/drivers/nl80211_copy.h b/src/drivers/nl80211_copy.h
+index 8e0ed9a27..7c0c85e7f 100644
 --- a/src/drivers/nl80211_copy.h
 +++ b/src/drivers/nl80211_copy.h
 @@ -1333,6 +1333,10 @@
@@ -856,13 +886,3 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	/* add new features before the definition below */
  	NUM_NL80211_EXT_FEATURES,
---- a/src/ap/ap_drv_ops.h
-+++ b/src/ap/ap_drv_ops.h
-@@ -399,6 +399,7 @@ static inline int hostapd_drv_stop_ap(st
- 	if (!hapd->driver || !hapd->driver->stop_ap || !hapd->drv_priv)
- 		return 0;
- #ifdef CONFIG_IEEE80211BE
-+	hapd->eht_mld_beacon_start_held = false;
- 	if (hapd->conf->mld_ap)
- 		link_id = hapd->mld_link_id;
- #endif /* CONFIG_IEEE80211BE */

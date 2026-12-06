@@ -108,9 +108,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  src/ap/sta_info.h   |    1 
  5 files changed, 288 insertions(+), 6 deletions(-)
 
+diff --git a/src/ap/beacon.c b/src/ap/beacon.c
+index 7d6393af9..a775abf50 100644
 --- a/src/ap/beacon.c
 +++ b/src/ap/beacon.c
-@@ -2800,6 +2800,15 @@ static int __ieee802_11_set_beacon(struc
+@@ -2800,6 +2800,15 @@ static int __ieee802_11_set_beacon(struct hostapd_data *hapd)
  		return -1;
  	}
  
@@ -126,9 +128,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (hapd->csa_in_progress) {
  		wpa_printf(MSG_ERROR, "Cannot set beacons during CSA period");
  		return -1;
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 2f7623340..84ad19f91 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -497,6 +497,245 @@ static void hostapd_link_remove_timeout_
+@@ -497,6 +497,245 @@ static void hostapd_link_remove_timeout_register(struct hostapd_data *hapd)
  }
  
  
@@ -374,7 +378,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static void hostapd_link_remove_timeout_handler(void *eloop_data,
  						void *user_ctx)
  {
-@@ -510,13 +749,12 @@ static void hostapd_link_remove_timeout_
+@@ -510,13 +749,12 @@ static void hostapd_link_remove_timeout_handler(void *eloop_data,
  		   hapd->mld_link_id,
  		   hapd->eht_mld_link_removal_count);
  
@@ -390,7 +394,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	hostapd_link_remove_timeout_register(hapd);
  }
  
-@@ -529,9 +767,29 @@ int hostapd_link_remove(struct hostapd_d
+@@ -529,9 +767,29 @@ int hostapd_link_remove(struct hostapd_data *hapd, u32 count)
  	    count > 0xffff)
  		return -1;
  
@@ -421,7 +425,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	wpa_printf(MSG_DEBUG,
  		   "MLD: Remove link_id=%u in %u beacons",
  		   hapd->mld_link_id, count);
-@@ -542,10 +800,9 @@ int hostapd_link_remove(struct hostapd_d
+@@ -542,10 +800,9 @@ int hostapd_link_remove(struct hostapd_data *hapd, u32 count)
  	if (hapd->eht_mld_bss_param_change == 255)
  		hapd->eht_mld_bss_param_change = 0;
  
@@ -433,7 +437,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	return 0;
  }
  
-@@ -556,7 +813,10 @@ void hostapd_free_hapd_data(struct hosta
+@@ -556,7 +813,10 @@ void hostapd_free_hapd_data(struct hostapd_data *hapd)
  {
  #ifdef CONFIG_IEEE80211BE
  	eloop_cancel_timeout(hostapd_link_remove_timeout_handler, hapd, NULL);
@@ -444,6 +448,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_IEEE80211BE */
  
  	os_free(hapd->probereq_cb);
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index 1f110edb6..3e8f6a6b7 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
 @@ -553,6 +553,8 @@ struct hostapd_data {
@@ -455,7 +461,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_IEEE80211BE */
  
  #ifdef CONFIG_NAN_USD
-@@ -999,6 +1001,10 @@ struct hostapd_data * hostapd_mld_get_li
+@@ -1004,6 +1006,10 @@ struct hostapd_data * hostapd_mld_get_link_bss(struct hostapd_data *hapd,
  					       u8 link_id);
  int hostapd_link_remove(struct hostapd_data *hapd, u32 count);
  bool hostapd_link_remove_critical_update(struct hostapd_data *hapd);
@@ -466,9 +472,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  bool hostapd_is_ml_partner(struct hostapd_data *hapd1,
  			   struct hostapd_data *hapd2);
  u8 hostapd_get_mld_id(struct hostapd_data *hapd);
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 6e8ca5ef9..646e19dfe 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -9206,10 +9206,16 @@ void ieee802_11_mgmt_cb(struct hostapd_d
+@@ -9282,10 +9282,16 @@ void ieee802_11_mgmt_cb(struct hostapd_data *hapd, const u8 *buf, size_t len,
  	case WLAN_FC_STYPE_DEAUTH:
  		wpa_printf(MSG_DEBUG, "mgmt::deauth cb");
  		handle_deauth_cb(hapd, mgmt, len, ok);
@@ -485,9 +493,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		break;
  	case WLAN_FC_STYPE_ACTION:
  		wpa_printf(MSG_DEBUG, "mgmt::action cb ok=%d", ok);
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index a6f4c56e2..dc0beeec2 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -347,6 +347,7 @@ struct sta_info {
+@@ -340,6 +340,7 @@ struct sta_info {
  	struct mld_info mld_info;
  	u8 mld_assoc_link_id;
  	struct link_reconf_req_list *reconf_req;

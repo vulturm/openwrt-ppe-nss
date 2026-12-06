@@ -20,9 +20,11 @@ the association link of the station.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 2f4ac42ee..99258d07e 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -631,7 +631,7 @@ u64 hostapd_link_remove_ms(struct hostap
+@@ -631,7 +631,7 @@ u64 hostapd_link_remove_ms(struct hostapd_data *hapd)
  }
  
  
@@ -31,9 +33,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  {
  	return hapd->eht_mld_link_removal_count ||
  		hapd->eht_mld_link_removal_offload ||
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index c8d0bd14d..335ebdc53 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
-@@ -1047,6 +1047,7 @@ void hostapd_link_remove_tx_status(struc
+@@ -1052,6 +1052,7 @@ void hostapd_link_remove_tx_status(struct hostapd_data *hapd, const u8 *addr);
  void hostapd_link_remove_expired(struct hostapd_data *hapd, u16 links);
  bool hostapd_link_remove_beacon_held(struct hostapd_data *hapd, bool was_set);
  void hostapd_link_remove_beacon_set(struct hostapd_data *hapd);
@@ -41,9 +45,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  bool hostapd_is_ml_partner(struct hostapd_data *hapd1,
  			   struct hostapd_data *hapd2);
  u8 hostapd_get_mld_id(struct hostapd_data *hapd);
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 6c4ad497e..8f9d88aa7 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -6565,6 +6565,13 @@ int ieee80211_ml_process_link(struct hos
+@@ -6632,6 +6632,13 @@ int ieee80211_ml_process_link(struct hostapd_data *hapd,
  		goto out;
  	}
  
@@ -57,9 +63,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	sta = ap_get_sta(hapd, origin_sta->addr);
  	if (sta || TEST_FAIL()) {
  		wpa_printf(MSG_INFO, "MLD: link: Station already exists");
+diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
+index 2490682ae..a665518f2 100644
 --- a/src/ap/ieee802_11_eht.c
 +++ b/src/ap/ieee802_11_eht.c
-@@ -1186,6 +1186,12 @@ static u16 hostapd_mld_validate_assoc_in
+@@ -1201,6 +1201,12 @@ static u16 hostapd_mld_validate_assoc_info(struct hostapd_data *hapd,
  		return WLAN_STATUS_SUCCESS;
  	}
  

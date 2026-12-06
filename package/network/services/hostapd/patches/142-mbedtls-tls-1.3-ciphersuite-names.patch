@@ -20,9 +20,11 @@ continue to be accepted.)
 
 Signed-off-by: Karsten Sperling <ksperling@apple.com>
 
+diff --git a/src/crypto/tls_mbedtls.c b/src/crypto/tls_mbedtls.c
+index eb40f2db8..8ae05f735 100644
 --- a/src/crypto/tls_mbedtls.c
 +++ b/src/crypto/tls_mbedtls.c
-@@ -1103,9 +1103,37 @@ tls_mbedtls_append_ciphersuite (int *ids
+@@ -1103,9 +1103,37 @@ tls_mbedtls_append_ciphersuite (int *ids, int nids, int idsz, const int *x, int
  }
  
  
@@ -60,7 +62,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
      const mbedtls_ssl_ciphersuite_t *info =
        mbedtls_ssl_ciphersuite_from_id(id);
      if (info == NULL)
-@@ -1234,6 +1262,31 @@ tls_mbedtls_set_ciphers(struct tls_conf
+@@ -1234,6 +1262,31 @@ tls_mbedtls_set_ciphers(struct tls_conf *tls_conf, const char *ciphers)
          if (clen == 7 && os_memcmp(ciphers, "-aECDSA", 7) == 0)
              continue;
  

@@ -1,6 +1,8 @@
+diff --git a/src/ap/ieee802_1x.c b/src/ap/ieee802_1x.c
+index ed7d0d56c..449a566de 100644
 --- a/src/ap/ieee802_1x.c
 +++ b/src/ap/ieee802_1x.c
-@@ -2021,6 +2021,25 @@ static int ieee802_1x_update_vlan(struct
+@@ -2024,6 +2024,25 @@ static int ieee802_1x_update_vlan(struct radius_msg *msg,
  }
  #endif /* CONFIG_NO_VLAN */
  
@@ -26,7 +28,7 @@
  
  /**
   * ieee802_1x_receive_auth - Process RADIUS frames from Authentication Server
-@@ -2137,6 +2156,7 @@ ieee802_1x_receive_auth(struct radius_ms
+@@ -2140,6 +2159,7 @@ ieee802_1x_receive_auth(struct radius_msg *msg, struct radius_msg *req,
  		ieee802_1x_check_hs20(hapd, sta, msg,
  				      session_timeout_set ?
  				      (int) session_timeout : -1);
@@ -34,9 +36,11 @@
  		break;
  	case RADIUS_CODE_ACCESS_REJECT:
  		sm->eap_if->aaaFail = true;
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index dc0beeec2..2cb384fb9 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -114,6 +114,7 @@ struct sta_info {
+@@ -113,6 +113,7 @@ struct sta_info {
  	u8 supported_rates[WLAN_SUPP_RATES_MAX];
  	int supported_rates_len;
  	u8 qosinfo; /* Valid when WLAN_STA_WMM is set */
@@ -44,9 +48,11 @@
  #ifdef CONFIG_ENC_ASSOC
  	bool epp_sta; /* Indicates if the station is an EPP peer */
  #endif /* CONFIG_ENC_ASSOC */
+diff --git a/src/radius/radius.c b/src/radius/radius.c
+index 77cb9c0f2..54ba43336 100644
 --- a/src/radius/radius.c
 +++ b/src/radius/radius.c
-@@ -1377,6 +1377,35 @@ radius_msg_get_cisco_keys(struct radius_
+@@ -1387,6 +1387,35 @@ radius_msg_get_cisco_keys(struct radius_msg *msg, struct radius_msg *sent_msg,
  	return keys;
  }
  
@@ -82,6 +88,8 @@
  
  int radius_msg_add_mppe_keys(struct radius_msg *msg,
  			     const u8 *req_authenticator,
+diff --git a/src/radius/radius.h b/src/radius/radius.h
+index 09d3591c5..25a4744c2 100644
 --- a/src/radius/radius.h
 +++ b/src/radius/radius.h
 @@ -232,6 +232,10 @@ enum {
@@ -95,7 +103,7 @@
  #ifdef _MSC_VER
  #pragma pack(pop)
  #endif /* _MSC_VER */
-@@ -304,6 +308,7 @@ radius_msg_get_ms_keys(struct radius_msg
+@@ -304,6 +308,7 @@ radius_msg_get_ms_keys(struct radius_msg *msg, struct radius_msg *sent_msg,
  struct radius_ms_mppe_keys *
  radius_msg_get_cisco_keys(struct radius_msg *msg, struct radius_msg *sent_msg,
  			  const u8 *secret, size_t secret_len);

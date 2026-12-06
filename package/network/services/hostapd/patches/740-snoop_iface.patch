@@ -6,9 +6,11 @@ Subject: [PATCH] hostapd: make the snooping interface (for proxyarp)
 Use the VLAN interface instead of the bridge, to ensure that hostapd receives
 untagged DHCP packets
 
+diff --git a/hostapd/config_file.c b/hostapd/config_file.c
+index fb77cb5b2..80833851a 100644
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -2383,6 +2383,8 @@ static int hostapd_config_fill(struct ho
+@@ -2383,6 +2383,8 @@ static int hostapd_config_fill(struct hostapd_config *conf,
  			os_strlcpy(bss->wds_bridge, pos, sizeof(bss->wds_bridge));
  	} else if (os_strcmp(buf, "bridge_hairpin") == 0) {
  		bss->bridge_hairpin = atoi(pos);
@@ -17,6 +19,8 @@ untagged DHCP packets
  	} else if (os_strcmp(buf, "vlan_bridge") == 0) {
  		os_strlcpy(bss->vlan_bridge, pos, sizeof(bss->vlan_bridge));
  	} else if (os_strcmp(buf, "wds_bridge") == 0) {
+diff --git a/src/ap/ap_config.h b/src/ap/ap_config.h
+index 59d486bb5..352094f57 100644
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
 @@ -286,6 +286,7 @@ struct hostapd_bss_config {
@@ -27,9 +31,11 @@ untagged DHCP packets
  	char vlan_bridge[IFNAMSIZ + 1];
  	char wds_bridge[IFNAMSIZ + 1];
  	int bridge_hairpin; /* hairpin_mode on bridge members */
+diff --git a/src/ap/ap_drv_ops.h b/src/ap/ap_drv_ops.h
+index 4ab6333cd..a4db27945 100644
 --- a/src/ap/ap_drv_ops.h
 +++ b/src/ap/ap_drv_ops.h
-@@ -369,12 +369,12 @@ static inline int hostapd_drv_br_port_se
+@@ -369,12 +369,12 @@ static inline int hostapd_drv_br_port_set_attr(struct hostapd_data *hapd,
  
  static inline int hostapd_drv_br_set_net_param(struct hostapd_data *hapd,
  					       enum drv_br_net_param param,
@@ -44,9 +50,11 @@ untagged DHCP packets
  }
  
  static inline int hostapd_drv_vendor_cmd(struct hostapd_data *hapd,
+diff --git a/src/ap/x_snoop.c b/src/ap/x_snoop.c
+index 029f4de23..4c20f137f 100644
 --- a/src/ap/x_snoop.c
 +++ b/src/ap/x_snoop.c
-@@ -33,28 +33,31 @@ int x_snoop_init(struct hostapd_data *ha
+@@ -33,28 +33,31 @@ int x_snoop_init(struct hostapd_data *hapd)
  
  	hapd->x_snoop_initialized = true;
  
@@ -82,7 +90,7 @@ untagged DHCP packets
  		wpa_printf(MSG_DEBUG,
  			   "x_snoop: Failed to enable multicast snooping on the bridge");
  		return -1;
-@@ -73,8 +76,12 @@ x_snoop_get_l2_packet(struct hostapd_dat
+@@ -73,8 +76,12 @@ x_snoop_get_l2_packet(struct hostapd_data *hapd,
  {
  	struct hostapd_bss_config *conf = hapd->conf;
  	struct l2_packet_data *l2;
@@ -96,7 +104,7 @@ untagged DHCP packets
  	if (l2 == NULL) {
  		wpa_printf(MSG_DEBUG,
  			   "x_snoop: Failed to initialize L2 packet processing %s",
-@@ -127,9 +134,12 @@ void x_snoop_mcast_to_ucast_convert_send
+@@ -127,9 +134,12 @@ void x_snoop_mcast_to_ucast_convert_send(struct hostapd_data *hapd,
  
  void x_snoop_deinit(struct hostapd_data *hapd)
  {
@@ -110,6 +118,8 @@ untagged DHCP packets
  	hostapd_drv_br_port_set_attr(hapd, DRV_BR_PORT_ATTR_PROXYARP, 0);
  	hostapd_drv_br_port_set_attr(hapd, DRV_BR_PORT_ATTR_HAIRPIN_MODE, 0);
  	hapd->x_snoop_initialized = false;
+diff --git a/src/drivers/driver.h b/src/drivers/driver.h
+index a12578b0e..0b8c8d37a 100644
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
 @@ -4870,7 +4870,7 @@ struct wpa_driver_ops {
@@ -121,9 +131,11 @@ untagged DHCP packets
  
  	/**
  	 * get_wowlan - Get wake-on-wireless status
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index 9ac7103e8..43082df07 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -13686,7 +13686,7 @@ static const char * drv_br_net_param_str
+@@ -13705,7 +13705,7 @@ static const char * drv_br_net_param_str(enum drv_br_net_param param)
  
  
  static int wpa_driver_br_set_net_param(void *priv, enum drv_br_net_param param,
@@ -132,7 +144,7 @@ untagged DHCP packets
  {
  	struct i802_bss *bss = priv;
  	char path[128];
-@@ -13712,8 +13712,11 @@ static int wpa_driver_br_set_net_param(v
+@@ -13731,8 +13731,11 @@ static int wpa_driver_br_set_net_param(void *priv, enum drv_br_net_param param,
  			return -EINVAL;
  	}
  

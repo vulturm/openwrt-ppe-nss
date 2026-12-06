@@ -75,9 +75,11 @@ configuration for the sessions of that server.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/accounting.c b/src/ap/accounting.c
+index 9fc1886a2..1cd0b83e2 100644
 --- a/src/ap/accounting.c
 +++ b/src/ap/accounting.c
-@@ -457,6 +457,14 @@ static void accounting_report_state(stru
+@@ -457,6 +457,14 @@ static void accounting_report_state(struct hostapd_data *hapd, int on)
  }
  
  
@@ -92,7 +94,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static void accounting_interim_error_cb(const u8 *addr, void *ctx)
  {
  	struct hostapd_data *hapd = ctx;
-@@ -464,7 +472,9 @@ static void accounting_interim_error_cb(
+@@ -464,7 +472,9 @@ static void accounting_interim_error_cb(const u8 *addr, void *ctx)
  	unsigned int i, wait_time;
  	int res;
  
@@ -103,7 +105,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (!sta)
  		return;
  	sta->acct_interim_errors++;
-@@ -514,6 +524,21 @@ static void accounting_interim_error_cb(
+@@ -514,6 +524,21 @@ static void accounting_interim_error_cb(const u8 *addr, void *ctx)
  }
  
  
@@ -125,7 +127,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  /**
   * accounting_init: Initialize accounting
   * @hapd: hostapd BSS data
-@@ -529,7 +554,8 @@ int accounting_init(struct hostapd_data
+@@ -529,7 +554,8 @@ int accounting_init(struct hostapd_data *hapd)
  				   accounting_receive, hapd))
  		return -1;
  	radius_client_set_interim_error_cb(hapd->radius,
@@ -135,7 +137,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	accounting_report_state(hapd, 1);
  
-@@ -537,6 +563,18 @@ int accounting_init(struct hostapd_data
+@@ -537,6 +563,18 @@ int accounting_init(struct hostapd_data *hapd)
  }
  
  
@@ -154,7 +156,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  /**
   * accounting_deinit: Deinitialize accounting
   * @hapd: hostapd BSS data
-@@ -544,4 +582,7 @@ int accounting_init(struct hostapd_data
+@@ -544,4 +582,7 @@ int accounting_init(struct hostapd_data *hapd)
  void accounting_deinit(struct hostapd_data *hapd)
  {
  	accounting_report_state(hapd, 0);
@@ -162,9 +164,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +				 accounting_receive, hapd);
 +	radius_client_unset_interim_error_cb(hapd->radius, hapd);
  }
+diff --git a/src/ap/accounting.h b/src/ap/accounting.h
+index de5a33f3c..bf5803525 100644
 --- a/src/ap/accounting.h
 +++ b/src/ap/accounting.h
-@@ -34,12 +34,19 @@ static inline int accounting_init(struct
+@@ -34,12 +34,19 @@ static inline int accounting_init(struct hostapd_data *hapd)
  static inline void accounting_deinit(struct hostapd_data *hapd)
  {
  }
@@ -184,9 +188,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_NO_ACCOUNTING */
  
  #endif /* ACCOUNTING_H */
+diff --git a/src/ap/authsrv.c b/src/ap/authsrv.c
+index ed851cd6c..e7bf3abac 100644
 --- a/src/ap/authsrv.c
 +++ b/src/ap/authsrv.c
-@@ -387,6 +387,9 @@ int authsrv_init(struct hostapd_data *ha
+@@ -387,6 +387,9 @@ int authsrv_init(struct hostapd_data *hapd)
  #ifdef EAP_SIM_DB
  		hapd->eap_sim_db_priv = first->eap_sim_db_priv;
  #endif /* EAP_SIM_DB */
@@ -196,7 +202,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		return 0;
  	}
  #endif /* CONFIG_IEEE80211BE */
-@@ -504,6 +507,41 @@ int authsrv_init(struct hostapd_data *ha
+@@ -507,6 +510,41 @@ int authsrv_init(struct hostapd_data *hapd)
  }
  
  
@@ -238,6 +244,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void authsrv_deinit(struct hostapd_data *hapd)
  {
  #ifdef CONFIG_IEEE80211BE
+diff --git a/src/ap/authsrv.h b/src/ap/authsrv.h
+index 2f4ed3419..dcd4216fc 100644
 --- a/src/ap/authsrv.h
 +++ b/src/ap/authsrv.h
 @@ -10,6 +10,8 @@
@@ -249,9 +257,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void authsrv_deinit(struct hostapd_data *hapd);
  
  #endif /* AUTHSRV_H */
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 6b89ff3eb..616afc489 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -137,7 +137,8 @@ static void hostapd_reload_bss(struct ho
+@@ -137,7 +137,8 @@ static void hostapd_reload_bss(struct hostapd_data *hapd)
  			hapd->iconf->ieee80211ax;
  
  #ifndef CONFIG_NO_RADIUS
@@ -261,7 +271,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_NO_RADIUS */
  
  	ssid = &hapd->conf->ssid;
-@@ -6235,6 +6236,28 @@ int hostapd_mld_add_link(struct hostapd_
+@@ -6235,6 +6236,28 @@ int hostapd_mld_add_link(struct hostapd_data *hapd)
  }
  
  
@@ -290,7 +300,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  int hostapd_mld_remove_link(struct hostapd_data *hapd)
  {
  	struct hostapd_mld *mld = hapd->mld;
-@@ -6276,6 +6299,10 @@ int hostapd_mld_remove_link(struct hosta
+@@ -6276,6 +6299,10 @@ int hostapd_mld_remove_link(struct hostapd_data *hapd)
  			hostapd_mld_move_vlan_list(hapd, next_fbss);
  
  		mld->fbss = next_fbss;
@@ -301,9 +311,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	}
  
  	wpa_printf(MSG_DEBUG, "AP MLD %s: First link BSS set to %p",
+diff --git a/src/ap/ieee802_11_auth.c b/src/ap/ieee802_11_auth.c
+index 913a99597..bfa12c52c 100644
 --- a/src/ap/ieee802_11_auth.c
 +++ b/src/ap/ieee802_11_auth.c
-@@ -674,6 +674,8 @@ void hostapd_acl_deinit(struct hostapd_d
+@@ -674,6 +674,8 @@ void hostapd_acl_deinit(struct hostapd_data *hapd)
  	struct hostapd_acl_query_data *query, *prev;
  
  #ifndef CONFIG_NO_RADIUS
@@ -312,9 +324,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	hostapd_acl_cache_free(hapd->acl_cache);
  	hapd->acl_cache = NULL;
  #endif /* CONFIG_NO_RADIUS */
+diff --git a/src/ap/ieee802_1x.c b/src/ap/ieee802_1x.c
+index 449a566de..f24a1054f 100644
 --- a/src/ap/ieee802_1x.c
 +++ b/src/ap/ieee802_1x.c
-@@ -2678,6 +2678,54 @@ void ieee802_1x_erp_flush(struct hostapd
+@@ -2681,6 +2681,54 @@ void ieee802_1x_erp_flush(struct hostapd_data *hapd)
  }
  
  
@@ -369,7 +383,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void ieee802_1x_deinit(struct hostapd_data *hapd)
  {
  #ifdef CONFIG_IEEE80211BE
-@@ -2694,6 +2742,11 @@ void ieee802_1x_deinit(struct hostapd_da
+@@ -2697,6 +2745,11 @@ void ieee802_1x_deinit(struct hostapd_data *hapd)
  	eloop_cancel_timeout(ieee802_1x_rekey, hapd, NULL);
  #endif /* CONFIG_WEP */
  
@@ -381,9 +395,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (hapd->driver && hapd->drv_priv &&
  	    (hapd->conf->ieee802_1x || hapd->conf->wpa))
  		hostapd_set_drv_ieee8021x(hapd, hapd->conf->iface, 0);
+diff --git a/src/ap/ieee802_1x.h b/src/ap/ieee802_1x.h
+index 35d16d2c7..a897d04ca 100644
 --- a/src/ap/ieee802_1x.h
 +++ b/src/ap/ieee802_1x.h
-@@ -29,6 +29,8 @@ void ieee802_1x_set_sta_authorized(struc
+@@ -29,6 +29,8 @@ void ieee802_1x_set_sta_authorized(struct hostapd_data *hapd,
  void ieee802_1x_dump_state(FILE *f, const char *prefix, struct sta_info *sta);
  int ieee802_1x_init(struct hostapd_data *hapd);
  void ieee802_1x_erp_flush(struct hostapd_data *hapd);
@@ -392,9 +408,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void ieee802_1x_deinit(struct hostapd_data *hapd);
  int ieee802_1x_tx_status(struct hostapd_data *hapd, struct sta_info *sta,
  			 const u8 *buf, size_t len, int ack);
+diff --git a/src/eap_server/eap_sim_db.c b/src/eap_server/eap_sim_db.c
+index 7ff81a2a1..023bb67ce 100644
 --- a/src/eap_server/eap_sim_db.c
 +++ b/src/eap_server/eap_sim_db.c
-@@ -861,6 +861,18 @@ void eap_sim_db_deinit(void *priv)
+@@ -890,6 +890,18 @@ void eap_sim_db_deinit(void *priv)
  }
  
  
@@ -413,9 +431,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static int eap_sim_db_send(struct eap_sim_db_data *data, const char *msg,
  			   size_t len)
  {
+diff --git a/src/eap_server/eap_sim_db.h b/src/eap_server/eap_sim_db.h
+index 35d925971..37a5e0197 100644
 --- a/src/eap_server/eap_sim_db.h
 +++ b/src/eap_server/eap_sim_db.h
-@@ -37,6 +37,8 @@ eap_sim_db_init(const char *config, unsi
+@@ -37,6 +37,8 @@ eap_sim_db_init(const char *config, unsigned int db_timeout,
  
  void eap_sim_db_deinit(void *priv);
  
@@ -424,12 +444,15 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  int eap_sim_db_get_gsm_triplets(struct eap_sim_db_data *data,
  				const char *username, int max_chal,
  				u8 *_rand, u8 *kc, u8 *sres,
+diff --git a/src/radius/radius_client.c b/src/radius/radius_client.c
+index bffd64723..ef4562277 100644
 --- a/src/radius/radius_client.c
 +++ b/src/radius/radius_client.c
-@@ -324,6 +324,102 @@ int radius_client_register(struct radius
+@@ -323,6 +323,102 @@ int radius_client_register(struct radius_client_data *radius,
+ }
  
  
- /**
++/**
 + * radius_client_unregister - Unregister a RADIUS client RX handler
 + * @radius: RADIUS client context from radius_client_init()
 + * @msg_type: RADIUS client type (RADIUS_AUTH or RADIUS_ACCT)
@@ -525,11 +548,10 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +}
 +
 +
-+/**
+ /**
   * radius_client_set_interim_erro_cb - Register an interim acct error callback
   * @radius: RADIUS client context from radius_client_init()
-  * @addr: Station address from the failed message
-@@ -342,6 +438,24 @@ void radius_client_set_interim_error_cb(
+@@ -342,6 +438,24 @@ void radius_client_set_interim_error_cb(struct radius_client_data *radius,
  }
  
  
@@ -554,9 +576,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  /*
   * Returns >0 if message queue was flushed (i.e., the message that triggered
   * the error is not available anymore)
+diff --git a/src/radius/radius_client.h b/src/radius/radius_client.h
+index 9a89b0382..d92349b4a 100644
 --- a/src/radius/radius_client.h
 +++ b/src/radius/radius_client.h
-@@ -271,9 +271,29 @@ int radius_client_register(struct radius
+@@ -271,9 +271,29 @@ int radius_client_register(struct radius_client_data *radius,
  			    const u8 *shared_secret, size_t shared_secret_len,
  			    void *data),
  			   void *data);
@@ -586,9 +610,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  int radius_client_get_local_addr(struct radius_client_data *radius,
  				 struct hostapd_ip_addr * addr);
  int radius_client_send(struct radius_client_data *radius,
+diff --git a/src/radius/radius_das.c b/src/radius/radius_das.c
+index eb7518fda..3a15b4913 100644
 --- a/src/radius/radius_das.c
 +++ b/src/radius/radius_das.c
-@@ -689,3 +689,10 @@ void radius_das_deinit(struct radius_das
+@@ -689,3 +689,10 @@ void radius_das_deinit(struct radius_das_data *das)
  	os_free(das->shared_secret);
  	os_free(das);
  }
@@ -599,15 +625,19 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +	if (das)
 +		das->ctx = ctx;
 +}
+diff --git a/src/radius/radius_das.h b/src/radius/radius_das.h
+index 8835c2a9f..1ca7b3dd0 100644
 --- a/src/radius/radius_das.h
 +++ b/src/radius/radius_das.h
-@@ -61,4 +61,6 @@ radius_das_init(struct radius_das_conf *
+@@ -61,4 +61,6 @@ radius_das_init(struct radius_das_conf *conf);
  
  void radius_das_deinit(struct radius_das_data *data);
  
 +void radius_das_set_ctx(struct radius_das_data *data, void *ctx);
 +
  #endif /* RADIUS_DAS_H */
+diff --git a/src/radius/radius_server.c b/src/radius/radius_server.c
+index 2309cc5b4..fb5414456 100644
 --- a/src/radius/radius_server.c
 +++ b/src/radius/radius_server.c
 @@ -162,7 +162,7 @@ struct radius_server_data {
@@ -619,7 +649,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	struct dl_list erp_keys; /* struct eap_server_erp_key */
  
-@@ -2093,7 +2093,11 @@ radius_server_init(struct radius_server_
+@@ -2093,7 +2093,11 @@ radius_server_init(struct radius_server_conf *conf)
  			  conf->eap_req_id_text_len);
  		data->eap_req_id_text_len = conf->eap_req_id_text_len;
  	}
@@ -632,10 +662,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	if (conf->t_c_server_url) {
  		data->t_c_server_url = os_strdup(conf->t_c_server_url);
-@@ -2185,6 +2189,18 @@ void radius_server_erp_flush(struct radi
+@@ -2184,6 +2188,18 @@ void radius_server_erp_flush(struct radius_server_data *data)
+ }
  
  
- /**
++/**
 + * radius_server_set_conf_ctx - Change the context pointer for callbacks
 + * @data: RADIUS server context from radius_server_init()
 + * @conf_ctx: Context pointer to use from now on
@@ -647,11 +678,10 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +}
 +
 +
-+/**
+ /**
   * radius_server_deinit - Deinitialize RADIUS server
   * @data: RADIUS server context from radius_server_init()
-  */
-@@ -2210,6 +2226,7 @@ void radius_server_deinit(struct radius_
+@@ -2210,6 +2226,7 @@ void radius_server_deinit(struct radius_server_data *data)
  	os_free(data->dump_msk_file);
  #endif /* CONFIG_RADIUS_TEST */
  	os_free(data->t_c_server_url);
@@ -659,6 +689,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  #ifdef CONFIG_SQLITE
  	if (data->db)
+diff --git a/src/radius/radius_server.h b/src/radius/radius_server.h
+index 5440558d7..2c83c0d8d 100644
 --- a/src/radius/radius_server.h
 +++ b/src/radius/radius_server.h
 @@ -129,6 +129,7 @@ struct radius_server_data *

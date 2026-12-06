@@ -23,9 +23,11 @@ cancels it or leaves. A colour change avoids the colours of both sets.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/hostapd/ctrl_iface.c b/hostapd/ctrl_iface.c
+index 8cbea35f4..66b10e6d8 100644
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
-@@ -1311,6 +1311,12 @@ static int hostapd_ctrl_iface_set(struct
+@@ -1312,6 +1312,12 @@ static int hostapd_ctrl_iface_set(struct hostapd_data *hapd, char *cmd)
  		} else if (os_strcasecmp(cmd, "transition_disable") == 0) {
  			wpa_auth_set_transition_disable(hapd->wpa_auth,
  							hapd->conf->transition_disable);
@@ -38,7 +40,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		}
  
  #ifdef CONFIG_TESTING_OPTIONS
-@@ -2588,7 +2594,7 @@ static int hostapd_ctrl_iface_color_chan
+@@ -2590,7 +2596,7 @@ static int hostapd_ctrl_iface_color_change(struct hostapd_iface *iface,
  			return -1;
  		}
  
@@ -47,7 +49,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  		for (i = 0; i < iface->num_bss; i++)
  			ieee802_11_set_beacon(iface->bss[i]);
-@@ -2603,7 +2609,7 @@ static int hostapd_ctrl_iface_color_chan
+@@ -2605,7 +2611,7 @@ static int hostapd_ctrl_iface_color_change(struct hostapd_iface *iface,
  			return -1;
  		}
  
@@ -56,7 +58,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  		for (i = 0; i < iface->num_bss; i++)
  			ieee802_11_set_beacon(iface->bss[i]);
-@@ -2620,7 +2626,7 @@ static int hostapd_ctrl_iface_color_chan
+@@ -2622,7 +2628,7 @@ static int hostapd_ctrl_iface_color_change(struct hostapd_iface *iface,
  	/* IEEE Std 802.11-2024, 26.17.3.4: BSS Color Disabled shall be 1 during
  	 * the time leading up to the BSS color change TBTT.
  	 */
@@ -65,9 +67,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	for (i = 0; i < iface->num_bss; i++) {
  		struct hostapd_data *bss = iface->bss[i];
+diff --git a/src/ap/drv_callbacks.c b/src/ap/drv_callbacks.c
+index e53567444..3c10180e0 100644
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -2555,7 +2555,7 @@ static void hostapd_event_color_change(s
+@@ -2556,7 +2556,7 @@ static void hostapd_event_color_change(struct hostapd_data *hapd, bool success)
  			 * subsequent beacon rebuilds advertise the new color
  			 * as enabled.
  			 */
@@ -76,7 +80,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		}
  
  		bss->cca_in_progress = 0;
-@@ -2987,6 +2987,8 @@ void wpa_supplicant_event(void *ctx, enu
+@@ -3000,6 +3000,8 @@ void wpa_supplicant_event(void *ctx, enum wpa_event_type event,
  					data->bss_color_collision.link_id);
  		wpa_printf(MSG_DEBUG, "BSS color collision on %s",
  			   hapd->conf->iface);
@@ -85,9 +89,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		hostapd_switch_color(hapd->iface->bss[0],
  				     data->bss_color_collision.bitmap);
  		break;
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 66cccb3d0..fec4eab6f 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -375,6 +375,10 @@ int hostapd_reload_config(struct hostapd
+@@ -375,6 +375,10 @@ int hostapd_reload_config(struct hostapd_iface *iface)
  	}
  
  	iface->conf = newconf;
@@ -98,7 +104,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	hostapd_config_free(oldconf);
  
  
-@@ -798,6 +802,9 @@ static void hostapd_cleanup_iface(struct
+@@ -798,6 +802,9 @@ static void hostapd_cleanup_iface(struct hostapd_iface *iface)
  	hostapd_afc_stop(iface);
  	eloop_cancel_timeout(hostapd_interface_setup_failure_handler, iface,
  			     NULL);
@@ -108,7 +114,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	hostapd_cleanup_iface_partial(iface);
  	hostapd_config_free(iface->conf);
-@@ -5098,6 +5105,7 @@ void hostapd_switch_color_timeout_handle
+@@ -5098,6 +5105,7 @@ void hostapd_switch_color_timeout_handler(void *eloop_data, void *user_ctx)
  	struct hostapd_data *hapd = (struct hostapd_data *) eloop_data;
  	os_time_t delta_t;
  	unsigned int b;
@@ -116,7 +122,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	int i, r;
  
  	 /* CCA can be triggered once the handler constantly receives
-@@ -5114,11 +5122,12 @@ void hostapd_switch_color_timeout_handle
+@@ -5114,11 +5122,12 @@ void hostapd_switch_color_timeout_handler(void *eloop_data, void *user_ctx)
  	 * hostapd_fill_cca_settings()) and any incidental beacon rebuild
  	 * during the CCA countdown carry the correct Disabled=1 state.
  	 */
@@ -131,7 +137,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			break;
  
  		r = (r + 1) % HE_OPERATION_BSS_COLOR_MAX;
-@@ -5128,7 +5137,7 @@ void hostapd_switch_color_timeout_handle
+@@ -5128,7 +5137,7 @@ void hostapd_switch_color_timeout_handler(void *eloop_data, void *user_ctx)
  		/* There are no free colors so turn BSS coloring off */
  		wpa_printf(MSG_INFO,
  			   "No free colors left, turning off BSS coloring");
@@ -140,7 +146,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		hapd->iface->conf->he_op.he_bss_color = os_random() % 63 + 1;
  		for (b = 0; b < hapd->iface->num_bss; b++)
  			ieee802_11_set_beacon(hapd->iface->bss[b]);
-@@ -5161,6 +5170,132 @@ void hostapd_switch_color_timeout_handle
+@@ -5161,6 +5170,132 @@ void hostapd_switch_color_timeout_handler(void *eloop_data, void *user_ctx)
  }
  
  
@@ -273,7 +279,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  bool hostapd_is_cca_in_progress(struct hostapd_iface *iface)
  {
  	size_t i;
-@@ -5184,7 +5319,6 @@ void hostapd_switch_color(struct hostapd
+@@ -5184,7 +5319,6 @@ void hostapd_switch_color(struct hostapd_data *hapd, u64 bitmap)
  	if (os_get_reltime(&now))
  		return;
  
@@ -281,6 +287,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	hapd->last_color_collision = now;
  
  	if (eloop_is_timeout_registered(hostapd_switch_color_timeout_handler,
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index ce3e0c45e..9d4628f4b 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
 @@ -356,7 +356,6 @@ struct hostapd_data {
@@ -291,7 +299,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_IEEE80211AX */
  
  #ifdef CONFIG_P2P
-@@ -793,6 +792,15 @@ struct hostapd_iface {
+@@ -798,6 +797,15 @@ struct hostapd_iface {
  		bool data_valid;
  	} afc;
  #endif /* CONFIG_AFC */
@@ -307,7 +315,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  };
  
  /* hostapd.c */
-@@ -848,6 +856,12 @@ int hostapd_owe_trans_get_info(struct ho
+@@ -853,6 +861,12 @@ int hostapd_owe_trans_get_info(struct hostapd_data *hapd);
  void hostapd_ocv_check_csa_sa_query(void *eloop_ctx, void *timeout_ctx);
  
  void hostapd_switch_color(struct hostapd_data *hapd, u64 bitmap);
@@ -320,7 +328,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void hostapd_cleanup_cca_params(struct hostapd_data *hapd);
  #ifdef CONFIG_AFC
  int hostap_afc_get_chan_max_eirp_power(struct hostapd_iface *iface, bool psd,
-@@ -955,6 +969,7 @@ void free_beacon_data(struct beacon_data
+@@ -960,6 +974,7 @@ void free_beacon_data(struct beacon_data *beacon);
  int hostapd_fill_cca_settings(struct hostapd_data *hapd,
  			      struct cca_settings *settings);
  void hostapd_switch_color_timeout_handler(void *eloop_data, void *user_ctx);
@@ -328,9 +336,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  bool hostapd_is_cca_in_progress(struct hostapd_iface *iface);
  void hostapd_refresh_all_iface_beacons(struct hostapd_iface *hapd_iface);
  
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 694c5a9b3..b142178fe 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -359,6 +359,12 @@ struct sta_info {
+@@ -352,6 +352,12 @@ struct sta_info {
  #ifdef CONFIG_IEEE8021X_AUTH
  	struct eap_over_auth_data eap_auth_data;
  #endif /* CONFIG_IEEE8021X_AUTH */
@@ -343,9 +353,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  };
  
  
+diff --git a/src/ap/wnm_ap.c b/src/ap/wnm_ap.c
+index 36b44405d..3aa48814e 100644
 --- a/src/ap/wnm_ap.c
 +++ b/src/ap/wnm_ap.c
-@@ -753,6 +753,7 @@ static void ieee802_11_rx_wnm_event_repo
+@@ -753,6 +753,7 @@ static void ieee802_11_rx_wnm_event_report(struct hostapd_data *hapd,
  		wpa_printf(MSG_DEBUG,
  			   "WNM: BSS color collision bitmap 0x%llx reported by "
  			   MACSTR, (unsigned long long) bitmap, MAC2STR(addr));
@@ -353,7 +365,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		hostapd_switch_color(hapd->iface->bss[0], bitmap);
  		break;
  	case WNM_EVENT_TYPE_BSS_COLOR_IN_USE:
-@@ -771,17 +772,15 @@ static void ieee802_11_rx_wnm_event_repo
+@@ -771,17 +772,15 @@ static void ieee802_11_rx_wnm_event_report(struct hostapd_data *hapd,
  				   MACSTR, color, MAC2STR(addr));
  			return;
  		}

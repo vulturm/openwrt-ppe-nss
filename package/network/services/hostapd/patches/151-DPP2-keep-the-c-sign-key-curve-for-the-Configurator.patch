@@ -28,9 +28,11 @@ Fixes: 9c1fbff07404 ("DPP2: Generate a privacy protection key for Configurator")
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/common/dpp.c b/src/common/dpp.c
+index bf67c1004..79eb38778 100644
 --- a/src/common/dpp.c
 +++ b/src/common/dpp.c
-@@ -4017,6 +4017,7 @@ dpp_keygen_configurator(const char *curv
+@@ -4020,6 +4020,7 @@ dpp_keygen_configurator(const char *curve, const u8 *privkey,
  			size_t privkey_len, const u8 *pp_key, size_t pp_key_len)
  {
  	struct dpp_configurator *conf;
@@ -38,7 +40,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	conf = os_zalloc(sizeof(*conf));
  	if (!conf)
-@@ -4034,12 +4035,20 @@ dpp_keygen_configurator(const char *curv
+@@ -4037,12 +4038,20 @@ dpp_keygen_configurator(const char *curve, const u8 *privkey,
  					      privkey_len);
  	else
  		conf->csign = dpp_gen_keypair(conf->curve);

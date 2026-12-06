@@ -21,9 +21,11 @@ constant that is defined unconditionally.
 
 Signed-off-by: Karsten Sperling <ksperling@apple.com>
 
+diff --git a/src/crypto/tls_mbedtls.c b/src/crypto/tls_mbedtls.c
+index 828789288..c268f7afb 100644
 --- a/src/crypto/tls_mbedtls.c
 +++ b/src/crypto/tls_mbedtls.c
-@@ -663,21 +663,21 @@ static int tls_mbedtls_data_is_pem(const
+@@ -663,21 +663,21 @@ static int tls_mbedtls_data_is_pem(const u8 *data)
  }
  
  
@@ -53,7 +55,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  	/* attempt to map flags to min and max TLS protocol version */
  
  	int min = (flags & TLS_CONN_DISABLE_TLSv1_0)
-@@ -703,19 +703,24 @@ static void tls_mbedtls_set_allowed_tls_
+@@ -703,19 +703,24 @@ static void tls_mbedtls_set_allowed_tls_vers(struct tls_conf *tls_conf,
  	if ((flags & TLS_CONN_ENABLE_TLSv1_2) && min > 2) min = 2;
  	if ((flags & TLS_CONN_ENABLE_TLSv1_1) && min > 1) min = 1;
  	if ((flags & TLS_CONN_ENABLE_TLSv1_0) && min > 0) min = 0;
@@ -86,7 +88,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
    #if MBEDTLS_VERSION_NUMBER >= 0x03020000 /* mbedtls 3.2.0 */
  	/* MBEDTLS_SSL_VERSION_TLS1_2 = 0x0303 *//*!< (D)TLS 1.2 */
  	/* MBEDTLS_SSL_VERSION_TLS1_3 = 0x0304 *//*!< (D)TLS 1.3 */
-@@ -724,10 +729,6 @@ static void tls_mbedtls_set_allowed_tls_
+@@ -724,10 +729,6 @@ static void tls_mbedtls_set_allowed_tls_vers(struct tls_conf *tls_conf,
  	mbedtls_ssl_conf_min_tls_version(conf, min);
  	mbedtls_ssl_conf_max_tls_version(conf, max);
    #else
@@ -97,7 +99,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  	/* MBEDTLS_SSL_MINOR_VERSION_0  0 *//*!< SSL v3.0 */
  	/* MBEDTLS_SSL_MINOR_VERSION_1  1 *//*!< TLS v1.0 */
  	/* MBEDTLS_SSL_MINOR_VERSION_2  2 *//*!< TLS v1.1 */
-@@ -736,6 +737,8 @@ static void tls_mbedtls_set_allowed_tls_
+@@ -736,6 +737,8 @@ static void tls_mbedtls_set_allowed_tls_vers(struct tls_conf *tls_conf,
  	mbedtls_ssl_conf_min_version(conf, MBEDTLS_SSL_MAJOR_VERSION_3, min+1);
  	mbedtls_ssl_conf_max_version(conf, MBEDTLS_SSL_MAJOR_VERSION_3, max+1);
    #endif
@@ -106,7 +108,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  }
  
  
-@@ -1827,7 +1830,8 @@ static int tls_mbedtls_set_params(struct
+@@ -1827,7 +1830,8 @@ static int tls_mbedtls_set_params(struct tls_conf *tls_conf,
  		mbedtls_ssl_conf_dhm_min_bitlen(&tls_conf->conf, 3072);
  	}
  

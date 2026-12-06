@@ -28,9 +28,11 @@ Signed-off-by: Eneas U de Queiroz <cotequeiroz@gmail.com>
  wpa_supplicant/config_ssid.h | 1 -
  4 files changed, 4 insertions(+), 6 deletions(-)
 
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index af19152b4..626465db1 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -50,10 +50,6 @@
+@@ -49,10 +49,6 @@
  #define WLAN_STA_PENDING_DEAUTH_CB BIT(30)
  #define WLAN_STA_NONERP BIT(31)
  
@@ -41,6 +43,8 @@ Signed-off-by: Eneas U de Queiroz <cotequeiroz@gmail.com>
  struct hostapd_data;
  
  struct mbo_non_pref_chan_info {
+diff --git a/src/common/defs.h b/src/common/defs.h
+index c88766e75..a149c9c3d 100644
 --- a/src/common/defs.h
 +++ b/src/common/defs.h
 @@ -63,6 +63,10 @@

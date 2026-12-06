@@ -2,6 +2,8 @@ From: Felix Fietkau <nbd@openwrt.org>
 Date: Thu, 8 Jul 2010 18:36:22 +0000
 Subject: [PATCH] hostapd: make rfkill support optional
 
+diff --git a/src/drivers/drivers.mak b/src/drivers/drivers.mak
+index 160b53789..1bdaf55a8 100644
 --- a/src/drivers/drivers.mak
 +++ b/src/drivers/drivers.mak
 @@ -54,7 +54,6 @@ NEED_SME=y
@@ -36,6 +38,8 @@ Subject: [PATCH] hostapd: make rfkill support optional
  endif
  
  ifdef NEED_RADIOTAP
+diff --git a/src/drivers/rfkill.h b/src/drivers/rfkill.h
+index 0412ac330..f7268679e 100644
 --- a/src/drivers/rfkill.h
 +++ b/src/drivers/rfkill.h
 @@ -18,8 +18,25 @@ struct rfkill_config {

@@ -33,9 +33,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  src/ap/scs.h |   6 +
  2 files changed, 233 insertions(+), 85 deletions(-)
 
+diff --git a/src/ap/scs.c b/src/ap/scs.c
+index 2780ef22b..e8abc438d 100644
 --- a/src/ap/scs.c
 +++ b/src/ap/scs.c
-@@ -131,17 +131,70 @@ static u16 hostapd_scs_desc_set(struct h
+@@ -131,17 +131,70 @@ static u16 hostapd_scs_desc_set(struct hostapd_data *hapd, struct sta_info *sta,
  
  
  /*
@@ -110,7 +112,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	u16 status = WLAN_STATUS_REQUEST_DECLINED;
  	bool active;
  
-@@ -178,54 +231,10 @@ static u16 hostapd_process_scs_descripto
+@@ -178,54 +231,10 @@ static u16 hostapd_process_scs_descriptor(struct hostapd_data *hapd,
  		goto out;
  	}
  
@@ -240,7 +242,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		masks_len += 2 + sub->datalen;
  	}
  
-@@ -299,13 +298,40 @@ static u16 hostapd_set_mscs(struct hosta
+@@ -299,13 +298,40 @@ static u16 hostapd_set_mscs(struct hostapd_data *hapd, struct sta_info *sta,
  	    !masks_len) {
  		wpa_printf(MSG_DEBUG,
  			   "MSCS: No TCLAS Mask element or a truncated element");
@@ -315,7 +317,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  /* Remove the MSCS of a station and tell it with an unsolicited MSCS Response */
  int hostapd_del_mscs(struct hostapd_data *hapd, const u8 *addr)
  {
-@@ -373,12 +423,8 @@ int hostapd_del_mscs(struct hostapd_data
+@@ -373,12 +423,8 @@ int hostapd_del_mscs(struct hostapd_data *hapd, const u8 *addr)
  	struct sta_info *sta;
  	u16 status;
  
@@ -330,7 +332,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		return -1;
  
  	os_memset(&desc, 0, sizeof(desc));
-@@ -459,6 +505,102 @@ u8 * hostapd_eid_mscs_assoc(struct hosta
+@@ -459,6 +505,102 @@ u8 * hostapd_eid_mscs_assoc(struct hostapd_data *hapd, struct sta_info *sta,
  }
  
  
@@ -433,6 +435,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static void send_scs_response(struct hostapd_data *hapd, const u8 *da,
  			      u8 dialog_token, const struct wpabuf *duples,
  			      u8 count)
+diff --git a/src/ap/scs.h b/src/ap/scs.h
+index f6137cf31..efa0e49e6 100644
 --- a/src/ap/scs.h
 +++ b/src/ap/scs.h
 @@ -6,6 +6,8 @@
@@ -444,7 +448,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  struct hostapd_data;
  struct sta_info;
  
-@@ -16,5 +18,9 @@ u8 * hostapd_eid_mscs_assoc(struct hosta
+@@ -16,5 +18,9 @@ u8 * hostapd_eid_mscs_assoc(struct hostapd_data *hapd, struct sta_info *sta,
  int hostapd_del_mscs(struct hostapd_data *hapd, const u8 *addr);
  bool hostapd_is_robust_av_scs_disabled(struct hostapd_data *hapd);
  void hostapd_robust_av_sta_removed(struct hostapd_data *hapd, const u8 *addr);

@@ -11,6 +11,8 @@ wps_supplicant.h:113:15: warning: 'struct wpa_bss' declared inside parameter lis
                ^~~~~~~
 This patch forward declares 'struct wpa_bss' regardless.
 
+diff --git a/wpa_supplicant/wps_supplicant.h b/wpa_supplicant/wps_supplicant.h
+index aae3f7cb5..30b4e9105 100644
 --- a/wpa_supplicant/wps_supplicant.h
 +++ b/wpa_supplicant/wps_supplicant.h
 @@ -9,6 +9,7 @@

@@ -16,9 +16,11 @@ that names no link gets the channel of the association link.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ap_drv_ops.h b/src/ap/ap_drv_ops.h
+index c9021d79a..8b976b132 100644
 --- a/src/ap/ap_drv_ops.h
 +++ b/src/ap/ap_drv_ops.h
-@@ -445,7 +445,8 @@ static inline int hostapd_drv_channel_in
+@@ -445,7 +445,8 @@ static inline int hostapd_drv_channel_info(struct hostapd_data *hapd,
  {
  	if (!hapd->driver || !hapd->driver->channel_info)
  		return -1;
@@ -28,9 +30,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  static inline int
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index 5aa71a814..2cae590bd 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
-@@ -1100,6 +1100,15 @@ static inline bool hostapd_mld_is_first_
+@@ -1105,6 +1105,15 @@ static inline bool hostapd_mld_is_first_bss(struct hostapd_data *hapd)
  
  #endif /* CONFIG_IEEE80211BE */
  
@@ -46,6 +50,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  u16 hostapd_get_punct_bitmap(struct hostapd_data *hapd);
  
  void hostapd_get_oper_chan_info_of_bss(struct hostapd_data *hapd,
+diff --git a/src/drivers/driver.h b/src/drivers/driver.h
+index 0ba992aa1..52f61f7ca 100644
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
 @@ -5002,10 +5002,12 @@ struct wpa_driver_ops {
@@ -62,9 +68,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  #ifdef ANDROID
  	/**
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index 03d39636e..45bf7f279 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -2076,18 +2076,46 @@ int nl80211_get_link_noise(struct i802_b
+@@ -2076,18 +2076,46 @@ int nl80211_get_link_noise(struct i802_bss *bss,
  }
  
  
@@ -114,7 +122,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (tb[NL80211_ATTR_WIPHY_FREQ])
  		chan_info->frequency =
  			nla_get_u32(tb[NL80211_ATTR_WIPHY_FREQ]);
-@@ -2129,14 +2157,19 @@ static int get_channel_info(struct nl_ms
+@@ -2129,14 +2157,19 @@ static int get_channel_info(struct nl_msg *msg, void *arg)
  }
  
  
@@ -136,9 +144,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
+diff --git a/wpa_supplicant/driver_i.h b/wpa_supplicant/driver_i.h
+index 9122b9353..f7dae08ad 100644
 --- a/wpa_supplicant/driver_i.h
 +++ b/wpa_supplicant/driver_i.h
-@@ -546,11 +546,14 @@ wpa_drv_setup_link_reconfig(struct wpa_s
+@@ -546,11 +546,14 @@ wpa_drv_setup_link_reconfig(struct wpa_supplicant *wpa_s,
  }
  
  static inline int wpa_drv_channel_info(struct wpa_supplicant *wpa_s,
@@ -156,9 +166,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  static inline int wpa_drv_pktcnt_poll(struct wpa_supplicant *wpa_s,
+diff --git a/wpa_supplicant/mesh_mpm.c b/wpa_supplicant/mesh_mpm.c
+index 66684c99c..d05e06e0e 100644
 --- a/wpa_supplicant/mesh_mpm.c
 +++ b/wpa_supplicant/mesh_mpm.c
-@@ -402,7 +402,7 @@ static void mesh_mpm_send_plink_action(s
+@@ -402,7 +402,7 @@ static void mesh_mpm_send_plink_action(struct wpa_supplicant *wpa_s,
  	if (type != PLINK_CLOSE && conf->ocv) {
  		struct wpa_channel_info ci;
  
@@ -167,7 +179,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			wpa_printf(MSG_WARNING,
  				   "Mesh MPM: Failed to get channel info for OCI element");
  			goto fail;
-@@ -1321,7 +1321,7 @@ void mesh_mpm_action_rx(struct wpa_suppl
+@@ -1321,7 +1321,7 @@ void mesh_mpm_action_rx(struct wpa_supplicant *wpa_s,
  			int tx_chanwidth;
  			int tx_seg1_idx;
  
@@ -176,9 +188,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				wpa_printf(MSG_WARNING,
  					   "MPM: Failed to get channel info to validate received OCI in MPM Confirm");
  				return;
+diff --git a/wpa_supplicant/sme.c b/wpa_supplicant/sme.c
+index 2271f74c5..0f5698a71 100644
 --- a/wpa_supplicant/sme.c
 +++ b/wpa_supplicant/sme.c
-@@ -5444,7 +5444,7 @@ static void sme_send_sa_query_req(struct
+@@ -5449,7 +5449,7 @@ static void sme_send_sa_query_req(struct wpa_supplicant *wpa_s,
  	if (wpa_sm_ocv_enabled(wpa_s->wpa)) {
  		struct wpa_channel_info ci;
  
@@ -187,7 +201,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			wpa_printf(MSG_WARNING,
  				   "Failed to get channel info for OCI element in SA Query Request frame");
  			return;
-@@ -5610,7 +5610,7 @@ static void sme_process_sa_query_request
+@@ -5615,7 +5615,7 @@ static void sme_process_sa_query_request(struct wpa_supplicant *wpa_s,
  	if (wpa_sm_ocv_enabled(wpa_s->wpa)) {
  		struct wpa_channel_info ci;
  
@@ -196,7 +210,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			wpa_printf(MSG_WARNING,
  				   "Failed to get channel info for OCI element in SA Query Response frame");
  			return;
-@@ -5705,7 +5705,7 @@ void sme_sa_query_rx(struct wpa_supplica
+@@ -5710,7 +5710,7 @@ void sme_sa_query_rx(struct wpa_supplicant *wpa_s, const u8 *da, const u8 *sa,
  			return;
  		}
  
@@ -205,9 +219,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			wpa_printf(MSG_WARNING,
  				   "Failed to get channel info to validate received OCI in SA Query Action frame");
  			return;
+diff --git a/wpa_supplicant/wnm_sta.c b/wpa_supplicant/wnm_sta.c
+index 7c2e01f4c..64949da05 100644
 --- a/wpa_supplicant/wnm_sta.c
 +++ b/wpa_supplicant/wnm_sta.c
-@@ -113,7 +113,7 @@ int ieee802_11_send_wnmsleep_req(struct
+@@ -128,7 +128,7 @@ int ieee802_11_send_wnmsleep_req(struct wpa_supplicant *wpa_s,
  	if (action == WNM_SLEEP_MODE_EXIT && wpa_sm_ocv_enabled(wpa_s->wpa)) {
  		struct wpa_channel_info ci;
  
@@ -216,7 +232,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			wpa_printf(MSG_WARNING,
  				   "Failed to get channel info for OCI element in WNM-Sleep Mode frame");
  			os_free(wnmsleep_ie);
-@@ -384,7 +384,7 @@ static void ieee802_11_rx_wnmsleep_resp(
+@@ -422,7 +422,7 @@ static void ieee802_11_rx_wnmsleep_resp(struct wpa_supplicant *wpa_s,
  	    wpa_sm_ocv_enabled(wpa_s->wpa)) {
  		struct wpa_channel_info ci;
  
@@ -225,9 +241,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			wpa_msg(wpa_s, MSG_WARNING,
  				"Failed to get channel info to validate received OCI in WNM-Sleep Mode frame");
  			return;
+diff --git a/wpa_supplicant/wpas_glue.c b/wpa_supplicant/wpas_glue.c
+index 04819b2b4..8a01e6646 100644
 --- a/wpa_supplicant/wpas_glue.c
 +++ b/wpa_supplicant/wpas_glue.c
-@@ -1311,7 +1311,7 @@ static int wpa_supplicant_channel_info(v
+@@ -1322,7 +1322,7 @@ static int wpa_supplicant_channel_info(void *_wpa_s,
  {
  	struct wpa_supplicant *wpa_s = _wpa_s;
  

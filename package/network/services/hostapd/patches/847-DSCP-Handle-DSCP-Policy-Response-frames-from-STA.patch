@@ -19,9 +19,11 @@ Backport of hostap commit 88cea983803d.
 
 Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 ---
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 7920e6a5a..892bc68aa 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -8369,6 +8369,9 @@ static void hostapd_dscp_action(struct h
+@@ -8445,6 +8445,9 @@ static void hostapd_dscp_action(struct hostapd_data *hapd, struct sta_info *sta,
  	case QM_DSCP_POLICY_QUERY:
  		hostapd_handle_dscp_policy_query(hapd, sta, pos, end - pos);
  		break;
@@ -31,6 +33,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  	default:
  		wpa_printf(MSG_DEBUG, "QM Action: Unknown subtype %u", subtype);
  		break;
+diff --git a/src/ap/robust_av.c b/src/ap/robust_av.c
+index 502331dc6..775b8b8b7 100644
 --- a/src/ap/robust_av.c
 +++ b/src/ap/robust_av.c
 @@ -1413,3 +1413,255 @@ cleanup:
@@ -289,6 +293,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 +
 +	return 0;
 +}
+diff --git a/src/ap/robust_av.h b/src/ap/robust_av.h
+index 7ea9dd35d..5efaeb4a6 100644
 --- a/src/ap/robust_av.h
 +++ b/src/ap/robust_av.h
 @@ -41,6 +41,14 @@ enum ip_version {
@@ -314,7 +320,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  };
  
  struct dscp_context {
-@@ -137,5 +146,8 @@ int hostapd_send_unsolicited_dscp_policy
+@@ -137,5 +146,8 @@ int hostapd_send_unsolicited_dscp_policy_request(struct hostapd_data *hapd,
  int hostapd_handle_dscp_policy_query(struct hostapd_data *hapd,
  				     struct sta_info *sta,
  				     const u8 *data, size_t len);

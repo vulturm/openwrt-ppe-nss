@@ -42,6 +42,8 @@ sta_info.h: placed after the bss_color_in_use field of OpenWrt's patch
 
 Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 ---
+diff --git a/hostapd/ctrl_iface.c b/hostapd/ctrl_iface.c
+index 335395553..fec000b61 100644
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
 @@ -66,6 +66,7 @@
@@ -52,7 +54,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  #include "wps/wps_defs.h"
  #include "wps/wps.h"
  #include "fst/fst_ctrl_iface.h"
-@@ -772,6 +773,55 @@ static int hostapd_ctrl_iface_send_qos_m
+@@ -772,6 +773,55 @@ static int hostapd_ctrl_iface_send_qos_map_conf(struct hostapd_data *hapd,
  #endif /* CONFIG_INTERWORKING */
  
  
@@ -108,7 +110,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  #ifdef CONFIG_WNM_AP
  
  static int hostapd_ctrl_iface_coloc_intf_req(struct hostapd_data *hapd,
-@@ -4708,6 +4758,11 @@ static int hostapd_ctrl_iface_receive_pr
+@@ -4710,6 +4760,11 @@ static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
  		if (hostapd_ctrl_afc_send_request(hapd, buf + 16) < 0)
  			reply_len = -1;
  #endif /* CONFIG_AFC */
@@ -120,9 +122,11 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  	} else {
  		os_memcpy(reply, "UNKNOWN COMMAND\n", 16);
  		reply_len = 16;
+diff --git a/hostapd/hostapd_cli.c b/hostapd/hostapd_cli.c
+index fb0a1e079..8fb4717c7 100644
 --- a/hostapd/hostapd_cli.c
 +++ b/hostapd/hostapd_cli.c
-@@ -879,6 +879,44 @@ static int hostapd_cli_cmd_send_qos_map_
+@@ -879,6 +879,44 @@ static int hostapd_cli_cmd_send_qos_map_conf(struct wpa_ctrl *ctrl,
  }
  
  
@@ -167,7 +171,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  static int hostapd_cli_cmd_hs20_wnm_notif(struct wpa_ctrl *ctrl, int argc,
  					  char *argv[])
  {
-@@ -1959,6 +1997,12 @@ static const struct hostapd_cli_cmd host
+@@ -1959,6 +1997,12 @@ static const struct hostapd_cli_cmd hostapd_cli_commands[] = {
  	{ "afc_send_request", hostapd_cli_cmd_afc_send_request, NULL,
  	  " = Send another AFC request and upadte the timeout"},
  #endif /* CONFIG_AFC */
@@ -180,9 +184,11 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  	{ NULL, NULL, NULL, NULL }
  };
  
+diff --git a/src/ap/robust_av.c b/src/ap/robust_av.c
+index 2740716a3..7068e10e4 100644
 --- a/src/ap/robust_av.c
 +++ b/src/ap/robust_av.c
-@@ -42,3 +42,343 @@ void hostapd_update_dscp_policy_capabili
+@@ -42,3 +42,343 @@ void hostapd_update_dscp_policy_capability(struct hostapd_data *hapd,
  			   " supports DSCP Policy", MAC2STR(sta->addr));
  	}
  }
@@ -526,6 +532,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 +		return 0;
 +	}
 +}
+diff --git a/src/ap/robust_av.h b/src/ap/robust_av.h
+index 719caf7f7..7808b0989 100644
 --- a/src/ap/robust_av.h
 +++ b/src/ap/robust_av.h
 @@ -12,6 +12,78 @@
@@ -607,7 +615,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  #ifdef CONFIG_ROBUST_AV
  
  void hostapd_update_dscp_policy_capability(struct hostapd_data *hapd,
-@@ -29,4 +101,11 @@ hostapd_update_dscp_policy_capability(st
+@@ -29,4 +101,11 @@ hostapd_update_dscp_policy_capability(struct hostapd_data *hapd,
  
  #endif /* CONFIG_ROBUST_AV */
  
@@ -619,9 +627,11 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 +int build_frame_classifier(struct hostapd_dscp_policy *policy);
 +
  #endif /* ROBUST_AV_H */
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index df4ed15da..6966bc45f 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -376,6 +376,9 @@ struct sta_info {
+@@ -369,6 +369,9 @@ struct sta_info {
  	 * none or a cancelled report */
  	u8 bss_color_in_use;
  #endif /* CONFIG_IEEE80211AX */

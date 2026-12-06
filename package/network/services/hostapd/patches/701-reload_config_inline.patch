@@ -6,9 +6,11 @@ This implements vastly improved dynamic configuration reload support.
 It can handle configuration changes on individual wifi interfaces, as well
 as adding/removing interfaces.
 
+diff --git a/hostapd/config_file.c b/hostapd/config_file.c
+index c3600af81..b7659822e 100644
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -5270,7 +5270,14 @@ struct hostapd_config * hostapd_config_r
+@@ -5270,7 +5270,14 @@ struct hostapd_config * hostapd_config_read(const char *fname)
  	int errors = 0;
  	size_t i;
  
@@ -24,26 +26,11 @@ as adding/removing interfaces.
  	if (f == NULL) {
  		wpa_printf(MSG_ERROR, "Could not open configuration file '%s' "
  			   "for reading.", fname);
---- a/wpa_supplicant/config_file.c
-+++ b/wpa_supplicant/config_file.c
-@@ -389,8 +389,13 @@ struct wpa_config * wpa_config_read(cons
- 	while (identity_tail && identity_tail->next)
- 		identity_tail = identity_tail->next;
- 
-+	if (!strncmp(name, "data:", 5)) {
-+		f = fmemopen((void *)(name + 5), strlen(name + 5), "r");
-+		name = "<inline>";
-+	} else {
-+		f = fopen(name, "r");
-+	}
- 	wpa_printf(MSG_DEBUG, "Reading configuration file '%s'", name);
--	f = fopen(name, "r");
- 	if (f == NULL) {
- 		if (show_details)
- 			wpa_printf(MSG_ERROR,
+diff --git a/hostapd/main.c b/hostapd/main.c
+index 504c94603..3a7c43dca 100644
 --- a/hostapd/main.c
 +++ b/hostapd/main.c
-@@ -422,7 +422,11 @@ hostapd_interface_init(struct hapd_inter
+@@ -422,7 +422,11 @@ hostapd_interface_init(struct hapd_interfaces *interfaces, const char *if_name,
  	struct hostapd_iface *iface;
  	int k;
  
@@ -56,9 +43,11 @@ as adding/removing interfaces.
  	iface = hostapd_init(interfaces, config_fname);
  	if (!iface)
  		return NULL;
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 59d69ea9e..76f9e081a 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -4189,8 +4189,13 @@ hostapd_interface_init_bss(struct hapd_i
+@@ -4189,8 +4189,13 @@ hostapd_interface_init_bss(struct hapd_interfaces *interfaces, const char *phy,
  		}
  	}
  
@@ -74,3 +63,22 @@ as adding/removing interfaces.
  
  	conf = interfaces->config_read_cb(config_fname);
  	if (!conf)
+diff --git a/wpa_supplicant/config_file.c b/wpa_supplicant/config_file.c
+index 9a7e4e5cd..3699d738b 100644
+--- a/wpa_supplicant/config_file.c
++++ b/wpa_supplicant/config_file.c
+@@ -390,8 +390,13 @@ struct wpa_config * wpa_config_read(const char *name, struct wpa_config *cfgp,
+ 	while (identity_tail && identity_tail->next)
+ 		identity_tail = identity_tail->next;
+ 
++	if (!strncmp(name, "data:", 5)) {
++		f = fmemopen((void *)(name + 5), strlen(name + 5), "r");
++		name = "<inline>";
++	} else {
++		f = fopen(name, "r");
++	}
+ 	wpa_printf(MSG_DEBUG, "Reading configuration file '%s'", name);
+-	f = fopen(name, "r");
+ 	if (f == NULL) {
+ 		if (show_details)
+ 			wpa_printf(MSG_ERROR,

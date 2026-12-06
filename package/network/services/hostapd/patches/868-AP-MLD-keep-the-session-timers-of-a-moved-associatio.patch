@@ -21,9 +21,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  src/ap/sta_info.h       |  4 ++++
  3 files changed, 40 insertions(+)
 
+diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
+index a49bda12b..c16bf3834 100644
 --- a/src/ap/ieee802_11_eht.c
 +++ b/src/ap/ieee802_11_eht.c
-@@ -1674,6 +1674,7 @@ struct sta_info * hostapd_ml_move_assoc_
+@@ -1689,6 +1689,7 @@ struct sta_info * hostapd_ml_move_assoc_sta(struct hostapd_data *hapd,
  
  	wpa_reset_assoc_sm_info(assoc_sta->wpa_sm, (*assoc_hapd)->wpa_auth,
  				link_id);
@@ -31,9 +33,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef CONFIG_ROBUST_AV
  	os_memcpy(assoc_sta->scs_active, sta->scs_active,
  		  sizeof(sta->scs_active));
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index 2003717b0..162950909 100644
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -1069,6 +1069,41 @@ void ap_sta_session_warning_timeout(stru
+@@ -1053,6 +1053,41 @@ void ap_sta_session_warning_timeout(struct hostapd_data *hapd,
  }
  
  
@@ -75,9 +79,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static void ap_sta_assoc_timeout(void *eloop_ctx, void *timeout_ctx)
  {
  	struct hostapd_data *hapd = eloop_ctx;
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 9c1e49e71..5eaec92a7 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -437,6 +437,10 @@ void ap_sta_no_session_timeout(struct ho
+@@ -430,6 +430,10 @@ void ap_sta_no_session_timeout(struct hostapd_data *hapd,
  			       struct sta_info *sta);
  void ap_sta_session_warning_timeout(struct hostapd_data *hapd,
  				    struct sta_info *sta, int warning_time);

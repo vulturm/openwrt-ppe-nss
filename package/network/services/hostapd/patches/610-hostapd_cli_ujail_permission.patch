@@ -38,6 +38,8 @@ package/base-files/files/etc/passwd and USERID in
 package/network/services/hostapd/Makefile, this patch also uses a
 constant 101 for the uid and gid.
 
+diff --git a/src/common/wpa_ctrl.c b/src/common/wpa_ctrl.c
+index 7e197f094..791fdbf93 100644
 --- a/src/common/wpa_ctrl.c
 +++ b/src/common/wpa_ctrl.c
 @@ -135,7 +135,7 @@ try_again:

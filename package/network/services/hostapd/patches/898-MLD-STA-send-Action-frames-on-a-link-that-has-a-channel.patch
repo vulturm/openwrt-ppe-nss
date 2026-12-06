@@ -61,9 +61,36 @@ link on 2.4 GHz belongs to another BSS.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/tests/fuzzing/wnm/wnm.c b/tests/fuzzing/wnm/wnm.c
+index 561edd62e..3abc6c943 100644
+--- a/tests/fuzzing/wnm/wnm.c
++++ b/tests/fuzzing/wnm/wnm.c
+@@ -40,7 +40,7 @@ static void test_send_wnm(void *eloop_data, void *user_ctx)
+ 	wpa_hexdump(MSG_MSGDUMP, "fuzzer - WNM", ctx->data, ctx->data_len);
+ 
+ 	mgmt = (const struct ieee80211_mgmt *) ctx->data;
+-	ieee802_11_rx_wnm_action(&ctx->wpa_s, mgmt, ctx->data_len);
++	ieee802_11_rx_wnm_action(&ctx->wpa_s, mgmt, ctx->data_len, -1);
+ 
+ 	eloop_terminate();
+ }
+diff --git a/wpa_supplicant/ctrl_iface.c b/wpa_supplicant/ctrl_iface.c
+index adc0f4c65..db1b95c0d 100644
+--- a/wpa_supplicant/ctrl_iface.c
++++ b/wpa_supplicant/ctrl_iface.c
+@@ -9831,6 +9831,7 @@ static int wpas_ctrl_iface_mgmt_rx_process(struct wpa_supplicant *wpa_s,
+ 	}
+ 
+ 	os_memset(&event, 0, sizeof(event));
++	event.rx_mgmt.link_id = -1;
+ 	event.rx_mgmt.freq = freq;
+ 	event.rx_mgmt.frame = buf;
+ 	event.rx_mgmt.frame_len = len;
+diff --git a/wpa_supplicant/events.c b/wpa_supplicant/events.c
+index 5439db13a..032157caf 100644
 --- a/wpa_supplicant/events.c
 +++ b/wpa_supplicant/events.c
-@@ -4658,7 +4658,9 @@ static int wpa_drv_get_mlo_info(struct w
+@@ -4642,7 +4642,9 @@ static int wpa_drv_get_mlo_info(struct wpa_supplicant *wpa_s)
  	for_each_link(wpa_s->valid_links, i) {
  		os_memcpy(wpa_s->links[i].addr, mlo.links[i].addr, ETH_ALEN);
  		os_memcpy(wpa_s->links[i].bssid, mlo.links[i].bssid, ETH_ALEN);
@@ -74,7 +101,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		wpa_supplicant_update_link_bss(wpa_s, i, mlo.links[i].bssid);
  	}
  
-@@ -5983,7 +5985,7 @@ void wpa_supplicant_update_channel_list(
+@@ -5967,7 +5969,7 @@ void wpa_supplicant_update_channel_list(struct wpa_supplicant *wpa_s,
  
  static void wpas_event_rx_mgmt_action(struct wpa_supplicant *wpa_s,
  				      const u8 *frame, size_t len, int freq,
@@ -83,7 +110,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  {
  	const struct ieee80211_mgmt *mgmt;
  	const u8 *payload;
-@@ -5993,6 +5995,11 @@ static void wpas_event_rx_mgmt_action(st
+@@ -5977,6 +5979,11 @@ static void wpas_event_rx_mgmt_action(struct wpa_supplicant *wpa_s,
  	if (len < IEEE80211_HDRLEN + 2)
  		return;
  
@@ -95,7 +122,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	mgmt = (const struct ieee80211_mgmt *) frame;
  	payload = frame + IEEE80211_HDRLEN;
  	category = *payload++;
-@@ -6019,14 +6026,14 @@ static void wpas_event_rx_mgmt_action(st
+@@ -6003,14 +6010,14 @@ static void wpas_event_rx_mgmt_action(struct wpa_supplicant *wpa_s,
  #ifdef CONFIG_SME
  	if (category == WLAN_ACTION_SA_QUERY) {
  		sme_sa_query_rx(wpa_s, mgmt->da, mgmt->sa, payload, plen,
@@ -112,7 +139,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		return;
  	}
  #endif /* CONFIG_WNM */
-@@ -6102,7 +6109,7 @@ static void wpas_event_rx_mgmt_action(st
+@@ -6086,7 +6093,7 @@ static void wpas_event_rx_mgmt_action(struct wpa_supplicant *wpa_s,
  		wpas_rrm_handle_radio_measurement_request(wpa_s, mgmt->sa,
  							  mgmt->da,
  							  payload + 1,
@@ -121,7 +148,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		return;
  	}
  
-@@ -6182,7 +6189,7 @@ static void wpas_event_rx_mgmt_action(st
+@@ -6166,7 +6173,7 @@ static void wpas_event_rx_mgmt_action(struct wpa_supplicant *wpa_s,
  	if (category == WLAN_ACTION_VENDOR_SPECIFIC_PROTECTED && plen > 4 &&
  	    WPA_GET_BE32(payload) == QM_ACTION_VENDOR_TYPE) {
  		wpas_handle_qos_mgmt_recv_action(wpa_s, mgmt->da, mgmt->sa,
@@ -130,7 +157,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		return;
  	}
  #endif /* CONFIG_NO_ROBUST_AV */
-@@ -6591,7 +6598,7 @@ static void wpas_event_unprot_beacon(str
+@@ -6575,7 +6582,7 @@ static void wpas_event_unprot_beacon(struct wpa_supplicant *wpa_s,
  				     struct unprot_beacon *data)
  {
  	struct wpabuf *buf;
@@ -139,7 +166,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	if (!data || wpa_s->wpa_state != WPA_COMPLETED ||
  	    !ether_addr_equal(data->sa, wpa_s->bssid))
-@@ -6599,6 +6606,14 @@ static void wpas_event_unprot_beacon(str
+@@ -6583,6 +6590,14 @@ static void wpas_event_unprot_beacon(struct wpa_supplicant *wpa_s,
  	wpa_msg(wpa_s, MSG_INFO, WPA_EVENT_UNPROT_BEACON MACSTR,
  		MAC2STR(data->sa));
  
@@ -154,7 +181,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	buf = wpabuf_alloc(4);
  	if (!buf)
  		return;
-@@ -6608,7 +6623,7 @@ static void wpas_event_unprot_beacon(str
+@@ -6592,7 +6607,7 @@ static void wpas_event_unprot_beacon(struct wpa_supplicant *wpa_s,
  	wpabuf_put_u8(buf, 1); /* Dialog Token */
  	wpabuf_put_u8(buf, WNM_NOTIF_TYPE_BEACON_PROTECTION_FAILURE);
  
@@ -163,7 +190,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				  wpa_s->own_addr, wpa_s->bssid,
  				  wpabuf_head(buf), wpabuf_len(buf), 0);
  	if (res < 0)
-@@ -7378,7 +7393,8 @@ void supplicant_event(void *ctx, enum wp
+@@ -7362,7 +7377,8 @@ void supplicant_event(void *ctx, enum wpa_event_type event,
  					wpa_s, data->rx_mgmt.frame,
  					data->rx_mgmt.frame_len,
  					data->rx_mgmt.freq,
@@ -173,9 +200,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				break;
  			}
  
+diff --git a/wpa_supplicant/mbo.c b/wpa_supplicant/mbo.c
+index 430c0f3cf..ec4ce4788 100644
 --- a/wpa_supplicant/mbo.c
 +++ b/wpa_supplicant/mbo.c
-@@ -300,7 +300,7 @@ static void wpas_mbo_send_wnm_notificati
+@@ -300,7 +300,7 @@ static void wpas_mbo_send_wnm_notification(struct wpa_supplicant *wpa_s,
  
  	wpabuf_put_data(buf, data, len);
  
@@ -184,9 +213,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				  wpa_s->bssid, wpa_s->own_addr, wpa_s->bssid,
  				  wpabuf_head(buf), wpabuf_len(buf), 0);
  	if (res < 0)
+diff --git a/wpa_supplicant/robust_av.c b/wpa_supplicant/robust_av.c
+index f03b7e8c3..b467feab8 100644
 --- a/wpa_supplicant/robust_av.c
 +++ b/wpa_supplicant/robust_av.c
-@@ -361,7 +361,7 @@ int wpas_send_mscs_req(struct wpa_suppli
+@@ -361,7 +361,7 @@ int wpas_send_mscs_req(struct wpa_supplicant *wpa_s)
  	wpas_populate_mscs_descriptor_ie(&wpa_s->robust_av, buf);
  
  	wpa_hexdump_buf(MSG_MSGDUMP, "MSCS Request", buf);
@@ -195,7 +226,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				  wpa_s->bssid, wpa_s->own_addr, wpa_s->bssid,
  				  wpabuf_head(buf), wpabuf_len(buf), 0);
  	if (ret < 0)
-@@ -629,7 +629,7 @@ static int _wpa_send_scs_req(struct wpa_
+@@ -629,7 +629,7 @@ static int _wpa_send_scs_req(struct wpa_supplicant *wpa_s,
  	}
  
  	wpa_hexdump_buf(MSG_DEBUG, "SCS Request", buf);
@@ -204,7 +235,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				  wpa_s->bssid, wpa_s->own_addr, wpa_s->bssid,
  				  wpabuf_head(buf), wpabuf_len(buf), 0);
  	if (ret < 0) {
-@@ -1659,7 +1659,7 @@ static void wpas_fill_dscp_policy(struct
+@@ -1659,7 +1659,7 @@ static void wpas_fill_dscp_policy(struct dscp_policy_data *policy, u8 attr_id,
  void wpas_handle_qos_mgmt_recv_action(struct wpa_supplicant *wpa_s,
  				      const u8 *dst, const u8 *src,
  				      const u8 *buf, size_t len,
@@ -213,7 +244,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  {
  	int rem_len;
  	const u8 *qos_ie, *attr;
-@@ -1715,7 +1715,7 @@ void wpas_handle_qos_mgmt_recv_action(st
+@@ -1715,7 +1715,7 @@ void wpas_handle_qos_mgmt_recv_action(struct wpa_supplicant *wpa_s,
  	}
  
  	wpa_s->dscp_req_dialog_token = buf[1];
@@ -222,7 +253,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	more = buf[2] & DSCP_POLICY_CTRL_MORE;
  	reset = buf[2] & DSCP_POLICY_CTRL_RESET;
  
-@@ -1785,7 +1785,7 @@ int wpas_send_dscp_response(struct wpa_s
+@@ -1785,7 +1785,7 @@ int wpas_send_dscp_response(struct wpa_supplicant *wpa_s,
  {
  	struct wpabuf *buf = NULL;
  	size_t buf_len;
@@ -231,7 +262,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	u8 resp_control = 0;
  
  	if (wpa_s->wpa_state != WPA_COMPLETED || !wpa_s->current_ssid) {
-@@ -1799,6 +1799,16 @@ int wpas_send_dscp_response(struct wpa_s
+@@ -1799,6 +1799,16 @@ int wpas_send_dscp_response(struct wpa_supplicant *wpa_s,
  		return -1;
  	}
  
@@ -248,7 +279,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (!wpa_s->connection_dscp) {
  		wpa_printf(MSG_ERROR,
  			   "QM: Failed to send DSCP response - DSCP capability not enabled for the current association");
-@@ -1842,9 +1852,7 @@ int wpas_send_dscp_response(struct wpa_s
+@@ -1842,9 +1852,7 @@ int wpas_send_dscp_response(struct wpa_supplicant *wpa_s,
  	}
  
  	wpa_hexdump_buf(MSG_MSGDUMP, "DSCP response frame: ", buf);
@@ -259,7 +290,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				  wpa_s->bssid, wpa_s->own_addr, wpa_s->bssid,
  				  wpabuf_head(buf), wpabuf_len(buf), 0);
  	if (ret < 0) {
-@@ -1925,7 +1933,7 @@ int wpas_send_dscp_query(struct wpa_supp
+@@ -1925,7 +1933,7 @@ int wpas_send_dscp_query(struct wpa_supplicant *wpa_s, const char *domain_name,
  	}
  #undef DOMAIN_NAME_OFFSET
  
@@ -268,9 +299,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				  wpa_s->bssid, wpa_s->own_addr, wpa_s->bssid,
  				  wpabuf_head(buf), wpabuf_len(buf), 0);
  	if (ret < 0) {
+diff --git a/wpa_supplicant/rrm.c b/wpa_supplicant/rrm.c
+index 34c9e2f1e..309cd023c 100644
 --- a/wpa_supplicant/rrm.c
 +++ b/wpa_supplicant/rrm.c
-@@ -337,7 +337,7 @@ int wpas_rrm_send_neighbor_rep_request(s
+@@ -337,7 +337,7 @@ int wpas_rrm_send_neighbor_rep_request(struct wpa_supplicant *wpa_s,
  
  	wpa_s->rrm.next_neighbor_rep_token++;
  
@@ -298,7 +331,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (!report)
  		return;
  
-@@ -460,7 +469,7 @@ static void wpas_rrm_send_msr_report_mpd
+@@ -460,7 +469,7 @@ static void wpas_rrm_send_msr_report_mpdu(struct wpa_supplicant *wpa_s,
  
  	wpabuf_put_data(report, data, len);
  
@@ -307,7 +340,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				wpa_s->own_addr, wpa_s->bssid,
  				wpabuf_head(report), wpabuf_len(report), 0)) {
  		wpa_printf(MSG_ERROR,
-@@ -1465,7 +1474,7 @@ out:
+@@ -1485,7 +1494,7 @@ out:
  void wpas_rrm_handle_radio_measurement_request(struct wpa_supplicant *wpa_s,
  					       const u8 *src, const u8 *dst,
  					       const u8 *frame, size_t len,
@@ -316,7 +349,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  {
  	struct wpabuf *report;
  
-@@ -1489,7 +1498,7 @@ void wpas_rrm_handle_radio_measurement_r
+@@ -1509,7 +1518,7 @@ void wpas_rrm_handle_radio_measurement_request(struct wpa_supplicant *wpa_s,
  
  	wpa_s->rrm.token = *frame;
  	os_memcpy(wpa_s->rrm.dst_addr, dst, ETH_ALEN);
@@ -325,9 +358,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	/* Number of repetitions is not supported */
  
+diff --git a/wpa_supplicant/sme.c b/wpa_supplicant/sme.c
+index 81760414d..0d908b5bd 100644
 --- a/wpa_supplicant/sme.c
 +++ b/wpa_supplicant/sme.c
-@@ -5123,6 +5123,13 @@ static void sme_send_2040_bss_coex(struc
+@@ -5128,6 +5128,13 @@ static void sme_send_2040_bss_coex(struct wpa_supplicant *wpa_s,
  	struct ieee80211_2040_bss_coex_ie *bc_ie;
  	struct ieee80211_2040_intol_chan_report *ic_report;
  	struct wpabuf *buf;
@@ -341,7 +376,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	wpa_printf(MSG_DEBUG, "SME: Send 20/40 BSS Coexistence to " MACSTR
  		   " (num_channels=%u num_intol=%u)",
-@@ -5155,7 +5162,7 @@ static void sme_send_2040_bss_coex(struc
+@@ -5160,7 +5167,7 @@ static void sme_send_2040_bss_coex(struct wpa_supplicant *wpa_s,
  			  num_channels);
  	}
  
@@ -350,7 +385,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				wpa_s->own_addr, wpa_s->bssid,
  				wpabuf_head(buf), wpabuf_len(buf), 0) < 0) {
  		wpa_msg(wpa_s, MSG_INFO,
-@@ -5431,6 +5438,7 @@ static void sme_send_sa_query_req(struct
+@@ -5436,6 +5443,7 @@ static void sme_send_sa_query_req(struct wpa_supplicant *wpa_s,
  {
  	u8 req[2 + WLAN_SA_QUERY_TR_ID_LEN + OCV_OCI_EXTENDED_LEN];
  	u8 req_len = 2 + WLAN_SA_QUERY_TR_ID_LEN;
@@ -358,7 +393,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	wpa_dbg(wpa_s, MSG_DEBUG, "SME: Sending SA Query Request to "
  		MACSTR, MAC2STR(wpa_s->bssid));
-@@ -5444,12 +5452,15 @@ static void sme_send_sa_query_req(struct
+@@ -5449,12 +5457,15 @@ static void sme_send_sa_query_req(struct wpa_supplicant *wpa_s,
  	if (wpa_sm_ocv_enabled(wpa_s->wpa)) {
  		struct wpa_channel_info ci;
  
@@ -375,7 +410,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef CONFIG_TESTING_OPTIONS
  		if (wpa_s->oci_freq_override_saquery_req) {
  			wpa_printf(MSG_INFO,
-@@ -5467,11 +5478,8 @@ static void sme_send_sa_query_req(struct
+@@ -5472,11 +5483,8 @@ static void sme_send_sa_query_req(struct wpa_supplicant *wpa_s,
  	}
  #endif /* CONFIG_OCV */
  
@@ -389,7 +424,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		wpa_msg(wpa_s, MSG_INFO, "SME: Failed to send SA Query "
  			"Request");
  }
-@@ -5592,19 +5600,6 @@ void sme_event_ch_switch(struct wpa_supp
+@@ -5597,19 +5605,6 @@ void sme_event_ch_switch(struct wpa_supplicant *wpa_s)
  }
  
  
@@ -409,7 +444,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static void sme_process_sa_query_request(struct wpa_supplicant *wpa_s,
  					 const u8 *sa, const u8 *data,
  					 size_t len, int link_id)
-@@ -5619,23 +5614,23 @@ static void sme_process_sa_query_request
+@@ -5624,23 +5619,23 @@ static void sme_process_sa_query_request(struct wpa_supplicant *wpa_s,
  	resp[0] = WLAN_ACTION_SA_QUERY;
  	resp[1] = WLAN_SA_QUERY_RESPONSE;
  	os_memcpy(resp + 2, data + 1, WLAN_SA_QUERY_TR_ID_LEN);
@@ -439,7 +474,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef CONFIG_TESTING_OPTIONS
  		if (wpa_s->oci_freq_override_saquery_resp) {
  			wpa_printf(MSG_INFO,
-@@ -5695,10 +5690,8 @@ static void sme_process_sa_query_respons
+@@ -5700,10 +5695,8 @@ static void sme_process_sa_query_response(struct wpa_supplicant *wpa_s,
  
  
  void sme_sa_query_rx(struct wpa_supplicant *wpa_s, const u8 *da, const u8 *sa,
@@ -451,9 +486,24 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (len < 1 + WLAN_SA_QUERY_TR_ID_LEN)
  		return;
  	if (is_multicast_ether_addr(da)) {
+diff --git a/wpa_supplicant/sme.h b/wpa_supplicant/sme.h
+index c871ccb30..77e988b67 100644
+--- a/wpa_supplicant/sme.h
++++ b/wpa_supplicant/sme.h
+@@ -32,7 +32,7 @@ void sme_event_unprot_disconnect(struct wpa_supplicant *wpa_s, const u8 *sa,
+ 				 const u8 *da, u16 reason_code);
+ void sme_event_ch_switch(struct wpa_supplicant *wpa_s);
+ void sme_sa_query_rx(struct wpa_supplicant *wpa_s, const u8 *da, const u8 *sa,
+-		     const u8 *data, size_t len, int freq);
++		     const u8 *data, size_t len, int link_id);
+ void sme_state_changed(struct wpa_supplicant *wpa_s);
+ void sme_clear_on_disassoc(struct wpa_supplicant *wpa_s);
+ void sme_deinit(struct wpa_supplicant *wpa_s);
+diff --git a/wpa_supplicant/twt.c b/wpa_supplicant/twt.c
+index 8ec2c85ac..423fd5ff5 100644
 --- a/wpa_supplicant/twt.c
 +++ b/wpa_supplicant/twt.c
-@@ -84,7 +84,7 @@ int wpas_twt_send_setup(struct wpa_suppl
+@@ -84,7 +84,7 @@ int wpas_twt_send_setup(struct wpa_supplicant *wpa_s, u8 dtok, int exponent,
  	wpabuf_put_le16(buf, mantissa); /* TWT Wake Interval Mantissa */
  	wpabuf_put_u8(buf, twt_channel); /* TWT Channel */
  
@@ -462,7 +512,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				wpa_s->own_addr, wpa_s->bssid,
  				wpabuf_head(buf), wpabuf_len(buf), 0) < 0) {
  		wpa_printf(MSG_DEBUG, "TWT: Failed to send TWT Setup Request");
-@@ -128,7 +128,7 @@ int wpas_twt_send_teardown(struct wpa_su
+@@ -128,7 +128,7 @@ int wpas_twt_send_teardown(struct wpa_supplicant *wpa_s, u8 flags)
  	wpabuf_put_u8(buf, S1G_ACT_TWT_TEARDOWN);
  	wpabuf_put_u8(buf, flags);
  
@@ -471,9 +521,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				wpa_s->own_addr, wpa_s->bssid,
  				wpabuf_head(buf), wpabuf_len(buf), 0) < 0) {
  		wpa_printf(MSG_DEBUG, "TWT: Failed to send TWT Teardown frame");
+diff --git a/wpa_supplicant/wmm_ac.c b/wpa_supplicant/wmm_ac.c
+index 37e2ed4e6..fc9df0bc3 100644
 --- a/wpa_supplicant/wmm_ac.c
 +++ b/wpa_supplicant/wmm_ac.c
-@@ -192,7 +192,7 @@ static int wmm_ac_send_addts_request(str
+@@ -192,7 +192,7 @@ static int wmm_ac_send_addts_request(struct wpa_supplicant *wpa_s,
  	wpabuf_put_u8(buf, 0); /* status code */
  	wpabuf_put_data(buf, &req->tspec, sizeof(req->tspec));
  
@@ -482,7 +534,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				wpa_s->own_addr, wpa_s->bssid,
  				wpabuf_head(buf), wpabuf_len(buf), 0);
  	if (ret) {
-@@ -226,7 +226,7 @@ static int wmm_ac_send_delts(struct wpa_
+@@ -226,7 +226,7 @@ static int wmm_ac_send_delts(struct wpa_supplicant *wpa_s,
  	wpabuf_put_u8(buf, 0); /* Status Code (not used) */
  	wpabuf_put_data(buf, tspec, sizeof(*tspec));
  
@@ -491,9 +543,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				  wpa_s->own_addr, wpa_s->bssid,
  				  wpabuf_head(buf), wpabuf_len(buf), 0);
  	if (ret)
+diff --git a/wpa_supplicant/wnm_sta.c b/wpa_supplicant/wnm_sta.c
+index 64949da05..e76b1487f 100644
 --- a/wpa_supplicant/wnm_sta.c
 +++ b/wpa_supplicant/wnm_sta.c
-@@ -57,6 +57,7 @@ int ieee802_11_send_wnmsleep_req(struct
+@@ -72,6 +72,7 @@ int ieee802_11_send_wnmsleep_req(struct wpa_supplicant *wpa_s,
  {
  	struct ieee80211_mgmt *mgmt;
  	int res;
@@ -501,7 +555,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	size_t len;
  	struct wnm_sleep_element *wnmsleep_ie;
  	u8 *wnmtfs_ie, *oci_ie;
-@@ -113,13 +114,17 @@ int ieee802_11_send_wnmsleep_req(struct
+@@ -128,13 +129,17 @@ int ieee802_11_send_wnmsleep_req(struct wpa_supplicant *wpa_s,
  	if (action == WNM_SLEEP_MODE_EXIT && wpa_sm_ocv_enabled(wpa_s->wpa)) {
  		struct wpa_channel_info ci;
  
@@ -520,7 +574,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef CONFIG_TESTING_OPTIONS
  		if (wpa_s->oci_freq_override_wnm_sleep) {
  			wpa_printf(MSG_INFO,
-@@ -186,10 +191,9 @@ int ieee802_11_send_wnmsleep_req(struct
+@@ -201,10 +206,9 @@ int ieee802_11_send_wnmsleep_req(struct wpa_supplicant *wpa_s,
  	len = 1 + sizeof(mgmt->u.action.u.wnm_sleep_req) + wnmsleep_ie_len +
  		wnmtfs_ie_len + oci_ie_len;
  
@@ -531,10 +585,10 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +	res = wpa_drv_send_action(wpa_s, freq, 0, wpa_s->bssid, wpa_s->own_addr,
 +				  wpa_s->bssid, &mgmt->u.action.category, len,
 +				  0);
- 	if (res < 0)
+ 	if (res < 0) {
  		wpa_printf(MSG_DEBUG, "Failed to send WNM-Sleep Request "
  			   "(action=%d, intval=%d)", action, intval);
-@@ -1058,7 +1062,7 @@ static int wnm_send_bss_transition_mgmt_
+@@ -1103,7 +1107,7 @@ static int wnm_send_bss_transition_mgmt_resp(
  	}
  #endif /* CONFIG_MBO */
  
@@ -543,7 +597,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				  wpa_s->bssid, wpa_s->own_addr, wpa_s->bssid,
  				  wpabuf_head_u8(buf), wpabuf_len(buf), 0);
  	if (res < 0) {
-@@ -1835,7 +1839,7 @@ int wnm_send_bss_transition_mgmt_query(s
+@@ -1885,7 +1889,7 @@ int wnm_send_bss_transition_mgmt_query(struct wpa_supplicant *wpa_s,
  		wpabuf_put(buf, ret);
  	}
  
@@ -552,7 +606,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				  wpa_s->bssid, wpa_s->own_addr, wpa_s->bssid,
  				  wpabuf_head_u8(buf), wpabuf_len(buf), 0);
  
-@@ -1991,7 +1995,7 @@ static void ieee802_11_rx_wnm_notif_req(
+@@ -2051,7 +2055,7 @@ static void ieee802_11_rx_wnm_notif_req(struct wpa_supplicant *wpa_s,
  
  static void ieee802_11_rx_wnm_coloc_intf_req(struct wpa_supplicant *wpa_s,
  					     const u8 *sa, const u8 *frm,
@@ -561,7 +615,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  {
  	u8 dialog_token, req_info, auto_report, timeout;
  
-@@ -2028,11 +2032,13 @@ static void ieee802_11_rx_wnm_coloc_intf
+@@ -2088,11 +2092,13 @@ static void ieee802_11_rx_wnm_coloc_intf_req(struct wpa_supplicant *wpa_s,
  	wpa_s->coloc_intf_dialog_token = dialog_token;
  	wpa_s->coloc_intf_auto_report = auto_report;
  	wpa_s->coloc_intf_timeout = timeout;
@@ -576,7 +630,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  {
  	const u8 *pos, *end;
  	u8 act;
-@@ -2070,7 +2076,7 @@ void ieee802_11_rx_wnm_action(struct wpa
+@@ -2130,7 +2136,7 @@ void ieee802_11_rx_wnm_action(struct wpa_supplicant *wpa_s,
  		break;
  	case WNM_COLLOCATED_INTERFERENCE_REQ:
  		ieee802_11_rx_wnm_coloc_intf_req(wpa_s, mgmt->sa, pos,
@@ -585,7 +639,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		break;
  	default:
  		wpa_printf(MSG_ERROR, "WNM: Unknown request");
-@@ -2083,11 +2089,21 @@ int wnm_send_coloc_intf_report(struct wp
+@@ -2143,11 +2149,21 @@ int wnm_send_coloc_intf_report(struct wpa_supplicant *wpa_s, u8 dialog_token,
  			       const struct wpabuf *elems)
  {
  	struct wpabuf *buf;
@@ -608,7 +662,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	wpa_printf(MSG_DEBUG, "WNM: Send Collocated Interference Report to "
  		   MACSTR " (dialog token %u)",
  		   MAC2STR(wpa_s->bssid), dialog_token);
-@@ -2101,8 +2117,8 @@ int wnm_send_coloc_intf_report(struct wp
+@@ -2161,8 +2177,8 @@ int wnm_send_coloc_intf_report(struct wpa_supplicant *wpa_s, u8 dialog_token,
  	wpabuf_put_u8(buf, dialog_token);
  	wpabuf_put_buf(buf, elems);
  
@@ -619,26 +673,25 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				  wpabuf_head_u8(buf), wpabuf_len(buf), 0);
  	wpabuf_free(buf);
  	return ret;
---- a/wpa_supplicant/wpas_glue.c
-+++ b/wpa_supplicant/wpas_glue.c
-@@ -741,11 +741,9 @@ static int wpa_supplicant_send_ft_action
- 	pos += ETH_ALEN;
- 	os_memcpy(pos, ies, ies_len);
+diff --git a/wpa_supplicant/wnm_sta.h b/wpa_supplicant/wnm_sta.h
+index 358a0f4f3..acfe134c1 100644
+--- a/wpa_supplicant/wnm_sta.h
++++ b/wpa_supplicant/wnm_sta.h
+@@ -59,7 +59,8 @@ int ieee802_11_send_wnmsleep_req(struct wpa_supplicant *wpa_s,
+ 				 u8 action, u16 intval, struct wpabuf *tfs_req);
  
--	ret = wpa_drv_send_action(wpa_s,
--				  wpas_ap_action_freq(
--					wpa_s, wpa_sm_ocv_enabled(wpa_s->wpa)),
--				  0, wpa_s->bssid, wpa_s->own_addr,
--				  wpa_s->bssid, data, data_len, 0);
-+	ret = wpa_drv_send_action(wpa_s, wpas_ap_action_freq(wpa_s), 0,
-+				  wpa_s->bssid, wpa_s->own_addr, wpa_s->bssid,
-+				  data, data_len, 0);
- 	os_free(data);
+ void ieee802_11_rx_wnm_action(struct wpa_supplicant *wpa_s,
+-			      const struct ieee80211_mgmt *mgmt, size_t len);
++			      const struct ieee80211_mgmt *mgmt, size_t len,
++			      int link_id);
  
- 	return ret;
+ int wnm_send_bss_transition_mgmt_query(struct wpa_supplicant *wpa_s,
+ 				       u8 query_reason,
+diff --git a/wpa_supplicant/wpa_supplicant.c b/wpa_supplicant/wpa_supplicant.c
+index a7c401efb..015add420 100644
 --- a/wpa_supplicant/wpa_supplicant.c
 +++ b/wpa_supplicant/wpa_supplicant.c
-@@ -591,7 +591,7 @@ static void wpas_wfa_capab_tx(void *eloo
+@@ -639,7 +639,7 @@ static void wpas_wfa_capab_tx(void *eloop_ctx, void *timeout_ctx)
  	wpabuf_free(attr);
  
  	wpa_printf(MSG_DEBUG, "WFA: Send WFA Capabilities frame");
@@ -647,7 +700,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				wpa_s->bssid, wpa_s->own_addr, wpa_s->bssid,
  				wpabuf_head(buf), wpabuf_len(buf), 0) < 0)
  		wpa_printf(MSG_DEBUG,
-@@ -10321,28 +10321,85 @@ wpa_drv_get_scan_results(struct wpa_supp
+@@ -10423,28 +10423,85 @@ wpa_drv_get_scan_results(struct wpa_supplicant *wpa_s, const u8 *bssid)
  }
  
  
@@ -665,7 +718,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +
 +
  bool wpas_ap_link_address(struct wpa_supplicant *wpa_s, const u8 *addr)
- {
++{
 +	return wpas_ap_link_id_by_bssid(wpa_s, addr) >= 0;
 +}
 +
@@ -680,7 +733,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 + * and an OCI must name the channel of the link that sends the frame */
 +int wpas_ap_oci_channel_info(struct wpa_supplicant *wpa_s,
 +			     struct wpa_channel_info *ci)
-+{
+ {
  	int i;
  
  	if (!wpa_s->valid_links)
@@ -741,9 +794,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
+diff --git a/wpa_supplicant/wpa_supplicant_i.h b/wpa_supplicant/wpa_supplicant_i.h
+index 0c95084d9..6d9c97497 100644
 --- a/wpa_supplicant/wpa_supplicant_i.h
 +++ b/wpa_supplicant/wpa_supplicant_i.h
-@@ -491,8 +491,8 @@ struct rrm_data {
+@@ -496,8 +496,8 @@ struct rrm_data {
  	/* destination address of the current radio measurement request */
  	u8 dst_addr[ETH_ALEN];
  
@@ -754,7 +809,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  };
  
  enum wpa_supplicant_test_failure {
-@@ -1416,6 +1416,7 @@ struct wpa_supplicant {
+@@ -1427,6 +1427,7 @@ struct wpa_supplicant {
  	u8 coloc_intf_dialog_token;
  	u8 coloc_intf_auto_report;
  	u8 coloc_intf_timeout;
@@ -762,7 +817,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef CONFIG_MBO
  	unsigned int wnm_mbo_trans_reason_present:1;
  	u8 wnm_mbo_transition_reason;
-@@ -1670,7 +1671,7 @@ struct wpa_supplicant {
+@@ -1681,7 +1682,7 @@ struct wpa_supplicant {
  	struct dl_list active_scs_ids;
  	bool ongoing_scs_req;
  	u8 dscp_req_dialog_token;
@@ -771,7 +826,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	u8 dscp_query_dialog_token;
  	unsigned int enable_dscp_policy_capa:1;
  	unsigned int connection_dscp:1;
-@@ -1958,7 +1959,7 @@ int wpas_rrm_send_neighbor_rep_request(s
+@@ -1969,7 +1970,7 @@ int wpas_rrm_send_neighbor_rep_request(struct wpa_supplicant *wpa_s,
  void wpas_rrm_handle_radio_measurement_request(struct wpa_supplicant *wpa_s,
  					       const u8 *src, const u8 *dst,
  					       const u8 *frame, size_t len,
@@ -780,7 +835,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void wpas_rrm_handle_link_measurement_request(struct wpa_supplicant *wpa_s,
  					      const u8 *src,
  					      const u8 *frame, size_t len,
-@@ -2187,7 +2188,7 @@ void wpas_scs_deinit(struct wpa_supplica
+@@ -2198,7 +2199,7 @@ void wpas_scs_deinit(struct wpa_supplicant *wpa_s);
  void wpas_handle_qos_mgmt_recv_action(struct wpa_supplicant *wpa_s,
  				      const u8 *dst, const u8 *src,
  				      const u8 *buf, size_t len,
@@ -789,7 +844,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void wpas_dscp_deinit(struct wpa_supplicant *wpa_s);
  int wpas_send_dscp_response(struct wpa_supplicant *wpa_s,
  			    struct dscp_resp_data *resp_data);
-@@ -2223,7 +2224,12 @@ bool wpas_is_6ghz_supported(struct wpa_s
+@@ -2234,7 +2235,12 @@ bool wpas_is_6ghz_supported(struct wpa_supplicant *wpa_s, bool only_enabled);
  
  bool wpa_is_non_eht_scs_traffic_desc_supported(struct wpa_bss *bss);
  bool wpas_ap_link_address(struct wpa_supplicant *wpa_s, const u8 *addr);
@@ -803,47 +858,22 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  bool wpas_ap_supports_rsn_overriding(struct wpa_supplicant *wpa_s,
  				     struct wpa_bss *bss);
  bool wpas_ap_supports_rsn_overriding_2(struct wpa_supplicant *wpa_s,
---- a/tests/fuzzing/wnm/wnm.c
-+++ b/tests/fuzzing/wnm/wnm.c
-@@ -40,7 +40,7 @@ static void test_send_wnm(void *eloop_da
- 	wpa_hexdump(MSG_MSGDUMP, "fuzzer - WNM", ctx->data, ctx->data_len);
+diff --git a/wpa_supplicant/wpas_glue.c b/wpa_supplicant/wpas_glue.c
+index da73482ef..1d9217825 100644
+--- a/wpa_supplicant/wpas_glue.c
++++ b/wpa_supplicant/wpas_glue.c
+@@ -751,11 +751,9 @@ static int wpa_supplicant_send_ft_action(void *ctx, u8 action,
+ 	pos += ETH_ALEN;
+ 	os_memcpy(pos, ies, ies_len);
  
- 	mgmt = (const struct ieee80211_mgmt *) ctx->data;
--	ieee802_11_rx_wnm_action(&ctx->wpa_s, mgmt, ctx->data_len);
-+	ieee802_11_rx_wnm_action(&ctx->wpa_s, mgmt, ctx->data_len, -1);
+-	ret = wpa_drv_send_action(wpa_s,
+-				  wpas_ap_action_freq(
+-					wpa_s, wpa_sm_ocv_enabled(wpa_s->wpa)),
+-				  0, wpa_s->bssid, wpa_s->own_addr,
+-				  wpa_s->bssid, data, data_len, 0);
++	ret = wpa_drv_send_action(wpa_s, wpas_ap_action_freq(wpa_s), 0,
++				  wpa_s->bssid, wpa_s->own_addr, wpa_s->bssid,
++				  data, data_len, 0);
+ 	os_free(data);
  
- 	eloop_terminate();
- }
---- a/wpa_supplicant/wnm_sta.h
-+++ b/wpa_supplicant/wnm_sta.h
-@@ -59,7 +59,8 @@ int ieee802_11_send_wnmsleep_req(struct
- 				 u8 action, u16 intval, struct wpabuf *tfs_req);
- 
- void ieee802_11_rx_wnm_action(struct wpa_supplicant *wpa_s,
--			      const struct ieee80211_mgmt *mgmt, size_t len);
-+			      const struct ieee80211_mgmt *mgmt, size_t len,
-+			      int link_id);
- 
- int wnm_send_bss_transition_mgmt_query(struct wpa_supplicant *wpa_s,
- 				       u8 query_reason,
---- a/wpa_supplicant/sme.h
-+++ b/wpa_supplicant/sme.h
-@@ -32,7 +32,7 @@ void sme_event_unprot_disconnect(struct
- 				 const u8 *da, u16 reason_code);
- void sme_event_ch_switch(struct wpa_supplicant *wpa_s);
- void sme_sa_query_rx(struct wpa_supplicant *wpa_s, const u8 *da, const u8 *sa,
--		     const u8 *data, size_t len, int freq);
-+		     const u8 *data, size_t len, int link_id);
- void sme_state_changed(struct wpa_supplicant *wpa_s);
- void sme_clear_on_disassoc(struct wpa_supplicant *wpa_s);
- void sme_deinit(struct wpa_supplicant *wpa_s);
---- a/wpa_supplicant/ctrl_iface.c
-+++ b/wpa_supplicant/ctrl_iface.c
-@@ -9820,6 +9820,7 @@ static int wpas_ctrl_iface_mgmt_rx_proce
- 	}
- 
- 	os_memset(&event, 0, sizeof(event));
-+	event.rx_mgmt.link_id = -1;
- 	event.rx_mgmt.freq = freq;
- 	event.rx_mgmt.frame = buf;
- 	event.rx_mgmt.frame_len = len;
+ 	return ret;

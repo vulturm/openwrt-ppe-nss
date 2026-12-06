@@ -16,9 +16,11 @@ hostapd_drv_sta_deauth() does.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/ap_drv_ops.c b/src/ap/ap_drv_ops.c
+index 6b03f8611..771a72266 100644
 --- a/src/ap/ap_drv_ops.c
 +++ b/src/ap/ap_drv_ops.c
-@@ -931,10 +931,9 @@ int hostapd_drv_sta_disassoc(struct host
+@@ -931,10 +931,9 @@ int hostapd_drv_sta_disassoc(struct hostapd_data *hapd,
  	if (hapd->conf->mld_ap) {
  		struct sta_info *sta = ap_get_sta(hapd, addr);
  

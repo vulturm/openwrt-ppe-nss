@@ -17,9 +17,11 @@ defconfig: entry after CONFIG_AFC.
 
 Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 ---
+diff --git a/hostapd/Android.mk b/hostapd/Android.mk
+index bff81cac4..f3f4b8072 100644
 --- a/hostapd/Android.mk
 +++ b/hostapd/Android.mk
-@@ -1161,6 +1161,11 @@ L_CFLAGS += -DCONFIG_PROCESS_COORDINATIO
+@@ -1161,6 +1161,11 @@ L_CFLAGS += -DCONFIG_PROCESS_COORDINATION
  OBJS += src/common/proc_coord.c
  endif
  
@@ -31,6 +33,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  OBJS_c = hostapd_cli.c
  OBJS_c += src/common/wpa_ctrl.c
  OBJS_c += src/utils/os_$(CONFIG_OS).c
+diff --git a/hostapd/Makefile b/hostapd/Makefile
+index 86e22c068..4196f1416 100644
 --- a/hostapd/Makefile
 +++ b/hostapd/Makefile
 @@ -1398,6 +1398,11 @@ OBJS += ../src/ap/ndisc_snoop.o
@@ -45,6 +49,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  OBJS += ../src/drivers/driver_common.o
  
  ifdef CONFIG_WPA_CLI_EDIT
+diff --git a/hostapd/defconfig b/hostapd/defconfig
+index caf0315b2..f0313942b 100644
 --- a/hostapd/defconfig
 +++ b/hostapd/defconfig
 @@ -442,3 +442,9 @@ CONFIG_DPP2=y
@@ -57,6 +63,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 +# used as part of Robust AV Streaming. At present, this enables DSCP Policy
 +# capability handling in hostapd.
 +#CONFIG_ROBUST_AV=y
+diff --git a/src/ap/Makefile b/src/ap/Makefile
+index a7513ecfb..900d71487 100644
 --- a/src/ap/Makefile
 +++ b/src/ap/Makefile
 @@ -12,6 +12,7 @@ CFLAGS += -DCONFIG_WPS
@@ -75,6 +83,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  	rrm.o \
  	sta_info.o \
  	tkip_countermeasures.o \
+diff --git a/src/ap/ieee802_11_shared.c b/src/ap/ieee802_11_shared.c
+index ebd2f2e44..63832ebc4 100644
 --- a/src/ap/ieee802_11_shared.c
 +++ b/src/ap/ieee802_11_shared.c
 @@ -18,6 +18,7 @@
@@ -85,7 +95,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  #include "ieee802_11.h"
  
  
-@@ -1330,6 +1331,9 @@ void hostapd_wfa_capab(struct hostapd_da
+@@ -1354,6 +1355,9 @@ void hostapd_wfa_capab(struct hostapd_data *hapd, struct sta_info *sta,
  	capab_len = *pos++;
  	if (capab_len > end - pos)
  		return;
@@ -95,6 +105,9 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  	pos += capab_len; /* skip the Capabilities field */
  
  	/* Wi-Fi Alliance Capabilities attributes use a header that is similar
+diff --git a/src/ap/robust_av.c b/src/ap/robust_av.c
+new file mode 100644
+index 000000000..2740716a3
 --- /dev/null
 +++ b/src/ap/robust_av.c
 @@ -0,0 +1,44 @@
@@ -142,6 +155,9 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 +			   " supports DSCP Policy", MAC2STR(sta->addr));
 +	}
 +}
+diff --git a/src/ap/robust_av.h b/src/ap/robust_av.h
+new file mode 100644
+index 000000000..719caf7f7
 --- /dev/null
 +++ b/src/ap/robust_av.h
 @@ -0,0 +1,32 @@
@@ -177,9 +193,11 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 +#endif /* CONFIG_ROBUST_AV */
 +
 +#endif /* ROBUST_AV_H */
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 39dff4451..df4ed15da 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -46,6 +46,7 @@
+@@ -45,6 +45,7 @@
  #define WLAN_STA_6GHZ BIT(25)
  #define WLAN_STA_PENDING_PASN_FILS_ERP BIT(26)
  #define WLAN_STA_EHT BIT(27)
@@ -187,6 +205,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  #define WLAN_STA_PENDING_DISASSOC_CB BIT(29)
  #define WLAN_STA_PENDING_DEAUTH_CB BIT(30)
  #define WLAN_STA_NONERP BIT(31)
+diff --git a/wpa_supplicant/Android.mk b/wpa_supplicant/Android.mk
+index cbb839780..08d0b0f8a 100644
 --- a/wpa_supplicant/Android.mk
 +++ b/wpa_supplicant/Android.mk
 @@ -1078,6 +1078,11 @@ OBJS += src/ap/acs.c
@@ -201,6 +221,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  ifdef CONFIG_PCSC
  # PC/SC interface for smartcards (USIM, GSM SIM)
  L_CFLAGS += -DPCSC_FUNCS -I/usr/include/PCSC
+diff --git a/wpa_supplicant/Makefile b/wpa_supplicant/Makefile
+index 3dc39a1c6..2d57456fd 100644
 --- a/wpa_supplicant/Makefile
 +++ b/wpa_supplicant/Makefile
 @@ -1099,6 +1099,10 @@ ifdef CONFIG_UCODE

@@ -14,9 +14,11 @@ failure like a failed TX status.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/dpp_hostapd.c b/src/ap/dpp_hostapd.c
+index e555fde2a..157597fd0 100644
 --- a/src/ap/dpp_hostapd.c
 +++ b/src/ap/dpp_hostapd.c
-@@ -3654,8 +3654,16 @@ static void hostapd_dpp_chirp_start(stru
+@@ -3664,8 +3664,16 @@ static void hostapd_dpp_chirp_start(struct hostapd_data *hapd)
  		MAC2STR(broadcast), hapd->dpp_chirp_freq, type);
  	if (hostapd_drv_send_action(
  		    hapd, hapd->dpp_chirp_freq, 2000, broadcast,
@@ -35,9 +37,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  				   hapd, NULL) < 0)
  		hostapd_dpp_chirp_stop(hapd);
  }
+diff --git a/wpa_supplicant/dpp_supplicant.c b/wpa_supplicant/dpp_supplicant.c
+index 349eef5ed..170adfd1d 100644
 --- a/wpa_supplicant/dpp_supplicant.c
 +++ b/wpa_supplicant/dpp_supplicant.c
-@@ -5136,7 +5136,10 @@ static void wpas_dpp_chirp_start(struct
+@@ -5153,7 +5153,10 @@ static void wpas_dpp_chirp_start(struct wpa_supplicant *wpa_s)
  		    wpa_s->own_addr, broadcast,
  		    wpabuf_head(msg), wpabuf_len(msg),
  		    2000, wpas_dpp_chirp_tx_status, 0) < 0)

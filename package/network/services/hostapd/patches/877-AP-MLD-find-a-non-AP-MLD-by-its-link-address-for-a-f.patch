@@ -19,9 +19,11 @@ frame.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 116398145..67b67b08a 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -9621,6 +9621,12 @@ void ieee802_11_rx_from_unknown(struct h
+@@ -9697,6 +9697,12 @@ void ieee802_11_rx_from_unknown(struct hostapd_data *hapd, const u8 *src,
  	struct sta_info *sta;
  
  	sta = ap_get_sta(hapd, src);

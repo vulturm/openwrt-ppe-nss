@@ -35,9 +35,11 @@ machine to free.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/accounting.c b/src/ap/accounting.c
+index 1cd0b83e2..7ca8aaa2c 100644
 --- a/src/ap/accounting.c
 +++ b/src/ap/accounting.c
-@@ -572,6 +572,38 @@ void accounting_mld_first_bss_moved(stru
+@@ -572,6 +572,38 @@ void accounting_mld_first_bss_moved(struct hostapd_data *old,
  						   accounting_interim_error_cb,
  						   first);
  }
@@ -76,9 +78,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_IEEE80211BE */
  
  
+diff --git a/src/ap/accounting.h b/src/ap/accounting.h
+index bf5803525..662612135 100644
 --- a/src/ap/accounting.h
 +++ b/src/ap/accounting.h
-@@ -39,6 +39,13 @@ static inline void accounting_mld_first_
+@@ -39,6 +39,13 @@ static inline void accounting_mld_first_bss_moved(struct hostapd_data *old,
  						  struct hostapd_data *first)
  {
  }
@@ -92,7 +96,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #else /* CONFIG_NO_ACCOUNTING */
  int accounting_sta_get_id(struct hostapd_data *hapd, struct sta_info *sta);
  void accounting_sta_start(struct hostapd_data *hapd, struct sta_info *sta);
-@@ -47,6 +54,9 @@ int accounting_init(struct hostapd_data
+@@ -47,6 +54,9 @@ int accounting_init(struct hostapd_data *hapd);
  void accounting_deinit(struct hostapd_data *hapd);
  void accounting_mld_first_bss_moved(struct hostapd_data *old,
  				    struct hostapd_data *first);
@@ -102,6 +106,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_NO_ACCOUNTING */
  
  #endif /* ACCOUNTING_H */
+diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
+index 73ec0346f..38f83ab28 100644
 --- a/src/ap/ieee802_11_eht.c
 +++ b/src/ap/ieee802_11_eht.c
 @@ -18,6 +18,8 @@
@@ -113,7 +119,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  
  static u16 ieee80211_eht_ppet_size(u16 ppe_thres_hdr, const u8 *phy_cap_info)
-@@ -1651,7 +1653,8 @@ static void hostapd_ml_reconf_adds_rever
+@@ -1666,7 +1668,8 @@ static void hostapd_ml_reconf_adds_revert(struct hostapd_data *hapd,
  
  
  /* Makes the STA of the non-AP MLD on link_id its association STA, which takes
@@ -123,7 +129,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  struct sta_info * hostapd_ml_move_assoc_sta(struct hostapd_data *hapd,
  					    struct sta_info *sta, u8 link_id,
  					    struct hostapd_data **assoc_hapd)
-@@ -1675,6 +1678,8 @@ struct sta_info * hostapd_ml_move_assoc_
+@@ -1690,6 +1693,8 @@ struct sta_info * hostapd_ml_move_assoc_sta(struct hostapd_data *hapd,
  	wpa_reset_assoc_sm_info(assoc_sta->wpa_sm, (*assoc_hapd)->wpa_auth,
  				link_id);
  	ap_sta_move_session_timeouts(hapd, sta, *assoc_hapd, assoc_sta);
@@ -132,9 +138,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef CONFIG_ROBUST_AV
  	os_memcpy(assoc_sta->scs_active, sta->scs_active,
  		  sizeof(sta->scs_active));
+diff --git a/src/ap/ieee802_1x.c b/src/ap/ieee802_1x.c
+index 274ede060..5c1d1f6e5 100644
 --- a/src/ap/ieee802_1x.c
 +++ b/src/ap/ieee802_1x.c
-@@ -1550,6 +1550,30 @@ void ieee802_1x_free_station(struct host
+@@ -1555,6 +1555,30 @@ void ieee802_1x_free_station(struct hostapd_data *hapd, struct sta_info *sta)
  }
  
  
@@ -165,9 +173,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifndef CONFIG_NO_RADIUS
  static void ieee802_1x_decapsulate_radius(struct hostapd_data *hapd,
  					  struct sta_info *sta)
+diff --git a/src/ap/ieee802_1x.h b/src/ap/ieee802_1x.h
+index a897d04ca..dea55d245 100644
 --- a/src/ap/ieee802_1x.h
 +++ b/src/ap/ieee802_1x.h
-@@ -22,6 +22,8 @@ void ieee802_1x_receive(struct hostapd_d
+@@ -22,6 +22,8 @@ void ieee802_1x_receive(struct hostapd_data *hapd, const u8 *sa, const u8 *buf,
  			size_t len, enum frame_encryption encrypted);
  void ieee802_1x_new_station(struct hostapd_data *hapd, struct sta_info *sta);
  void ieee802_1x_free_station(struct hostapd_data *hapd, struct sta_info *sta);
@@ -176,9 +186,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  void ieee802_1x_abort_auth(struct hostapd_data *hapd, struct sta_info *sta);
  void ieee802_1x_set_sta_authorized(struct hostapd_data *hapd,
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index 162950909..2e44ab16f 100644
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -1070,10 +1070,10 @@ void ap_sta_session_warning_timeout(stru
+@@ -1054,10 +1054,10 @@ void ap_sta_session_warning_timeout(struct hostapd_data *hapd,
  
  
  #ifdef CONFIG_IEEE80211BE
@@ -193,9 +205,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  {
  	struct os_reltime remaining;
  
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 6d28afb68..70f434968 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -451,6 +451,10 @@ void ap_sta_no_session_timeout(struct ho
+@@ -444,6 +444,10 @@ void ap_sta_no_session_timeout(struct hostapd_data *hapd,
  			       struct sta_info *sta);
  void ap_sta_session_warning_timeout(struct hostapd_data *hapd,
  				    struct sta_info *sta, int warning_time);

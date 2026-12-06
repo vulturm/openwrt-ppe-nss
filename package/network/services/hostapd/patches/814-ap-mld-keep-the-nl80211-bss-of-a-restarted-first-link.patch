@@ -21,9 +21,11 @@ handles this as it handles the first ADD_LINK on a new interface.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ap_drv_ops.h b/src/ap/ap_drv_ops.h
+index 5ababe9c8..8c5406ccf 100644
 --- a/src/ap/ap_drv_ops.h
 +++ b/src/ap/ap_drv_ops.h
-@@ -489,6 +489,16 @@ static inline int hostapd_drv_link_add(s
+@@ -489,6 +489,16 @@ static inline int hostapd_drv_link_add(struct hostapd_data *hapd,
  
  }
  
@@ -40,9 +42,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static inline int hostapd_drv_link_sta_remove(struct hostapd_data *hapd,
  					      const u8 *addr)
  {
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 7b7f93ae5..acf850f3c 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -2278,6 +2278,12 @@ int hostapd_setup_bss(struct hostapd_dat
+@@ -2278,6 +2278,12 @@ int hostapd_setup_bss(struct hostapd_data *hapd, bool first,
  					   hapd->mld_link_id, hapd->conf->iface);
  				goto setup_mld;
  			}
@@ -55,7 +59,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			use_existing = true;
  		}
  #endif /* CONFIG_IEEE80211BE */
-@@ -2294,6 +2300,9 @@ int hostapd_setup_bss(struct hostapd_dat
+@@ -2294,6 +2300,9 @@ int hostapd_setup_bss(struct hostapd_data *hapd, bool first,
  			return -1;
  		}
  
@@ -65,12 +69,15 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		if (!addr)
  			os_memcpy(hapd->own_addr, if_addr, ETH_ALEN);
  
+diff --git a/src/drivers/driver.h b/src/drivers/driver.h
+index 173d7a40b..27e65fb4e 100644
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
 @@ -5783,6 +5783,17 @@ struct wpa_driver_ops {
+ 	 */
  	bool (*is_drv_shared)(void *priv, int link_id);
  
- 	/**
++	/**
 +	 * link_remove_keep_bss - Remove a link and keep the AP BSS
 +	 * @priv: Private driver interface data
 +	 * @link_id: Valid link ID to remove
@@ -81,13 +88,14 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +	 */
 +	int (*link_remove_keep_bss)(void *priv, u8 link_id);
 +
-+	/**
+ 	/**
  	 * link_sta_remove - Remove a link STA from an MLD STA
  	 * @priv: Private driver interface data
- 	 * @link_id: The link ID which the link STA is using
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index a69f7a848..4c415d7b9 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -10631,6 +10631,28 @@ static void nl80211_remove_links(struct
+@@ -10646,6 +10646,28 @@ static void nl80211_remove_links(struct i802_bss *bss)
  }
  
  
@@ -116,7 +124,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static int wpa_driver_nl80211_deinit_ap(void *priv)
  {
  	struct i802_bss *bss = priv;
-@@ -11958,7 +11980,6 @@ static int driver_nl80211_link_remove(vo
+@@ -11977,7 +11999,6 @@ static int driver_nl80211_link_remove(void *priv, enum wpa_driver_if_type type,
  				      const char *ifname, u8 link_id)
  {
  	struct i802_bss *bss = priv;
@@ -124,7 +132,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	int ret;
  
  	if (type == WPA_IF_AP_VLAN)
-@@ -11971,16 +11992,7 @@ static int driver_nl80211_link_remove(vo
+@@ -11990,16 +12011,7 @@ static int driver_nl80211_link_remove(void *priv, enum wpa_driver_if_type type,
  		   "nl80211: Teardown AP(%s) link %d (type=%d ifname=%s links=0x%x)",
  		   bss->ifname, link_id, type, ifname, bss->valid_links);
  
@@ -142,7 +150,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	if (!bss->valid_links) {
  		void *ctx = bss->ctx;
-@@ -11999,6 +12011,18 @@ static int driver_nl80211_link_remove(vo
+@@ -12018,6 +12030,18 @@ static int driver_nl80211_link_remove(void *priv, enum wpa_driver_if_type type,
  }
  
  
@@ -161,7 +169,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static bool nl80211_is_drv_shared(void *priv, int link_id)
  {
  	struct i802_bss *bss = priv;
-@@ -17061,6 +17085,7 @@ const struct wpa_driver_ops wpa_driver_n
+@@ -17080,6 +17104,7 @@ const struct wpa_driver_ops wpa_driver_nl80211_ops = {
  	.is_drv_shared = nl80211_is_drv_shared,
  	.link_sta_remove = wpa_driver_nl80211_link_sta_remove,
  	.can_share_drv = wpa_driver_nl80211_can_share_drv,

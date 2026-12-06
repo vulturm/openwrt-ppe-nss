@@ -20,9 +20,11 @@ driver defect stays visible.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index 4c415d7b9..baff7c3ea 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -384,6 +384,15 @@ static int error_handler(struct sockaddr
+@@ -384,6 +384,15 @@ static int error_handler(struct sockaddr_nl *nla, struct nlmsgerr *err,
  	int rem;
  
  	err_args->err = err->error;

@@ -16,9 +16,11 @@ and for the STA profile of an added link, and add it there where the
 association uses radio measurement.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
+diff --git a/wpa_supplicant/ctrl_iface.c b/wpa_supplicant/ctrl_iface.c
+index 1b86a97a8..0eb8561de 100644
 --- a/wpa_supplicant/ctrl_iface.c
 +++ b/wpa_supplicant/ctrl_iface.c
-@@ -12673,7 +12673,8 @@ wpa_supplicant_ctrl_iface_setup_link_rec
+@@ -12684,7 +12684,8 @@ wpa_supplicant_ctrl_iface_setup_link_reconfig(struct wpa_supplicant *wpa_s,
  	const char *pos, *add_pos, *dlt_pos;
  	struct wpa_mlo_reconfig_info info;
  	struct wpa_ssid *ssid = wpa_s->current_ssid;
@@ -28,7 +30,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	int link_id;
  
  	add_pos = os_strstr(cmd, "add=");
-@@ -12742,12 +12743,25 @@ wpa_supplicant_ctrl_iface_setup_link_rec
+@@ -12753,12 +12754,25 @@ wpa_supplicant_ctrl_iface_setup_link_reconfig(struct wpa_supplicant *wpa_s,
  		} while (pos && pos != add_pos);
  	}
  
@@ -58,12 +60,15 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	}
  
  	return wpa_drv_setup_link_reconfig(wpa_s, &info);
+diff --git a/wpa_supplicant/rrm.c b/wpa_supplicant/rrm.c
+index 27920b70a..34c9e2f1e 100644
 --- a/wpa_supplicant/rrm.c
 +++ b/wpa_supplicant/rrm.c
-@@ -54,6 +54,39 @@ void wpas_rrm_reset(struct wpa_supplican
+@@ -53,6 +53,39 @@ void wpas_rrm_reset(struct wpa_supplicant *wpa_s)
+ }
  
  
- /*
++/*
 + * wpas_rrm_build_capab_ie - Build the RM Enabled Capabilities element
 + * @wpa_s: Pointer to wpa_supplicant
 + * @buf: Buffer for the element
@@ -96,13 +101,14 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +}
 +
 +
-+/*
+ /*
   * wpas_rrm_process_neighbor_rep - Handle incoming neighbor report
   * @wpa_s: Pointer to wpa_supplicant
-  * @da: DA of the received frame
+diff --git a/wpa_supplicant/sme.c b/wpa_supplicant/sme.c
+index d78f5e692..2271f74c5 100644
 --- a/wpa_supplicant/sme.c
 +++ b/wpa_supplicant/sme.c
-@@ -705,8 +705,7 @@ sme_build_802_1x_auth_request(struct wpa
+@@ -705,8 +705,7 @@ sme_build_802_1x_auth_request(struct wpa_supplicant *wpa_s,
  static void sme_auth_handle_rrm(struct wpa_supplicant *wpa_s,
  				struct wpa_bss *bss)
  {
@@ -112,7 +118,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	const u8 *rrm_ie;
  
  	wpa_s->rrm.rrm_used = 0;
-@@ -730,31 +729,17 @@ static void sme_auth_handle_rrm(struct w
+@@ -730,31 +729,17 @@ static void sme_auth_handle_rrm(struct wpa_supplicant *wpa_s,
  		return;
  	}
  
@@ -149,9 +155,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	wpa_s->rrm.rrm_used = 1;
  }
  
+diff --git a/wpa_supplicant/wpa_supplicant_i.h b/wpa_supplicant/wpa_supplicant_i.h
+index 1bf7d1c08..022c8c2d9 100644
 --- a/wpa_supplicant/wpa_supplicant_i.h
 +++ b/wpa_supplicant/wpa_supplicant_i.h
-@@ -1943,6 +1943,8 @@ int wpas_twt_send_setup(struct wpa_suppl
+@@ -1954,6 +1954,8 @@ int wpas_twt_send_setup(struct wpa_supplicant *wpa_s, u8 dtok, int exponent,
  int wpas_twt_send_teardown(struct wpa_supplicant *wpa_s, u8 flags);
  
  void wpas_rrm_reset(struct wpa_supplicant *wpa_s);

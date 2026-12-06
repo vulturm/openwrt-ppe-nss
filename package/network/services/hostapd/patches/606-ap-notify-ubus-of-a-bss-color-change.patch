@@ -24,9 +24,11 @@ Send the bss-color-change ubus notification:
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/drv_callbacks.c b/src/ap/drv_callbacks.c
+index df48a4dc8..88fdda3c9 100644
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -2577,6 +2577,8 @@ static void hostapd_event_color_change(s
+@@ -2578,6 +2578,8 @@ static void hostapd_event_color_change(struct hostapd_data *hapd, bool success)
  			hostapd_cleanup_cca_params(bss);
  		}
  	}
@@ -35,9 +37,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  #endif  /* CONFIG_IEEE80211AX */
  
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 84ad19f91..fe4728df1 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -5586,10 +5586,12 @@ void hostapd_switch_color_timeout_handle
+@@ -5586,10 +5586,12 @@ void hostapd_switch_color_timeout_handler(void *eloop_data, void *user_ctx)
  		hapd->iface->conf->he_op.he_bss_color = os_random() % 63 + 1;
  		for (b = 0; b < hapd->iface->num_bss; b++)
  			ieee802_11_set_beacon(hapd->iface->bss[b]);
@@ -50,7 +54,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
-@@ -5662,7 +5664,11 @@ static void hostapd_bss_colors_in_use_ag
+@@ -5662,7 +5664,11 @@ static void hostapd_bss_colors_in_use_age(struct hostapd_iface *iface,
  				       hostapd_bss_colors_in_use_timeout,
  				       iface, NULL);
  

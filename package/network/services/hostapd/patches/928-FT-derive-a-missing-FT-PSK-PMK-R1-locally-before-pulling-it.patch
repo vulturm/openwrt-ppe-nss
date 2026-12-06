@@ -8,9 +8,11 @@ PMK-R1 can still be derived from the PSK and the R0KH-ID the station
 sends, as ft_psk_generate_local=1 does, so try that before the pull.
 Keys are still stored and pushed, so peers that pull keep working.
 ---
---- a/src/ap/wpa_auth_ft.c	2026-11-29 17:39:29.632159803 +0200
-+++ b/src/ap/wpa_auth_ft.c	2026-11-29 17:39:29.654642590 +0200
-@@ -3271,6 +3271,20 @@
+diff --git a/src/ap/wpa_auth_ft.c b/src/ap/wpa_auth_ft.c
+index e31f3a2fa..fc67ae68a 100644
+--- a/src/ap/wpa_auth_ft.c
++++ b/src/ap/wpa_auth_ft.c
+@@ -3374,6 +3374,20 @@ static int wpa_ft_process_auth_req(struct wpa_state_machine *sm,
  		goto pmk_r1_derived;
  	}
  
