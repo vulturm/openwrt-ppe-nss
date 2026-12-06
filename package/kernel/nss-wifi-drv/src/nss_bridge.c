@@ -67,9 +67,10 @@ struct nss_br_conn {
 	struct nf_conn *ct;
 	struct nss_flow_br_dir dir[IP_CT_DIR_MAX];
 	int ifindex[IP_CT_DIR_MAX];
-	int br_ifindex[IP_CT_DIR_MAX];
+	int br_ifindex[IP_CT_DIR_MAX];	/* the bridge ifindex[] is a port of */
 	u8 smac[IP_CT_DIR_MAX][ETH_ALEN];
 	u8 seen;
+	u8 behind;		/* directions nss_br_resolve() moved to a port */
 	u8 state;
 	bool moved;
 	u32 priority;
@@ -184,7 +185,8 @@ static int nss_br_check(struct sk_buff *skb, const struct nf_conn *ct,
 		return NSS_BR_PORT;
 	}
 	/* The bridge forwards no more than the port takes, and a VLAN port
-	 * may take less than the device under it.
+	 * may take less than the device under it. A port behind a bridge is
+	 * bounded the same way once nss_br_resolve() finds it.
 	 */
 	in->mtu = min(in->mtu, state->in->mtu);
 
@@ -362,7 +364,10 @@ static bool nss_br_resolve(struct nss_br_conn *e)
 		if (port) {
 			in->ifnum = nss_flow_ifnum(nss_br_core, port->ifindex,
 						   &in->mtu);
+			in->mtu = min(in->mtu, port->mtu);
 			WRITE_ONCE(e->ifindex[d], port->ifindex);
+			e->br_ifindex[d] = br->ifindex;
+			e->behind |= BIT(d);
 		}
 		rtnl_unlock();
 		if (!port || in->ifnum < 0) {
@@ -396,28 +401,39 @@ static void nss_br_push(struct nss_br_conn *e)
 	WRITE_ONCE(e->state, NSS_BR_PUSHED);
 }
 
-/* Whether the bridge port a direction entered by is still a port of the same
- * bridge and stands on the device, tag and MTU its rule was built with: a VLAN
- * port is resolved as nss_br_check() did, as the firmware knows only the
- * device under it.
+/* Whether the port a direction arrives on is still a port of the bridge it was
+ * learned on, and stands on the firmware interface, tag and MTU its rule was
+ * built with. A port taken out of the bridge, or moved to another, still
+ * stands on its interface, so checking that alone left the firmware
+ * forwarding between ports the bridge no longer connects, and its traffic
+ * reports kept the entry from ageing out.
+ *
+ * A VLAN port is the device under it (nss_br_check): asking for the VLAN
+ * device itself always answered "gone", and every connection over one was
+ * torn down and pushed again on every pass. A direction resolved behind a
+ * bridge carries the tag of the VLAN on that bridge, not of the port, so
+ * only its bridge, interface and MTU are checked.
  */
 static bool nss_br_port_same(const struct nss_br_conn *e, int d)
 {
 	const struct nss_flow_br_dir *dir = &e->dir[d];
 	struct net_device *port, *master, *dev = NULL;
 	u32 port_mtu = 0, mtu;
+	bool tag = true;
 	int real = 0;
 	u16 vid, vtpid;
 
 	rcu_read_lock();
-	port = dev_get_by_index_rcu(&init_net, e->ifindex[d]);
+	port = dev_get_by_index_rcu(&init_net, READ_ONCE(e->ifindex[d]));
 	master = port ? netdev_master_upper_dev_get_rcu(port) : NULL;
 	if (master && netif_is_bridge_port(port) &&
 	    master->ifindex == e->br_ifindex[d]) {
 		dev = nss_br_real(port, &vid, &vtpid);
 		port_mtu = port->mtu;
 	}
-	if (dev && vid == dir->vid && vtpid == dir->vtpid)
+	if (dev && !(e->behind & BIT(d)))
+		tag = vid == dir->vid && vtpid == dir->vtpid;
+	if (dev && tag)
 		real = dev->ifindex;
 	rcu_read_unlock();
 
