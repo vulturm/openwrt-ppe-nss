@@ -1,0 +1,137 @@
+From c74bdf074586efd8b0d1c1f4baa483dd82b09f24 Mon Sep 17 00:00:00 2001
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Wed, 18 Nov 2026 16:32:56 +0200
+Subject: [PATCH 933/935] Discard TX status on Authentication frame TX on AP if
+ it is not last one
+
+It is at least theoretically possible for the Authentication TX, RX, and
+TX status events and operations between an AP and STA to be ordered (or
+delayed) in a manner that ends up with hostapd processing a TX status
+even for an Authentication frame only after having transmitted yet
+naother Authentication frame.
+
+This could happen, e.g., due to unnecessary link layer retransmissions
+when negotiating a PASN/SAE group. In that kind of cases, this can break
+the authentication exchange since the earlier Authentication frame would
+have been with a nonzero status code (indicating group not supported)
+and that would result in the STA entry being removed even in a case
+where the group negotiations has already proceeded to the next attempt
+with a different group and the AP having accepted that.
+
+Ignoring the delayed TX status indication in this type of cases seems to
+be the most robust approach. Do that based on the status code in the TX
+status event not matching the status code in the most recently
+transmitted Authentication frame to the STA.
+
+This issue showed up quite frequently in the
+eppke_mld_sta_with_base_akm_sae_ext_group_retry test case when testing
+with UML time-travel.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+(cherry picked from commit 86e16fe8825e6ae10f0405116ff276821bbce2c9)
+---
+ src/ap/ieee802_11.c | 37 ++++++++++++++++++++++++++++++++++---
+ src/ap/sta_info.h   |  4 ++++
+ 2 files changed, 38 insertions(+), 3 deletions(-)
+
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 5ad1c59f4..0adcb9612 100644
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -477,6 +477,7 @@ static int send_auth_reply(struct hostapd_data *hapd, struct sta_info *sta,
+ 			os_free(sta->sae_postponed_commit);
+ 			sta->sae_postponed_commit = buf;
+ 			sta->sae_postponed_commit_len = rlen;
++			sta->sae_postponed_commit_status = resp;
+ 			return WLAN_STATUS_SUCCESS;
+ 		}
+ 
+@@ -489,6 +490,9 @@ static int send_auth_reply(struct hostapd_data *hapd, struct sta_info *sta,
+ 						  sta->sae_postponed_commit_len,
+ 						  0, NULL, 0, 0) < 0)
+ 				wpa_printf(MSG_INFO, "send_auth_reply: send failed");
++			else
++				sta->last_tx_auth_status =
++					sta->sae_postponed_commit_status;
+ 			os_free(sta->sae_postponed_commit);
+ 			sta->sae_postponed_commit = NULL;
+ 			sta->sae_postponed_commit_len = 0;
+@@ -549,10 +553,13 @@ static int send_auth_reply(struct hostapd_data *hapd, struct sta_info *sta,
+ 	}
+ #endif /* CONFIF_IEEE8021X_AUTH */
+ 
+-	if (hostapd_drv_send_mlme(hapd, reply, rlen, 0, NULL, 0, 0) < 0)
++	if (hostapd_drv_send_mlme(hapd, reply, rlen, 0, NULL, 0, 0) < 0) {
+ 		wpa_printf(MSG_INFO, "send_auth_reply: send failed");
+-	else
++	} else {
++		if (sta)
++			sta->last_tx_auth_status = resp;
+ 		reply_res = WLAN_STATUS_SUCCESS;
++	}
+ 
+ 	os_free(buf);
+ 
+@@ -3843,8 +3850,24 @@ static int hapd_pasn_send_mlme(void *ctx, const u8 *data, size_t data_len,
+ 			       int noack, unsigned int freq, unsigned int wait)
+ {
+ 	struct hostapd_data *hapd = ctx;
++	struct sta_info *sta;
++	int res;
++	const struct ieee80211_mgmt *mgmt;
++
++	res = hostapd_drv_send_mlme(hapd, data, data_len, 0, NULL, 0, 0);
++	if (res)
++		return res;
++
++	if (data_len < offsetof(struct ieee80211_mgmt, u.auth.variable))
++		return 0;
+ 
+-	return hostapd_drv_send_mlme(hapd, data, data_len, 0, NULL, 0, 0);
++	mgmt = (const struct ieee80211_mgmt *) data;
++	sta = ap_get_sta(hapd, mgmt->da);
++	if (!sta)
++		return 0;
++
++	sta->last_tx_auth_status = le_to_host16(mgmt->u.auth.status_code);
++	return 0;
+ }
+ 
+ 
+@@ -9016,6 +9039,14 @@ static void handle_auth_cb(struct hostapd_data *hapd,
+ 		   MAC2STR(mgmt->da), auth_alg, auth_transaction, status_code,
+ 		   ok);
+ 
++	if (status_code != sta->last_tx_auth_status) {
++		wpa_printf(MSG_DEBUG,
++			   "%s: Discard TX status since the status code in it (%d) does not match last transmitted status code (%d) for "
++			   MACSTR, __func__, status_code,
++			   sta->last_tx_auth_status, MAC2STR(sta->addr));
++		return;
++	}
++
+ 	if (!ok) {
+ 		hostapd_logger(hapd, mgmt->da, HOSTAPD_MODULE_IEEE80211,
+ 			       HOSTAPD_LEVEL_NOTICE,
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 4048c7eef..ceaeff138 100644
+--- a/src/ap/sta_info.h
++++ b/src/ap/sta_info.h
+@@ -268,6 +268,9 @@ struct sta_info {
+ 	/* valid only if session_timeout_set == 1 */
+ 	struct os_reltime session_timeout;
+ 
++	/* Status code in the last transmitted Authentication frame */
++	u16 last_tx_auth_status;
++
+ 	/* Last Authentication/(Re)Association Request/Action frame sequence
+ 	 * control */
+ 	u16 last_seq_ctrl;
+@@ -342,6 +345,7 @@ struct sta_info {
+ 	size_t last_tk_len;
+ 	u8 *sae_postponed_commit;
+ 	size_t sae_postponed_commit_len;
++	u16 sae_postponed_commit_status;
+ #endif /* CONFIG_TESTING_OPTIONS */
+ #ifdef CONFIG_AIRTIME_POLICY
+ 	unsigned int airtime_weight;

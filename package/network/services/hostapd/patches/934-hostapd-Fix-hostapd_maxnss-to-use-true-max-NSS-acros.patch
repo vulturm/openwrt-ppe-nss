@@ -1,0 +1,87 @@
+From 6f787b6124693a00810a0757aab827734e26db1e Mon Sep 17 00:00:00 2001
+From: Maharaja Kennadyrajan <maharaja.kennadyrajan@oss.qualcomm.com>
+Date: Mon, 2 Nov 2026 23:04:55 +0530
+Subject: [PATCH 934/935] hostapd: Fix hostapd_maxnss() to use true max NSS
+ across HT/VHT
+
+hostapd_maxnss() accumulated HT and VHT NSS values into two separate
+counters (ht_rx_nss, vht_rx_nss) and returned the larger of the two.
+Since vht_rx_nss was initialised to 1 and ht_rx_nss to 0, an HT-only
+station reporting a single stream could end up comparing 1 (HT) vs. 1
+(VHT default), and more importantly, mixing the two independent
+accumulators this way does not reliably compute the true maximum
+across whatever modes the station actually supports.
+
+Compute NSS for each supported mode independently and track the
+overall maximum directly, so the function always returns the true
+largest NSS value supported across HT and VHT, regardless of which
+mode happens to report it.
+
+Signed-off-by: Maharaja Kennadyrajan <maharaja.kennadyrajan@oss.qualcomm.com>
+(cherry picked from commit 475a9fc5c7bd5e3f295c0c675d8dd094e45808da)
+---
+ hostapd/ctrl_iface.c | 32 ++++++++++----------------------
+ 1 file changed, 10 insertions(+), 22 deletions(-)
+
+diff --git a/hostapd/ctrl_iface.c b/hostapd/ctrl_iface.c
+index 496c91e6b..3daa5c8e2 100644
+--- a/hostapd/ctrl_iface.c
++++ b/hostapd/ctrl_iface.c
+@@ -2829,47 +2829,35 @@ static int hostapd_ctrl_iface_color_change(struct hostapd_iface *iface,
+ 
+ static u8 hostapd_maxnss(struct hostapd_data *hapd, struct sta_info *sta)
+ {
+-	u8 *mcs_set = NULL;
++	u8 rx_nss, max_nss = 1;
+ 	u16 mcs_map;
+-	u8 ht_rx_nss = 0;
+-	u8 vht_rx_nss = 1;
+ 	u8 mcs;
+-	bool ht_supported = false;
+-	bool vht_supported = false;
++	const u8 *mcs_set;
+ 	int i;
+ 
+ 	if (sta->ht_capabilities && (sta->flags & WLAN_STA_HT)) {
+ 		mcs_set = sta->ht_capabilities->supported_mcs_set;
+-		ht_supported = true;
++		rx_nss = (!!mcs_set[0]) + (!!mcs_set[1]) +
++			(!!mcs_set[2]) + (!!mcs_set[3]);
++		if (rx_nss > max_nss)
++			max_nss = rx_nss;
+ 	}
+ 
+ 	if (sta->vht_capabilities && (sta->flags & WLAN_STA_VHT)) {
+ 		mcs_map = le_to_host16(
+ 			sta->vht_capabilities->vht_supported_mcs_set.rx_map);
+-		vht_supported = true;
+-	}
+-
+-	if (ht_supported && mcs_set) {
+-		if (mcs_set[0])
+-			ht_rx_nss++;
+-		if (mcs_set[1])
+-			ht_rx_nss++;
+-		if (mcs_set[2])
+-			ht_rx_nss++;
+-		if (mcs_set[3])
+-			ht_rx_nss++;
+-	}
+-	if (vht_supported) {
+ 		for (i = 7; i >= 0; i--) {
+ 			mcs = (mcs_map >> (2 * i)) & 0x03;
+ 			if (mcs != 0x03) {
+-				vht_rx_nss = i + 1;
++				rx_nss = i + 1;
++				if (rx_nss > max_nss)
++					max_nss = rx_nss;
+ 				break;
+ 			}
+ 		}
+ 	}
+ 
+-	return ht_rx_nss > vht_rx_nss ? ht_rx_nss : vht_rx_nss;
++	return max_nss;
+ }
+ 
+ 

@@ -1,0 +1,33 @@
+From 2db90c6a9b3c71e7be57e37c3e5233c1bd02e759 Mon Sep 17 00:00:00 2001
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Wed, 18 Nov 2026 16:13:50 +0200
+Subject: [PATCH 932/935] Debug print more details on Authentication frame TX
+ status on AP
+
+This is helpful for understanding cases where Authentication frame TX,
+RX, and TX status events can be reordered and TX status for an earlier
+status=error case might be processed only after having transmitted
+status=success.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+(cherry picked from commit a1af31762054c84c3d9646f1542ca004657dac80)
+---
+ src/ap/ieee802_11.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index a3634ba95..5ad1c59f4 100644
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -9010,6 +9010,11 @@ static void handle_auth_cb(struct hostapd_data *hapd,
+ 	auth_alg = le_to_host16(mgmt->u.auth.auth_alg);
+ 	auth_transaction = le_to_host16(mgmt->u.auth.auth_transaction);
+ 	status_code = le_to_host16(mgmt->u.auth.status_code);
++	wpa_printf(MSG_DEBUG,
++		   "TX status for " MACSTR
++		   " auth_alg=%d auth_transaction=%d status_code=%d ack=%d",
++		   MAC2STR(mgmt->da), auth_alg, auth_transaction, status_code,
++		   ok);
+ 
+ 	if (!ok) {
+ 		hostapd_logger(hapd, mgmt->da, HOSTAPD_MODULE_IEEE80211,
