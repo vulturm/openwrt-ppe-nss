@@ -35,14 +35,10 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
-@@ -2242,13 +2242,47 @@ ath11k_dp_rx_h_find_peer(struct ath11k_b
+@@ -2328,6 +2328,39 @@ ath11k_dp_rx_h_find_peer(struct ath11k_b
  	return peer;
  }
  
--static void ath11k_dp_rx_h_mpdu(struct ath11k *ar,
--				struct sk_buff *msdu,
--				struct hal_rx_desc *rx_desc,
--				struct ieee80211_rx_status *rx_status)
 +/*
 + * With Ethernet decap the hardware takes the source address from the frame,
 + * for a four-address frame from address 4, which a station can send although
@@ -76,10 +72,10 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +	return ether_addr_equal(eth->h_source, peer->addr);
 +}
 +
-+static int ath11k_dp_rx_h_mpdu(struct ath11k *ar,
-+			       struct sk_buff *msdu,
-+			       struct hal_rx_desc *rx_desc,
-+			       struct ieee80211_rx_status *rx_status)
+ static int ath11k_dp_rx_h_mpdu(struct ath11k *ar,
+ 			       struct sk_buff *msdu,
+ 			       struct hal_rx_desc *rx_desc,
+@@ -2335,6 +2368,7 @@ static int ath11k_dp_rx_h_mpdu(struct at
  {
  	bool  fill_crypto_hdr;
  	enum hal_encrypt_type enctype;
@@ -87,7 +83,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	bool is_decrypted = false;
  	struct ath11k_skb_rxcb *rxcb;
  	struct ieee80211_hdr *hdr;
-@@ -2273,11 +2307,16 @@ static void ath11k_dp_rx_h_mpdu(struct a
+@@ -2360,11 +2394,16 @@ static int ath11k_dp_rx_h_mpdu(struct at
  			enctype = peer->sec_type_grp;
  		else
  			enctype = peer->sec_type;
@@ -104,41 +100,3 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	rx_attention = ath11k_dp_rx_get_attention(ar->ab, rx_desc);
  	err_bitmap = ath11k_dp_rx_h_attn_mpdu_err(rx_attention);
  	if (enctype != HAL_ENCRYPT_TYPE_OPEN && !err_bitmap)
-@@ -2311,13 +2350,15 @@ static void ath11k_dp_rx_h_mpdu(struct a
- 			       enctype, rx_status, is_decrypted);
- 
- 	if (!is_decrypted || fill_crypto_hdr)
--		return;
-+		return 0;
- 
- 	if (ath11k_dp_rx_h_msdu_start_decap_type(ar->ab, rx_desc) !=
- 	    DP_RX_DECAP_TYPE_ETHERNET2_DIX) {
- 		hdr = (void *)msdu->data;
- 		hdr->frame_control &= ~__cpu_to_le16(IEEE80211_FCTL_PROTECTED);
- 	}
-+
-+	return 0;
- }
- 
- static void ath11k_dp_rx_h_rate(struct ath11k *ar, struct hal_rx_desc *rx_desc,
-@@ -2615,7 +2656,9 @@ static int ath11k_dp_rx_process_msdu(str
- 	}
- 
- 	ath11k_dp_rx_h_ppdu(ar, rx_desc, rx_status);
--	ath11k_dp_rx_h_mpdu(ar, msdu, rx_desc, rx_status);
-+	ret = ath11k_dp_rx_h_mpdu(ar, msdu, rx_desc, rx_status);
-+	if (ret)
-+		goto free_out;
- 
- 	rx_status->flag |= RX_FLAG_SKIP_MONITOR | RX_FLAG_DUP_VALIDATED;
- 
-@@ -4007,7 +4050,8 @@ static int ath11k_dp_rx_h_null_q_desc(st
- 
- 	ath11k_dp_rx_h_ppdu(ar, desc, status);
- 
--	ath11k_dp_rx_h_mpdu(ar, msdu, desc, status);
-+	if (ath11k_dp_rx_h_mpdu(ar, msdu, desc, status))
-+		return -EINVAL;
- 
- 	rxcb->tid = ath11k_dp_rx_h_mpdu_start_tid(ar->ab, desc);
- 
