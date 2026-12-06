@@ -5,9 +5,11 @@ Subject: [PATCH] hostapd: allow sharing the incoming DAS port across multiple
 
 Use the NAS identifier to find the right receiver context on incoming messages
 
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 643148347..6b89ff3eb 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -2065,6 +2065,7 @@ static int hostapd_bss_radius_init(struc
+@@ -2065,6 +2065,7 @@ static int hostapd_bss_radius_init(struct hostapd_data *hapd)
  
  		os_memset(&das_conf, 0, sizeof(das_conf));
  		das_conf.port = conf->radius_das_port;
@@ -15,6 +17,8 @@ Use the NAS identifier to find the right receiver context on incoming messages
  		das_conf.shared_secret = conf->radius_das_shared_secret;
  		das_conf.shared_secret_len =
  			conf->radius_das_shared_secret_len;
+diff --git a/src/radius/radius_das.c b/src/radius/radius_das.c
+index 8d7c9b4c4..eb7518fda 100644
 --- a/src/radius/radius_das.c
 +++ b/src/radius/radius_das.c
 @@ -12,13 +12,26 @@
@@ -108,7 +112,7 @@ Use the NAS identifier to find the right receiver context on incoming messages
  
  	if (radius_msg_verify_das_req(msg, das->shared_secret,
  				       das->shared_secret_len,
-@@ -504,9 +478,8 @@ static void radius_das_receive(int sock,
+@@ -504,9 +478,8 @@ static void radius_das_receive(int sock, void *eloop_ctx, void *sock_ctx)
  			radius_msg_dump(reply);
  
  		rbuf = radius_msg_get_buf(reply);
@@ -193,7 +197,7 @@ Use the NAS identifier to find the right receiver context on incoming messages
  
  static int radius_das_open_socket(int port)
  {
-@@ -543,6 +582,49 @@ static int radius_das_open_socket(int po
+@@ -543,6 +582,49 @@ static int radius_das_open_socket(int port)
  }
  
  
@@ -243,7 +247,7 @@ Use the NAS identifier to find the right receiver context on incoming messages
  struct radius_das_data *
  radius_das_init(struct radius_das_conf *conf)
  {
-@@ -563,6 +645,8 @@ radius_das_init(struct radius_das_conf *
+@@ -563,6 +645,8 @@ radius_das_init(struct radius_das_conf *conf)
  	das->ctx = conf->ctx;
  	das->disconnect = conf->disconnect;
  	das->coa = conf->coa;
@@ -252,7 +256,7 @@ Use the NAS identifier to find the right receiver context on incoming messages
  
  	os_memcpy(&das->client_addr, conf->client_addr,
  		  sizeof(das->client_addr));
-@@ -575,19 +659,15 @@ radius_das_init(struct radius_das_conf *
+@@ -575,19 +659,15 @@ radius_das_init(struct radius_das_conf *conf)
  	}
  	das->shared_secret_len = conf->shared_secret_len;
  
@@ -275,7 +279,7 @@ Use the NAS identifier to find the right receiver context on incoming messages
  
  	return das;
  }
-@@ -598,11 +678,14 @@ void radius_das_deinit(struct radius_das
+@@ -598,11 +678,14 @@ void radius_das_deinit(struct radius_das_data *das)
  	if (das == NULL)
  		return;
  
@@ -293,6 +297,8 @@ Use the NAS identifier to find the right receiver context on incoming messages
  	os_free(das->shared_secret);
  	os_free(das);
  }
+diff --git a/src/radius/radius_das.h b/src/radius/radius_das.h
+index 233d662f6..8835c2a9f 100644
 --- a/src/radius/radius_das.h
 +++ b/src/radius/radius_das.h
 @@ -44,6 +44,7 @@ struct radius_das_attrs {

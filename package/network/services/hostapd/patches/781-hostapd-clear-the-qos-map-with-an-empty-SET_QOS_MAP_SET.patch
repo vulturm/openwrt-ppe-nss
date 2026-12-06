@@ -15,9 +15,11 @@ of fewer than 16 octets.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/hostapd/ctrl_iface.c b/hostapd/ctrl_iface.c
+index 7938086a5..2422aeba5 100644
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
-@@ -659,6 +659,16 @@ static int hostapd_ctrl_iface_set_qos_ma
+@@ -659,6 +659,16 @@ static int hostapd_ctrl_iface_set_qos_map_set(struct hostapd_data *hapd,
  	const char *pos = cmd;
  	int val, ret;
  
@@ -34,9 +36,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	for (;;) {
  		if (count == sizeof(qos_map_set)) {
  			wpa_printf(MSG_ERROR, "Too many qos_map_set parameters");
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index eb94747cd..a28225d4b 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -12921,8 +12921,10 @@ static int nl80211_set_qos_map(void *pri
+@@ -12940,8 +12940,10 @@ static int nl80211_set_qos_map(void *priv, const u8 *qos_map_set,
  	wpa_hexdump(MSG_DEBUG, "nl80211: Setting QoS Map",
  		    qos_map_set, qos_map_set_len);
  

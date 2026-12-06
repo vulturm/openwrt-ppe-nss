@@ -20,9 +20,11 @@ links, and use it for tx=0 and in hostapd_free_link_sta_mlds().
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ctrl_iface_ap.c b/src/ap/ctrl_iface_ap.c
+index 488992c17..c2ec9e91c 100644
 --- a/src/ap/ctrl_iface_ap.c
 +++ b/src/ap/ctrl_iface_ap.c
-@@ -676,7 +676,7 @@ int hostapd_ctrl_iface_deauthenticate(st
+@@ -676,7 +676,7 @@ int hostapd_ctrl_iface_deauthenticate(struct hostapd_data *hapd,
  	if (os_strstr(txtaddr, " tx=0")) {
  		hostapd_drv_sta_remove(hapd, addr);
  		if (sta)
@@ -31,7 +33,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	} else {
  		hostapd_drv_sta_deauth(hapd, addr, reason);
  		if (sta)
-@@ -741,7 +741,7 @@ int hostapd_ctrl_iface_disassociate(stru
+@@ -741,7 +741,7 @@ int hostapd_ctrl_iface_disassociate(struct hostapd_data *hapd,
  	if (os_strstr(txtaddr, " tx=0")) {
  		hostapd_drv_sta_remove(hapd, addr);
  		if (sta)
@@ -40,9 +42,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	} else {
  		hostapd_drv_sta_disassoc(hapd, addr, reason);
  		if (sta)
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index 71f130029..a40e60745 100644
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -2407,23 +2407,33 @@ void hostapd_free_mld_partner_stas(struc
+@@ -2390,23 +2390,33 @@ void hostapd_free_mld_partner_stas(struct hostapd_data *hapd)
   * its links, so free the non-AP MLDs whose association link is another one. */
  void hostapd_free_link_sta_mlds(struct hostapd_data *hapd)
  {
@@ -85,9 +89,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  
  int ap_sta_re_add(struct hostapd_data *hapd, struct sta_info *sta)
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index bdc4a0a50..fdd344b5b 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -440,6 +440,7 @@ struct sta_info * ap_get_sta_p2p(struct
+@@ -433,6 +433,7 @@ struct sta_info * ap_get_sta_p2p(struct hostapd_data *hapd, const u8 *addr);
  void ap_sta_hash_add(struct hostapd_data *hapd, struct sta_info *sta);
  void ap_sta_clear_sae_pt(struct sta_info *sta);
  void ap_free_sta(struct hostapd_data *hapd, struct sta_info *sta);

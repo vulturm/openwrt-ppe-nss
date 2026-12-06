@@ -3,9 +3,11 @@ From: Felix Fietkau <nbd@openwrt.org>
 Date: Sat, 23 Jan 2010 08:28:26 +0000
 Subject: [PATCH] rescan_immediately.patch
 
+diff --git a/wpa_supplicant/wpa_supplicant.c b/wpa_supplicant/wpa_supplicant.c
+index bf98625cd..9115f55d9 100644
 --- a/wpa_supplicant/wpa_supplicant.c
 +++ b/wpa_supplicant/wpa_supplicant.c
-@@ -6660,7 +6660,7 @@ wpa_supplicant_alloc(struct wpa_supplica
+@@ -6738,7 +6738,7 @@ wpa_supplicant_alloc(struct wpa_supplicant *parent)
  	if (wpa_s == NULL)
  		return NULL;
  	wpa_s->scan_req = INITIAL_SCAN_REQ;

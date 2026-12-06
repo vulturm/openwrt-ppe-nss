@@ -12,9 +12,11 @@ association link. Mark no non-AP MLD.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/drv_callbacks.c b/src/ap/drv_callbacks.c
+index 2f3870525..67ee79967 100644
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -1475,6 +1475,11 @@ void hostapd_event_ch_switch(struct host
+@@ -1476,6 +1476,11 @@ void hostapd_event_ch_switch(struct hostapd_data *hapd, int freq, int ht,
  		bool check_sa_query = false;
  
  		for (sta = hapd->sta_list; sta; sta = sta->next) {

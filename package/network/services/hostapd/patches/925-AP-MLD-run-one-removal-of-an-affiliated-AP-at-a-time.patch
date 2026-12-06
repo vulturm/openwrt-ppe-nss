@@ -19,9 +19,11 @@ waits for the stop of the link as for a removal that starts at once.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 91c81de14..37cf9f5b8 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -478,6 +478,7 @@ static int hostapd_broadcast_wep_set(str
+@@ -478,6 +478,7 @@ static int hostapd_broadcast_wep_set(struct hostapd_data *hapd)
  static void hostapd_link_remove_timeout_handler(void *eloop_data,
  						void *user_ctx);
  static void hostapd_link_remove_offload_expire(struct hostapd_data *hapd);
@@ -29,7 +31,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  
  /* A nontransmitted BSSID sends no Beacon frames of its own, so the driver does
-@@ -587,11 +588,54 @@ static u64 hostapd_link_remove_tbtt_afte
+@@ -587,11 +588,54 @@ static u64 hostapd_link_remove_tbtt_after_us(struct hostapd_data *hapd)
  }
  
  
@@ -84,7 +86,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (!hapd->eht_mld_link_removal_count)
  		return 0;
  
-@@ -616,21 +660,35 @@ u64 hostapd_link_remove_expiry_ms(struct
+@@ -616,21 +660,35 @@ u64 hostapd_link_remove_expiry_ms(struct hostapd_data *hapd)
  }
  
  
@@ -115,11 +117,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +	} else {
 +		return 0;
 +	}
-+
-+	return us + hostapd_link_remove_tx_wait_us(hapd);
-+}
  
 -	return (us + hostapd_link_remove_tx_wait_us(hapd) + 999) / 1000;
++	return us + hostapd_link_remove_tx_wait_us(hapd);
++}
++
 +
 +/* Rounded up, with the wait for the TX status of the frames at the expiry: the
 + * caller commits no earlier than the link stops. */
@@ -129,7 +131,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
-@@ -967,6 +1025,7 @@ static bool hostapd_link_remove_expire_b
+@@ -967,6 +1025,7 @@ static bool hostapd_link_remove_expire_beacons(struct hostapd_data *hapd)
  			   "MLD: Keep link_id=%u, no other link beacons",
  			   hapd->mld_link_id);
  		ieee802_11_set_beacon(hapd);
@@ -137,7 +139,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		return false;
  	}
  
-@@ -1197,41 +1256,38 @@ static void hostapd_mld_crit_update_star
+@@ -1197,41 +1256,38 @@ static void hostapd_mld_crit_update_start(struct hostapd_data *hapd)
  }
  
  
@@ -191,7 +193,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	wpa_printf(MSG_DEBUG,
  		   "MLD: Remove link_id=%u in %u beacons",
  		   hapd->mld_link_id, count);
-@@ -1278,6 +1334,83 @@ int hostapd_link_remove(struct hostapd_d
+@@ -1278,6 +1334,83 @@ int hostapd_link_remove(struct hostapd_data *hapd, u32 count)
  }
  
  
@@ -275,7 +277,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  /* The driver counts from the first TBTT after it took the template of the
   * removed link, and the Probe Response frames must not count ahead of the
   * Beacon frames, so the host count starts when that update returns */
-@@ -1619,6 +1752,7 @@ void hostapd_free_hapd_data(struct hosta
+@@ -1619,6 +1752,7 @@ void hostapd_free_hapd_data(struct hostapd_data *hapd)
  {
  #ifdef CONFIG_IEEE80211BE
  	bool removal_offload = hapd->eht_mld_link_removal_offload;
@@ -283,7 +285,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	eloop_cancel_timeout(hostapd_link_remove_timeout_handler, hapd, NULL);
  	eloop_cancel_timeout(hostapd_link_remove_finish, hapd, NULL);
-@@ -1626,16 +1760,20 @@ void hostapd_free_hapd_data(struct hosta
+@@ -1626,16 +1760,20 @@ void hostapd_free_hapd_data(struct hostapd_data *hapd)
  	eloop_cancel_timeout(hostapd_link_remove_offload_tbtt, hapd, NULL);
  	eloop_cancel_timeout(hostapd_link_remove_held_start, hapd,
  			     ELOOP_ALL_CTX);
@@ -304,6 +306,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_IEEE80211BE */
  
  	os_free(hapd->probereq_cb);
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index 2cae590bd..bf697fbab 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
 @@ -555,6 +555,10 @@ struct hostapd_data {

@@ -25,6 +25,8 @@ where the link is kept.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index e8ec541d9..431fee444 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
 @@ -930,8 +930,10 @@ static void hostapd_link_remove_notify_stas(struct hostapd_data *hapd)
@@ -71,7 +73,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			   MAC2STR(sta->addr), hapd->mld_link_id);
  		ap_sta_set_authorized(hapd, sta, 0);
  		hostapd_set_sta_flags(hapd, sta);
-@@ -1107,7 +1115,8 @@ static void hostapd_link_remove_start_held(struct hostapd_data *hapd)
+@@ -1107,7 +1115,8 @@ static void hostapd_link_remove_start_held_later(struct hostapd_data *hapd)
  /* The expiry comes before the removal TBTT, after the driver stopped the TX of
   * the link. The other links drop the element before that TBTT, and the
   * stations get their frames and the link stops after it (IEEE Std

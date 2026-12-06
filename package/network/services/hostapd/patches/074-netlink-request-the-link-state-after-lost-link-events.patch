@@ -20,6 +20,8 @@ bridge ports.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/drivers/netlink.c b/src/drivers/netlink.c
+index 4ea4b4094..97b828781 100644
 --- a/src/drivers/netlink.c
 +++ b/src/drivers/netlink.c
 @@ -17,9 +17,74 @@
@@ -121,7 +123,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		}
  
  		h = NLMSG_NEXT(h, left);
-@@ -184,7 +259,6 @@ int netlink_send_oper_ifla(struct netlin
+@@ -184,7 +259,6 @@ int netlink_send_oper_ifla(struct netlink_data *netlink, int ifindex,
  		char opts[16];
  	} req;
  	struct rtattr *rta;
@@ -129,7 +131,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	ssize_t ret;
  
  	os_memset(&req, 0, sizeof(req));
-@@ -192,7 +266,7 @@ int netlink_send_oper_ifla(struct netlin
+@@ -192,7 +266,7 @@ int netlink_send_oper_ifla(struct netlink_data *netlink, int ifindex,
  	req.hdr.nlmsg_len = NLMSG_LENGTH(sizeof(struct ifinfomsg));
  	req.hdr.nlmsg_type = RTM_SETLINK;
  	req.hdr.nlmsg_flags = NLM_F_REQUEST;
@@ -138,6 +140,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	req.hdr.nlmsg_pid = 0;
  
  	req.ifinfo.ifi_family = AF_UNSPEC;
+diff --git a/src/drivers/priv_netlink.h b/src/drivers/priv_netlink.h
+index d3f091c39..ca045c946 100644
 --- a/src/drivers/priv_netlink.h
 +++ b/src/drivers/priv_netlink.h
 @@ -37,12 +37,17 @@

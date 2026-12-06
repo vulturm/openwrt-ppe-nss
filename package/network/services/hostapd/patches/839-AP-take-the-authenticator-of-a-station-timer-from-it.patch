@@ -18,9 +18,11 @@ behaviour stays the same.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/wpa_auth.c b/src/ap/wpa_auth.c
+index 05169c9cf..8956ae3dd 100644
 --- a/src/ap/wpa_auth.c
 +++ b/src/ap/wpa_auth.c
-@@ -640,10 +640,9 @@ static void wpa_rekey_gtk(void *eloop_ct
+@@ -640,10 +640,9 @@ static void wpa_rekey_gtk(void *eloop_ctx, void *timeout_ctx)
  
  static void wpa_rekey_ptk(void *eloop_ctx, void *timeout_ctx)
  {
@@ -32,7 +34,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			"rekeying PTK");
  	wpa_request_new_ptk(sm);
  	wpa_sm_step(sm);
-@@ -659,7 +658,7 @@ void wpa_auth_set_ptk_rekey_timer(struct
+@@ -659,7 +658,7 @@ void wpa_auth_set_ptk_rekey_timer(struct wpa_state_machine *sm)
  			   sm->wpa_auth->conf.wpa_ptk_rekey);
  		eloop_cancel_timeout(wpa_rekey_ptk, ELOOP_ALL_CTX, sm);
  		eloop_register_timeout(sm->wpa_auth->conf.wpa_ptk_rekey, 0,
@@ -41,7 +43,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	}
  }
  
-@@ -2111,17 +2110,16 @@ static int wpa_gmk_to_gtk(const u8 *gmk,
+@@ -2113,17 +2112,16 @@ static int wpa_gmk_to_gtk(const u8 *gmk, const char *label, const u8 *addr,
  
  static void wpa_send_eapol_timeout(void *eloop_ctx, void *timeout_ctx)
  {
@@ -61,7 +63,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			"EAPOL-Key timeout");
  	sm->TimeoutEvt = true;
  	wpa_sm_step(sm);
-@@ -2417,7 +2415,7 @@ skip_tx:
+@@ -2419,7 +2417,7 @@ skip_tx:
  		   "WPA: Use EAPOL-Key timeout of %u ms (retry counter %u)",
  		   timeout_ms, ctr);
  	eloop_register_timeout(timeout_ms / 1000, (timeout_ms % 1000) * 1000,
@@ -70,7 +72,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
-@@ -7388,7 +7386,7 @@ void wpa_auth_eapol_key_tx_status(struct
+@@ -7404,7 +7402,7 @@ void wpa_auth_eapol_key_tx_status(struct wpa_authenticator *wpa_auth,
  		eloop_cancel_timeout(wpa_send_eapol_timeout, ELOOP_ALL_CTX, sm);
  		eloop_register_timeout(timeout_ms / 1000,
  				       (timeout_ms % 1000) * 1000,

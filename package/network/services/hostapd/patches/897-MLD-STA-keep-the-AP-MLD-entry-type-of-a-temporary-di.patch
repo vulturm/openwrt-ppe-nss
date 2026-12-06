@@ -14,23 +14,43 @@ the same entry type.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/wpa_supplicant/config_ssid.h b/wpa_supplicant/config_ssid.h
+index a6852a0e8..bd6b5f915 100644
 --- a/wpa_supplicant/config_ssid.h
 +++ b/wpa_supplicant/config_ssid.h
-@@ -903,6 +903,11 @@ struct wpa_ssid {
+@@ -902,6 +902,11 @@ struct wpa_ssid {
+ 	 */
  	u8 disabled_due_to[ETH_ALEN];
  
- 	/**
++	/**
 +	 * disabled_due_to_ap_mld - disabled_due_to is an AP MLD address
 +	 */
 +	bool disabled_due_to_ap_mld;
 +
-+	/**
+ 	/**
  	 * parent_cred - Pointer to parent wpa_cred entry
  	 *
- 	 * This pointer can be used to delete temporary networks when a wpa_cred
+diff --git a/wpa_supplicant/events.c b/wpa_supplicant/events.c
+index 34754e874..5439db13a 100644
+--- a/wpa_supplicant/events.c
++++ b/wpa_supplicant/events.c
+@@ -5705,7 +5705,10 @@ static void wpas_event_disconnect(struct wpa_supplicant *wpa_s, const u8 *addr,
+ 		(wpa_s->key_mgmt & WPA_KEY_MGMT_IEEE8021X_NO_WPA)) &&
+ 	       eapol_sm_failed(wpa_s->eapol))) &&
+ 	     !wpa_s->eap_expected_failure))
+-		wpas_auth_failed(wpa_s, "AUTH_FAILED", addr);
++		wpas_auth_failed(wpa_s, "AUTH_FAILED",
++				 wpa_s->valid_links && addr &&
++				 ether_addr_equal(addr, wpa_s->bssid) ?
++				 wpa_s->bssid : addr);
+ 
+ #ifdef CONFIG_P2P
+ 	if (deauth && reason_code > 0) {
+diff --git a/wpa_supplicant/wpa_supplicant.c b/wpa_supplicant/wpa_supplicant.c
+index 147503cf8..a7c401efb 100644
 --- a/wpa_supplicant/wpa_supplicant.c
 +++ b/wpa_supplicant/wpa_supplicant.c
-@@ -9684,8 +9684,12 @@ void wpas_auth_failed(struct wpa_supplic
+@@ -9785,8 +9785,12 @@ void wpas_auth_failed(struct wpa_supplicant *wpa_s, const char *reason,
  		ssid->id, wpa_ssid_txt(ssid->ssid, ssid->ssid_len),
  		ssid->auth_failures, dur, reason);
  
@@ -44,7 +64,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
-@@ -9708,7 +9712,10 @@ void wpas_clear_temp_disabled(struct wpa
+@@ -9809,7 +9813,10 @@ void wpas_clear_temp_disabled(struct wpa_supplicant *wpa_s,
  		wpa_printf(MSG_DEBUG, "Mark BSSID " MACSTR
  			   " ignored to allow a lower priority BSS, if any, to be tried next",
  			   MAC2STR(ssid->disabled_due_to));
@@ -56,17 +76,3 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		os_memset(ssid->disabled_due_to, 0, ETH_ALEN);
  	}
  }
---- a/wpa_supplicant/events.c
-+++ b/wpa_supplicant/events.c
-@@ -5721,7 +5721,10 @@ static void wpas_event_disconnect(struct
- 		(wpa_s->key_mgmt & WPA_KEY_MGMT_IEEE8021X_NO_WPA)) &&
- 	       eapol_sm_failed(wpa_s->eapol))) &&
- 	     !wpa_s->eap_expected_failure))
--		wpas_auth_failed(wpa_s, "AUTH_FAILED", addr);
-+		wpas_auth_failed(wpa_s, "AUTH_FAILED",
-+				 wpa_s->valid_links && addr &&
-+				 ether_addr_equal(addr, wpa_s->bssid) ?
-+				 wpa_s->bssid : addr);
- 
- #ifdef CONFIG_P2P
- 	if (deauth && reason_code > 0) {

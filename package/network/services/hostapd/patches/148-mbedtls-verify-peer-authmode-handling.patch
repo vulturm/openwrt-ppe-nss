@@ -36,6 +36,8 @@ error code.
 
 Signed-off-by: Karsten Sperling <ksperling@apple.com>
 
+diff --git a/src/crypto/tls_mbedtls.c b/src/crypto/tls_mbedtls.c
+index d8955405f..829d21849 100644
 --- a/src/crypto/tls_mbedtls.c
 +++ b/src/crypto/tls_mbedtls.c
 @@ -138,7 +138,7 @@ struct tls_conf {
@@ -56,7 +58,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  	unsigned int is_server:1;
  
  	mbedtls_ssl_context ssl;
-@@ -514,6 +514,37 @@ char * tls_connection_peer_serial_num(vo
+@@ -514,6 +514,37 @@ char * tls_connection_peer_serial_num(void *tls_ctx,
  
  static void tls_pull_buf_reset(struct tls_connection *conn);
  
@@ -94,7 +96,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  int tls_connection_shutdown(void *tls_ctx, struct tls_connection *conn)
  {
  	/* Note: this function called from eap_peer_tls_reauth_init()
-@@ -532,7 +563,13 @@ int tls_connection_shutdown(void *tls_ct
+@@ -532,7 +563,13 @@ int tls_connection_shutdown(void *tls_ctx, struct tls_connection *conn)
  
  	/* RFE: prepare for session resumption? (see doc in crypto/tls.h) */
  
@@ -109,7 +111,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  }
  
  
-@@ -1621,16 +1658,18 @@ static int tls_mbedtls_set_certs(struct
+@@ -1621,16 +1658,18 @@ static int tls_mbedtls_set_certs(struct tls_conf *tls_conf,
  		return -1;
  	}
  
@@ -138,7 +140,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  		mbedtls_ssl_conf_ca_chain(&tls_conf->conf,
  		                          &tls_conf->ca_cert,
  		                          tls_conf->crl);
-@@ -2106,15 +2145,11 @@ int tls_connection_set_verify(void *tls_
+@@ -2106,15 +2145,11 @@ int tls_connection_set_verify(void *tls_ctx, struct tls_connection *conn,
  		return -1;
  	}
  
@@ -158,7 +160,7 @@ Signed-off-by: Karsten Sperling <ksperling@apple.com>
  		mbedtls_ssl_set_verify(&conn->ssl, tls_mbedtls_verify_cb, conn);
  	else
  		mbedtls_ssl_set_verify(&conn->ssl, NULL, NULL);
-@@ -2379,9 +2414,6 @@ struct wpabuf * tls_connection_handshake
+@@ -2379,9 +2414,6 @@ struct wpabuf * tls_connection_handshake(void *tls_ctx,
  			return NULL;
  	}
  

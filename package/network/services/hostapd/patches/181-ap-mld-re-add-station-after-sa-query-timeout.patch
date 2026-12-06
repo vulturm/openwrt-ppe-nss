@@ -32,9 +32,11 @@ drivers with full AP client state, as in handle_auth().
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 31235c5aa..51e66be62 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -4576,15 +4576,8 @@ static void handle_auth(struct hostapd_d
+@@ -4643,15 +4643,8 @@ static void handle_auth(struct hostapd_data *hapd,
  				  hapd->own_addr, ETH_ALEN);
  		}
  
@@ -52,7 +54,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	}
  #endif /* CONFIG_IEEE80211BE */
  
-@@ -7213,6 +7206,10 @@ static void handle_assoc(struct hostapd_
+@@ -7292,6 +7285,10 @@ static void handle_assoc(struct hostapd_data *hapd,
  	int omit_rsnxe = 0;
  	bool set_beacon = false;
  	bool mld_addrs_not_translated = false;
@@ -63,7 +65,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	if (len < IEEE80211_HDRLEN + (reassoc ? sizeof(mgmt->u.reassoc_req) :
  				      sizeof(mgmt->u.assoc_req))) {
-@@ -7429,6 +7426,26 @@ static void handle_assoc(struct hostapd_
+@@ -7508,6 +7505,26 @@ static void handle_assoc(struct hostapd_data *hapd,
  		goto fail;
  	}
  
@@ -90,7 +92,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	/*
  	 * sta->capability is used in check_assoc_ies() for RRM enabled
  	 * capability element.
-@@ -7481,6 +7498,16 @@ static void handle_assoc(struct hostapd_
+@@ -7560,6 +7577,16 @@ static void handle_assoc(struct hostapd_data *hapd,
  		goto fail;
  	}
  
@@ -107,7 +109,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	sta->listen_interval = listen_interval;
  
  	if (hapd->iface->current_mode &&
-@@ -7566,6 +7593,10 @@ static void handle_assoc(struct hostapd_
+@@ -7645,6 +7672,10 @@ static void handle_assoc(struct hostapd_data *hapd,
  #endif /* CONFIG_FILS */
  
   fail:
@@ -118,9 +120,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	/*
  	 * In case of a successful response, add the station to the driver.
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index 022854c8e..9b2e03a4c 100644
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -275,6 +275,48 @@ void clear_wpa_sm_for_all_sta(struct hos
+@@ -275,6 +275,48 @@ void clear_wpa_sm_for_all_sta(struct hostapd_data *hapd,
  	}
  }
  
@@ -169,9 +173,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_IEEE80211BE */
  
  
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index b142178fe..c3a96fa18 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -484,6 +484,11 @@ void clear_wpa_sm_for_each_partner_link(
+@@ -477,6 +477,11 @@ void clear_wpa_sm_for_each_partner_link(struct hostapd_data *hapd,
  					struct sta_info *psta);
  void clear_wpa_sm_for_all_sta(struct hostapd_data *hapd,
  			      struct wpa_state_machine *wpa_sm);

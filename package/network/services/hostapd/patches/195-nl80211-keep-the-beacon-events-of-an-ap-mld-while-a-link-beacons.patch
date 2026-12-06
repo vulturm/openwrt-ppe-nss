@@ -14,9 +14,11 @@ Drop the reference only when no link of the interface beacons.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index 8d97096b2..77f540f25 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -3628,6 +3628,21 @@ wpa_driver_nl80211_finish_drv_init(struc
+@@ -3629,6 +3629,21 @@ wpa_driver_nl80211_finish_drv_init(struct i802_bss *bss, const u8 *set_addr,
  }
  
  
@@ -38,7 +40,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static int wpa_driver_nl80211_del_beacon(struct i802_bss *bss,
  					 int link_id)
  {
-@@ -3643,7 +3658,11 @@ static int wpa_driver_nl80211_del_beacon
+@@ -3644,7 +3659,11 @@ static int wpa_driver_nl80211_del_beacon(struct i802_bss *bss,
  	link->beacon_set = 0;
  	link->freq = 0;
  

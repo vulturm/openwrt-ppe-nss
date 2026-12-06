@@ -19,9 +19,11 @@ Fixes: a5188103220d ("AP MLD: Handle link_id in EAPOL RX handler")
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/drv_callbacks.c b/src/ap/drv_callbacks.c
+index d99d868c7..658fdc235 100644
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -2132,10 +2132,18 @@ static void hostapd_event_eapol_rx(struc
+@@ -2133,10 +2133,18 @@ static void hostapd_event_eapol_rx(struct hostapd_data *hapd, const u8 *src,
  				   int link_id)
  {
  	struct hostapd_data *orig_hapd = hapd;
