@@ -1,0 +1,164 @@
+From e5f062c78b086bc4ac89b4d5f05adef5810aa09b Mon Sep 17 00:00:00 2001
+From: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Date: Sat, 17 Oct 2026 02:55:34 +0300
+Subject: [PATCH] AP: Complete an association whose response ACK was lost
+
+A STA whose (Re)Association Response frame is reported as not
+acknowledged is removed from the driver. The STA may well have received
+the frame and only its ACK got lost: it then considers itself associated
+and sends Class 3 frames, which the AP answers with a Deauthentication
+frame (reason 7). A PMF STA drops that unprotected frame and starts an
+SA Query the AP cannot answer, so it only recovers seconds later by
+connecting again. On an ath11k AP 0.5% of the Reassociation Response
+frames of FT roams were reported as not acknowledged, and each one cost
+the STA about 4.5 seconds.
+
+Keep the (Re)Association Response frame with status success whose ACK
+is missing, and when a Class 3 frame arrives from that STA, add it back
+to the driver and complete the association as if the TX status had been
+an ACK. The ACK frame is no more protected than the Class 3 frame, so
+this trusts the STA no more than the ACK would have. A new
+Authentication frame, disassociation or deauthentication drops the
+kept frame.
+
+Assisted-by: LLM
+Signed-off-by: Andrei-Alexandru Bleortu <me@andrei-z.com>
+(cherry picked from commit 9d027d522c962d67c758293d12a01ab4383f046f)
+[Backport to 2.12: ap_sta_is_epp(sta) in place of the epp_sta local that
+ 2.12 handle_assoc_cb() lacks (false without CONFIG_ENC_ASSOC); kept
+ alongside assoc_resp_ack_set() of
+ 821-AP-Drop-a-later-try-of-an-acknowledged-Re-Associatio.patch, which
+ the completed association then runs as for an acknowledged response]
+---
+ src/ap/ieee802_11.c | 43 +++++++++++++++++++++++++++++++++++++++++++
+ src/ap/sta_info.c   |  5 +++++
+ src/ap/sta_info.h   |  4 ++++
+ 3 files changed, 52 insertions(+)
+
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 0adcb9612..c88949d80 100644
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -4869,6 +4869,9 @@ static void handle_auth(struct hostapd_data *hapd,
+ 	}
+ #endif /* CONFIG_IEEE80211BE */
+ 
++	wpabuf_free(sta->unacked_assoc_resp);
++	sta->unacked_assoc_resp = NULL;
++
+ 	sta->last_seq_ctrl = seq_ctrl;
+ 	sta->last_subtype = WLAN_FC_STYPE_AUTH;
+ 	/* PASN does not start the association over */
+@@ -7902,6 +7905,9 @@ static void handle_assoc(struct hostapd_data *hapd,
+ 		}
+ 	}
+ 
++	wpabuf_free(sta->unacked_assoc_resp);
++	sta->unacked_assoc_resp = NULL;
++
+ 	if ((fc & WLAN_FC_RETRY) &&
+ 	    sta->last_seq_ctrl != WLAN_INVALID_MGMT_SEQ &&
+ 	    sta->last_seq_ctrl == seq_ctrl &&
+@@ -9246,6 +9252,8 @@ static void handle_assoc_cb(struct hostapd_data *hapd,
+ 	else
+ 		status = le_to_host16(mgmt->u.assoc_resp.status_code);
+ 
++	wpabuf_free(sta->unacked_assoc_resp);
++	sta->unacked_assoc_resp = NULL;
+ 	assoc_resp_ack_set(sta, ok, status);
+ 
+ 	if (!ok) {
+@@ -9253,6 +9261,14 @@ static void handle_assoc_cb(struct hostapd_data *hapd,
+ 			       HOSTAPD_LEVEL_DEBUG,
+ 			       "did not acknowledge association response");
+ 		sta->flags &= ~WLAN_STA_ASSOC_REQ_OK;
++		/*
++		 * The STA may well have received the frame and only its ACK
++		 * got lost: keep the frame, so that a Class 3 frame from the
++		 * STA can complete the association.
++		 */
++		if (status == WLAN_STATUS_SUCCESS && !ap_sta_is_epp(sta) &&
++		    !ap_sta_is_mld(hapd, sta))
++			sta->unacked_assoc_resp = wpabuf_alloc_copy(mgmt, len);
+ 		/* The STA is added only in case of SUCCESS */
+ 		if (status == WLAN_STATUS_SUCCESS)
+ 			hostapd_drv_sta_remove(hapd, sta->addr);
+@@ -9834,6 +9850,33 @@ void ieee802_11_rx_from_unknown(struct hostapd_data *hapd, const u8 *src,
+ 		return;
+ 	}
+ 
++	if (sta && sta->unacked_assoc_resp && (sta->flags & WLAN_STA_AUTH)) {
++		struct wpabuf *resp = sta->unacked_assoc_resp;
++		const struct ieee80211_mgmt *mgmt = wpabuf_head(resp);
++		u16 fc = le_to_host16(mgmt->frame_control);
++		bool reassoc = WLAN_FC_GET_STYPE(fc) ==
++			WLAN_FC_STYPE_REASSOC_RESP;
++
++		/*
++		 * A Class 3 frame from the STA acknowledges the (Re)Association
++		 * Response frame as well as an ACK frame would: neither is
++		 * protected. Complete the association.
++		 */
++		wpa_printf(MSG_DEBUG, "Class 3 frame from " MACSTR
++			   " after an unacknowledged (Re)Association Response frame - complete the association",
++			   MAC2STR(src));
++		sta->unacked_assoc_resp = NULL;
++		/* The missing ACK removed the STA from the driver. */
++		if (add_associated_sta(hapd, sta, reassoc) == 0) {
++			sta->flags |= WLAN_STA_ASSOC_REQ_OK;
++			handle_assoc_cb(hapd, mgmt, wpabuf_len(resp), reassoc,
++					1);
++			wpabuf_free(resp);
++			return;
++		}
++		wpabuf_free(resp);
++	}
++
+ 	wpa_printf(MSG_DEBUG, "Data/PS-poll frame from not associated STA "
+ 		   MACSTR, MAC2STR(src));
+ 	if (is_multicast_ether_addr(src) || is_zero_ether_addr(src) ||
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index bef052840..033b8be1c 100644
+--- a/src/ap/sta_info.c
++++ b/src/ap/sta_info.c
+@@ -701,6 +701,7 @@ void ap_free_sta(struct hostapd_data *hapd, struct sta_info *sta)
+ #endif /* CONFIG_IEEE8021X_AUTH */
+ 
+ 	ap_sta_clear_sae_pt(sta);
++	wpabuf_free(sta->unacked_assoc_resp);
+ 
+ 	os_free(sta);
+ }
+@@ -1339,6 +1340,8 @@ static void ap_sta_handle_disassociate(struct hostapd_data *hapd,
+ 		sta->flags &= ~(WLAN_STA_ASSOC | WLAN_STA_ASSOC_REQ_OK);
+ 		sta->timeout_next = STA_DEAUTH;
+ 	}
++	wpabuf_free(sta->unacked_assoc_resp);
++	sta->unacked_assoc_resp = NULL;
+ 
+ 	ap_sta_disconnect_common(hapd, sta, AP_MAX_INACTIVITY_AFTER_DISASSOC,
+ 				 true);
+@@ -1378,6 +1381,8 @@ static void ap_sta_handle_deauthenticate(struct hostapd_data *hapd,
+ 		   hapd->conf->iface, MAC2STR(sta->addr));
+ 
+ 	sta->flags &= ~(WLAN_STA_AUTH | WLAN_STA_ASSOC | WLAN_STA_ASSOC_REQ_OK);
++	wpabuf_free(sta->unacked_assoc_resp);
++	sta->unacked_assoc_resp = NULL;
+ 
+ 	sta->timeout_next = STA_REMOVE;
+ 	ap_sta_disconnect_common(hapd, sta, AP_MAX_INACTIVITY_AFTER_DEAUTH,
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index ceaeff138..fb3294e46 100644
+--- a/src/ap/sta_info.h
++++ b/src/ap/sta_info.h
+@@ -410,6 +410,10 @@ struct sta_info {
+ 	u8 scs_configured[32]; /* bitmap of the SCSIDs of configured rules */
+ 	bool mscs_active;
+ #endif /* CONFIG_ROBUST_AV */
++
++	/* (Re)Association Response frame with status success whose TX status
++	 * reported no ACK; see ieee802_11_rx_from_unknown() */
++	struct wpabuf *unacked_assoc_resp;
+ };
+ 
+ 
