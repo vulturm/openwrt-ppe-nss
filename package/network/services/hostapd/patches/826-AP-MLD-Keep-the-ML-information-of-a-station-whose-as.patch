@@ -21,9 +21,11 @@ request.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index 2db93daeb..6c4ad497e 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -7533,6 +7533,7 @@ static void handle_assoc(struct hostapd_
+@@ -7609,6 +7609,7 @@ static void handle_assoc(struct hostapd_data *hapd,
  #ifdef CONFIG_IEEE80211BE
  	bool reset_prev_assoc = false;
  	struct wpa_state_machine *prev_wpa_sm = NULL;
@@ -31,7 +33,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_IEEE80211BE */
  
  	if (len < IEEE80211_HDRLEN + (reassoc ? sizeof(mgmt->u.reassoc_req) :
-@@ -7782,6 +7783,7 @@ static void handle_assoc(struct hostapd_
+@@ -7858,6 +7859,7 @@ static void handle_assoc(struct hostapd_data *hapd,
  		reset_prev_assoc = true;
  		prev_wpa_sm = sta->wpa_sm;
  		sta->wpa_sm = NULL;
@@ -39,7 +41,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	}
  #endif /* CONFIG_IEEE80211BE */
  
-@@ -8037,6 +8039,14 @@ static void handle_assoc(struct hostapd_
+@@ -8113,6 +8115,14 @@ static void handle_assoc(struct hostapd_data *hapd,
  	if (sta)
  		assoc_resp_pending_set(sta, resp, reply_res);
  
@@ -54,9 +56,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (set_beacon)
  		ieee802_11_update_beacons(hapd->iface);
  
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index 31a64ceec..632706280 100644
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -2369,6 +2369,19 @@ void ap_sta_free_sta_profile(struct mld_
+@@ -2352,6 +2352,19 @@ void ap_sta_free_sta_profile(struct mld_info *info)
  		info->links[i].resp_sta_profile = NULL;
  	}
  }
@@ -76,9 +80,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* CONFIG_IEEE80211BE */
  
  bool ap_sta_is_mld(struct hostapd_data *hapd,
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index bb0533c02..7008700a7 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -476,6 +476,7 @@ bool ap_sta_is_mld(struct hostapd_data *
+@@ -469,6 +469,7 @@ bool ap_sta_is_mld(struct hostapd_data *hapd, struct sta_info *sta);
  void ap_sta_set_mld(struct sta_info *sta, bool mld);
  
  void ap_sta_free_sta_profile(struct mld_info *info);

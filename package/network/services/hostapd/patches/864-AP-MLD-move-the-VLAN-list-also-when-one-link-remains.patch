@@ -25,6 +25,8 @@ list on the path with more links.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ap_config.c b/src/ap/ap_config.c
+index dd081df0e..9f6d9e1dd 100644
 --- a/src/ap/ap_config.c
 +++ b/src/ap/ap_config.c
 @@ -25,7 +25,7 @@
@@ -36,9 +38,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  {
  	struct hostapd_vlan *vlan, *prev;
  
+diff --git a/src/ap/ap_config.h b/src/ap/ap_config.h
+index 37578224e..014b79074 100644
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1498,6 +1498,7 @@ void hostapd_config_free_eap_user(struct
+@@ -1500,6 +1500,7 @@ void hostapd_config_free_eap_user(struct hostapd_eap_user *user);
  void hostapd_config_free_eap_users(struct hostapd_eap_user *user);
  void hostapd_config_clear_wpa_psk(struct hostapd_wpa_psk **p);
  void hostapd_config_clear_rxkhs(struct hostapd_bss_config *conf);
@@ -46,9 +50,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void hostapd_config_free_bss(struct hostapd_bss_config *conf);
  void hostapd_config_free(struct hostapd_config *conf);
  int hostapd_maclist_found(struct mac_acl_entry *list, int num_entries,
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index ca38ea050..231eb5fef 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -1767,14 +1767,15 @@ void hostapd_free_hapd_data(struct hosta
+@@ -1767,14 +1767,15 @@ void hostapd_free_hapd_data(struct hostapd_data *hapd)
  /* hostapd_mld_move_vlan_list - Move the VLAN list to the new first bss
   *
   * This function is used to copy the reference to the VLAN list from the old
@@ -66,7 +72,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  #endif /* CONFIG_IEEE80211BE */
  
-@@ -6893,16 +6894,9 @@ int hostapd_mld_remove_link(struct hosta
+@@ -6893,16 +6894,9 @@ int hostapd_mld_remove_link(struct hostapd_data *hapd)
  	if (dl_list_empty(&mld->links)) {
  		mld->fbss = NULL;
  	} else {

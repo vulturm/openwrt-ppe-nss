@@ -13,6 +13,8 @@ new association STA.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
+index 38f83ab28..10b3e605a 100644
 --- a/src/ap/ieee802_11_eht.c
 +++ b/src/ap/ieee802_11_eht.c
 @@ -20,6 +20,7 @@
@@ -23,10 +25,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  
  static u16 ieee80211_eht_ppet_size(u16 ppe_thres_hdr, const u8 *phy_cap_info)
-@@ -1681,6 +1682,16 @@ struct sta_info * hostapd_ml_move_assoc_
+@@ -1695,6 +1696,16 @@ struct sta_info * hostapd_ml_move_assoc_sta(struct hostapd_data *hapd,
+ 	ap_sta_move_session_timeouts(hapd, sta, *assoc_hapd, assoc_sta);
  	accounting_sta_move(hapd, sta, *assoc_hapd, assoc_sta);
  	ieee802_1x_move_station(*assoc_hapd, sta, assoc_sta);
- #ifdef CONFIG_ROBUST_AV
++#ifdef CONFIG_ROBUST_AV
 +	free_dscp_policies(assoc_sta);
 +	assoc_sta->policies = sta->policies;
 +	assoc_sta->num_dscp_policies = sta->num_dscp_policies;
@@ -36,7 +39,6 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 +	assoc_sta->unsolicited_dialog_token = sta->unsolicited_dialog_token;
 +	assoc_sta->dscp_state = sta->dscp_state;
 +#endif /* CONFIG_ROBUST_AV */
-+#ifdef CONFIG_ROBUST_AV
+ #ifdef CONFIG_ROBUST_AV
  	os_memcpy(assoc_sta->scs_active, sta->scs_active,
  		  sizeof(sta->scs_active));
- 	os_memset(sta->scs_active, 0, sizeof(sta->scs_active));

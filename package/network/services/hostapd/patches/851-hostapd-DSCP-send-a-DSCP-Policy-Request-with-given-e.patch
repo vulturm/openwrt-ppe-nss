@@ -14,9 +14,11 @@ QoS Management elements unchanged, and stores no policy.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/robust_av.c b/src/ap/robust_av.c
+index 99955af6b..eb641d298 100644
 --- a/src/ap/robust_av.c
 +++ b/src/ap/robust_av.c
-@@ -673,6 +673,57 @@ static bool is_valid_qm_elem(const u8 *i
+@@ -673,6 +673,57 @@ static bool is_valid_qm_elem(const u8 *ie, size_t rem_len)
  }
  
  
@@ -74,9 +76,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static int set_frame_classifier_type4_ipv4(struct hostapd_dscp_policy *policy)
  {
  	u8 classifier_mask;
+diff --git a/src/ap/robust_av.h b/src/ap/robust_av.h
+index 5efaeb4a6..7e4add363 100644
 --- a/src/ap/robust_av.h
 +++ b/src/ap/robust_av.h
-@@ -143,6 +143,9 @@ int hostapd_send_unsolicited_dscp_policy
+@@ -143,6 +143,9 @@ int hostapd_send_unsolicited_dscp_policy_request(struct hostapd_data *hapd,
  						 u8 reset,
  						 const int *policy_ids,
  						 unsigned int num_policies);

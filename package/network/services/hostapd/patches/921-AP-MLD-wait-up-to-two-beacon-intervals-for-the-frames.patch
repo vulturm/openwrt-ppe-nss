@@ -17,6 +17,8 @@ by the same amount and stays the latest time the link stops.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 431fee444..91c81de14 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
 @@ -537,9 +537,12 @@ static void hostapd_link_remove_timeout_register(struct hostapd_data *hapd)

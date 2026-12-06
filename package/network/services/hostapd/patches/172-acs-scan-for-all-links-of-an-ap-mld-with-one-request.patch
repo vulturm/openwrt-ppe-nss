@@ -27,9 +27,11 @@ Signed-off-by: John Crispin <john@phrozen.org>
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/acs.c b/src/ap/acs.c
+index 1966d8ec6..d0040a935 100644
 --- a/src/ap/acs.c
 +++ b/src/ap/acs.c
-@@ -310,6 +310,14 @@ static const struct bw_item *bw_desc[] =
+@@ -310,6 +310,14 @@ static const struct bw_item *bw_desc[] = {
  static int acs_request_scan(struct hostapd_iface *iface);
  static int acs_survey_is_sufficient(struct freq_survey *survey);
  static void acs_scan_retry(void *eloop_data, void *user_data);
@@ -44,7 +46,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  
  static void acs_clean_chan_surveys(struct hostapd_channel_data *chan)
-@@ -357,6 +365,14 @@ void acs_cleanup(struct hostapd_iface *i
+@@ -357,6 +365,14 @@ void acs_cleanup(struct hostapd_iface *iface)
  	iface->acs_num_completed_scans = 0;
  	iface->acs_num_retries = 0;
  	eloop_cancel_timeout(acs_scan_retry, iface, NULL);
@@ -175,21 +177,21 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 -		if (err && err != -EBUSY) {
 -			wpa_printf(MSG_ERROR, "ACS: Failed to request scan");
 -			goto fail;
+-		}
 +	/* EVENT_SCAN_RESULTS may still go on to call the scan_cb of the
 +	 * partners, so a scan started from here would be taken as completed
 +	 * at once. Continue every link from the event loop instead. */
 +	for (i = 0; i < n; i++) {
 +		struct hostapd_iface *h = ifaces[i];
-+
+ 
+-		return;
 +		if (++h->acs_num_completed_scans >= h->conf->acs_num_scans) {
 +			eloop_register_timeout(0, 0, acs_study_timeout, h,
 +					       NULL);
 +		} else {
 +			eloop_cancel_timeout(acs_scan_retry, h, NULL);
 +			eloop_register_timeout(0, 0, acs_scan_next, h, NULL);
- 		}
--
--		return;
++		}
  	}
 -
 -	acs_study(iface);
@@ -200,7 +202,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
-@@ -1425,34 +1528,71 @@ static int * acs_request_scan_add_freqs(
+@@ -1425,34 +1528,71 @@ static int * acs_request_scan_add_freqs(struct hostapd_iface *iface,
  }
  
  
@@ -227,32 +229,32 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 -		return -1;
 +	return num_channels;
 +}
-+
  
 -	freq = params.freqs;
+ 
 +static int * acs_add_scan_freqs(struct hostapd_iface *iface, int *start,
 +				int *next)
 +{
 +	struct hostapd_hw_modes *mode;
 +	int *added, *end, *pos;
 +	int i;
- 
++
 +	end = next;
  	for (i = 0; i < iface->num_hw_features; i++) {
  		mode = &iface->hw_features[i];
  		if (!hostapd_hw_skip_mode(iface, mode))
 -			freq = acs_request_scan_add_freqs(iface, mode, freq);
 +			end = acs_request_scan_add_freqs(iface, mode, end);
- 	}
- 
++	}
++
 +	for (added = next; added < end; added++) {
 +		for (pos = start; pos < next; pos++)
 +			if (*pos == *added)
 +				break;
 +		if (pos == next)
 +			*next++ = *added;
-+	}
-+
+ 	}
+ 
 +	return next;
 +}
 +
@@ -284,7 +286,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	*freq = 0;
  
  	if (params.freqs == freq) {
-@@ -1484,7 +1624,8 @@ static int acs_request_scan(struct hosta
+@@ -1484,7 +1624,8 @@ static int acs_request_scan(struct hostapd_iface *iface)
  			return -1;
  		}
  
@@ -294,7 +296,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  			   "Failed to request acs scan ret=%d (%s) - try to scan after %d seconds",
  			   ret, strerror(-ret), ACS_SCAN_RETRY_INTERVAL);
  		eloop_cancel_timeout(acs_scan_retry, iface, NULL);
-@@ -1501,6 +1642,17 @@ static int acs_request_scan(struct hosta
+@@ -1501,6 +1642,17 @@ static int acs_request_scan(struct hostapd_iface *iface)
  
  	iface->scan_cb = acs_scan_complete;
  
@@ -312,9 +314,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	return 0;
  }
  
+diff --git a/src/ap/ap_drv_ops.c b/src/ap/ap_drv_ops.c
+index 87290f0ed..6b03f8611 100644
 --- a/src/ap/ap_drv_ops.c
 +++ b/src/ap/ap_drv_ops.c
-@@ -774,6 +774,32 @@ bool hostapd_drv_nl80211(struct hostapd_
+@@ -774,6 +774,32 @@ bool hostapd_drv_nl80211(struct hostapd_data *hapd)
  }
  
  
@@ -347,7 +351,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  int hostapd_driver_scan(struct hostapd_data *hapd,
  			struct wpa_driver_scan_params *params)
  {
-@@ -782,31 +808,12 @@ int hostapd_driver_scan(struct hostapd_d
+@@ -782,31 +808,12 @@ int hostapd_driver_scan(struct hostapd_data *hapd,
  	if (hapd->conf->mld_ap)
  		params->link_id = hapd->mld_link_id;
  
@@ -385,9 +389,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	}
  #endif /* CONFIG_IEEE80211BE */
  
+diff --git a/src/ap/ap_drv_ops.h b/src/ap/ap_drv_ops.h
+index 66913ed0f..75eb4479a 100644
 --- a/src/ap/ap_drv_ops.h
 +++ b/src/ap/ap_drv_ops.h
-@@ -89,6 +89,7 @@ hostapd_get_hw_feature_data(struct hosta
+@@ -89,6 +89,7 @@ hostapd_get_hw_feature_data(struct hostapd_data *hapd, u16 *num_modes,
  			    u16 *flags, u8 *dfs_domain);
  int hostapd_drv_none(struct hostapd_data *hapd);
  bool hostapd_drv_nl80211(struct hostapd_data *hapd);
@@ -395,9 +401,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  int hostapd_driver_scan(struct hostapd_data *hapd,
  			struct wpa_driver_scan_params *params);
  struct wpa_scan_results * hostapd_driver_get_scan_results(
+diff --git a/src/ap/drv_callbacks.c b/src/ap/drv_callbacks.c
+index 3111c52be..e53567444 100644
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -2235,22 +2235,13 @@ static void hostapd_single_channel_get_s
+@@ -2236,22 +2236,13 @@ static void hostapd_single_channel_get_survey(struct hostapd_iface *iface,
  }
  
  
@@ -424,7 +432,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	dl_list_for_each_safe(survey, tmp, &survey_results->survey_list,
  			      struct freq_survey, list) {
  		chan = hostapd_get_mode_channel(iface, survey->freq);
-@@ -2261,17 +2252,68 @@ void hostapd_event_get_survey(struct hos
+@@ -2262,17 +2253,68 @@ void hostapd_event_get_survey(struct hostapd_iface *iface,
  		if (!(chan->flag & HOSTAPD_CHAN_SURVEY_LIST_INITIALIZED))
  			continue;
  
@@ -496,7 +504,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #ifdef NEED_AP_MLME
  
  static void hostapd_event_iface_unavailable(struct hostapd_data *hapd)
-@@ -2836,6 +2878,8 @@ void wpa_supplicant_event(void *ctx, enu
+@@ -2849,6 +2891,8 @@ void wpa_supplicant_event(void *ctx, enum wpa_event_type event,
  			data->connect_failed_reason.code);
  		break;
  	case EVENT_SURVEY:

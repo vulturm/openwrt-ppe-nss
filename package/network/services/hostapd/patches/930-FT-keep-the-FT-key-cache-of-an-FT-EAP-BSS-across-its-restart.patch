@@ -11,9 +11,11 @@ the SSID, mobility domain, key holders and AKMs are unchanged. Not across
 a reboot. FT-PSK and FT-SAE BSSes are left out: a PSK derives the keys
 again, and a changed password must end them.
 ---
+diff --git a/src/ap/wpa_auth.c b/src/ap/wpa_auth.c
+index 5ea9f670f..3b7509fe4 100644
 --- a/src/ap/wpa_auth.c
 +++ b/src/ap/wpa_auth.c
-@@ -880,6 +880,7 @@ struct wpa_authenticator * wpa_init(const u8 *addr,
+@@ -892,6 +892,7 @@ struct wpa_authenticator * wpa_init(const u8 *addr,
  		wpa_printf(MSG_ERROR, "FT PMK cache initialization failed.");
  		goto fail;
  	}
@@ -21,7 +23,7 @@ again, and a changed password must end them.
  #endif /* CONFIG_IEEE80211R_AP */
  
  	if (wpa_auth->conf.wpa_gmk_rekey) {
-@@ -996,6 +997,7 @@ void wpa_deinit(struct wpa_authenticator *wpa_auth)
+@@ -1008,6 +1009,7 @@ void wpa_deinit(struct wpa_authenticator *wpa_auth)
  #endif /* CONFIG_IEEE80211BE */
  
  #ifdef CONFIG_IEEE80211R_AP
@@ -29,6 +31,8 @@ again, and a changed password must end them.
  	wpa_ft_pmk_cache_deinit(wpa_auth->ft_pmk_cache);
  	wpa_auth->ft_pmk_cache = NULL;
  	wpa_ft_deinit(wpa_auth);
+diff --git a/src/ap/wpa_auth_ft.c b/src/ap/wpa_auth_ft.c
+index b1c706b55..1b269d7a7 100644
 --- a/src/ap/wpa_auth_ft.c
 +++ b/src/ap/wpa_auth_ft.c
 @@ -7,6 +7,8 @@
@@ -40,7 +44,7 @@ again, and a changed password must end them.
  
  #include "utils/common.h"
  #include "utils/eloop.h"
-@@ -1213,6 +1215,7 @@ struct wpa_ft_pmk_r1_sa {
+@@ -1214,6 +1216,7 @@ struct wpa_ft_pmk_r1_sa {
  	u8 spa[ETH_ALEN];
  	int pairwise; /* Pairwise cipher suite, WPA_CIPHER_* */
  	struct vlan_description *vlan;
@@ -48,7 +52,7 @@ again, and a changed password must end them.
  	u8 *identity;
  	size_t identity_len;
  	u8 *radius_cui;
-@@ -1478,6 +1481,8 @@ static int wpa_ft_store_pmk_r1(struct wpa_authenticator *wpa_auth,
+@@ -1579,6 +1582,8 @@ static int wpa_ft_store_pmk_r1(struct wpa_authenticator *wpa_auth,
  			r1->radius_cui_len = radius_cui_len;
  		}
  	}
@@ -57,7 +61,7 @@ again, and a changed password must end them.
  	if (session_timeout > 0)
  		r1->session_timeout = now.sec + session_timeout;
  
-@@ -1494,6 +1499,290 @@ static int wpa_ft_store_pmk_r1(struct wpa_authenticator *wpa_auth,
+@@ -1595,6 +1600,290 @@ static int wpa_ft_store_pmk_r1(struct wpa_authenticator *wpa_auth,
  }
  
  
@@ -348,12 +352,14 @@ again, and a changed password must end them.
  int wpa_ft_fetch_pmk_r1(struct wpa_authenticator *wpa_auth,
  			const u8 *spa, const u8 *pmk_r1_name,
  			u8 *pmk_r1, size_t *pmk_r1_len, int *pairwise,
+diff --git a/src/ap/wpa_auth_i.h b/src/ap/wpa_auth_i.h
+index 063eef45e..bda2cac4c 100644
 --- a/src/ap/wpa_auth_i.h
 +++ b/src/ap/wpa_auth_i.h
-@@ -355,6 +355,8 @@ void wpa_auth_ft_store_keys(struct wpa_state_machine *sm, const u8 *pmk_r0,
- 			    size_t key_len);
- struct wpa_ft_pmk_cache * wpa_ft_pmk_cache_init(void);
- void wpa_ft_pmk_cache_deinit(struct wpa_ft_pmk_cache *cache);
+@@ -357,6 +357,8 @@ bool wpa_ft_pmk_cache_radius_das_disconnect(
+ 	struct wpa_ft_pmk_cache *cache, const struct radius_das_attrs *attr);
+ void wpa_ft_pmk_cache_remove(struct wpa_ft_pmk_cache *cache,
+ 			     const u8 *sta_addr);
 +void wpa_ft_pmk_cache_save(struct wpa_authenticator *wpa_auth);
 +void wpa_ft_pmk_cache_load(struct wpa_authenticator *wpa_auth);
  void wpa_ft_install_ptk(struct wpa_state_machine *sm, int retry);

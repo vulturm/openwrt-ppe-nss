@@ -3,9 +3,11 @@ Date: Fri, 20 Apr 2018 07:41:03 +0200
 Subject: [PATCH] Allow HT40 also on 2.4GHz if noscan option is set, which also
  skips secondary channel scan just like noscan works in AP mode.
 
+diff --git a/wpa_supplicant/config.c b/wpa_supplicant/config.c
+index c22c51ca5..08920a087 100644
 --- a/wpa_supplicant/config.c
 +++ b/wpa_supplicant/config.c
-@@ -2827,6 +2827,7 @@ static const struct parse_data ssid_fiel
+@@ -2824,6 +2824,7 @@ static const struct parse_data ssid_fields[] = {
  #else /* CONFIG_MESH */
  	{ INT_RANGE(mode, 0, 4) },
  #endif /* CONFIG_MESH */
@@ -13,9 +15,11 @@ Subject: [PATCH] Allow HT40 also on 2.4GHz if noscan option is set, which also
  	{ INT_RANGE(proactive_key_caching, 0, 1) },
  	{ INT_RANGE(disabled, 0, 2) },
  	{ STR(id_str) },
+diff --git a/wpa_supplicant/config_file.c b/wpa_supplicant/config_file.c
+index 5c78b0971..9a7e4e5cd 100644
 --- a/wpa_supplicant/config_file.c
 +++ b/wpa_supplicant/config_file.c
-@@ -883,6 +883,7 @@ static void wpa_config_write_network(FIL
+@@ -897,6 +897,7 @@ static void wpa_config_write_network(FILE *f, struct wpa_ssid *ssid,
  	INT(mode);
  #ifdef CONFIG_MESH
  	INT(no_auto_peer);
@@ -23,6 +27,8 @@ Subject: [PATCH] Allow HT40 also on 2.4GHz if noscan option is set, which also
  	INT_DEF(mesh_fwding, DEFAULT_MESH_FWDING);
  #endif /* CONFIG_MESH */
  	INT(frequency);
+diff --git a/wpa_supplicant/config_ssid.h b/wpa_supplicant/config_ssid.h
+index 7c60d4e38..3bb0cbae8 100644
 --- a/wpa_supplicant/config_ssid.h
 +++ b/wpa_supplicant/config_ssid.h
 @@ -1075,6 +1075,8 @@ struct wpa_ssid {
@@ -34,9 +40,11 @@ Subject: [PATCH] Allow HT40 also on 2.4GHz if noscan option is set, which also
  	/**
  	 * mesh_rssi_threshold - Set mesh parameter mesh_rssi_threshold (dBm)
  	 *
+diff --git a/wpa_supplicant/mesh.c b/wpa_supplicant/mesh.c
+index 8f7143f6e..d659f50fe 100644
 --- a/wpa_supplicant/mesh.c
 +++ b/wpa_supplicant/mesh.c
-@@ -517,6 +517,8 @@ static int wpa_supplicant_mesh_init(stru
+@@ -517,6 +517,8 @@ static int wpa_supplicant_mesh_init(struct wpa_supplicant *wpa_s,
  			   frequency);
  		goto out_free;
  	}
@@ -45,9 +53,11 @@ Subject: [PATCH] Allow HT40 also on 2.4GHz if noscan option is set, which also
  
  	if (ssid->mesh_basic_rates == NULL) {
  		/*
+diff --git a/wpa_supplicant/wpa_supplicant.c b/wpa_supplicant/wpa_supplicant.c
+index 11b022b3e..bf98625cd 100644
 --- a/wpa_supplicant/wpa_supplicant.c
 +++ b/wpa_supplicant/wpa_supplicant.c
-@@ -3158,7 +3158,7 @@ static bool ibss_mesh_can_use_vht(struct
+@@ -3207,7 +3207,7 @@ static bool ibss_mesh_can_use_vht(struct wpa_supplicant *wpa_s,
  				  const struct wpa_ssid *ssid,
  				  struct hostapd_hw_modes *mode)
  {
@@ -56,7 +66,7 @@ Subject: [PATCH] Allow HT40 also on 2.4GHz if noscan option is set, which also
  		return false;
  
  	if (!drv_supports_vht(wpa_s, ssid))
-@@ -3232,7 +3232,7 @@ static void ibss_mesh_select_40mhz(struc
+@@ -3281,7 +3281,7 @@ static void ibss_mesh_select_40mhz(struct wpa_supplicant *wpa_s,
  	int i, res;
  	unsigned int j;
  	static const int ht40plus_5ghz[] = {
@@ -65,7 +75,7 @@ Subject: [PATCH] Allow HT40 also on 2.4GHz if noscan option is set, which also
  		149, 157, 165, 173, 184, 192
  	};
  	static const int ht40plus_6ghz[] = {
-@@ -3585,7 +3585,7 @@ void ibss_mesh_setup_freq(struct wpa_sup
+@@ -3634,7 +3634,7 @@ void ibss_mesh_setup_freq(struct wpa_supplicant *wpa_s,
  	int ieee80211_mode = wpas_mode_to_ieee80211_mode(ssid->mode);
  	enum hostapd_hw_mode hw_mode;
  	struct hostapd_hw_modes *mode = NULL;
@@ -74,9 +84,9 @@ Subject: [PATCH] Allow HT40 also on 2.4GHz if noscan option is set, which also
  	u8 channel;
  	bool is_6ghz, is_24ghz;
  	bool dfs_enabled = wpa_s->conf->country[0] && (wpa_s->drv_flags & WPA_DRIVER_FLAGS_RADAR);
-@@ -3629,6 +3629,8 @@ void ibss_mesh_setup_freq(struct wpa_sup
- 		freq->he_enabled = ibss_mesh_can_use_he(wpa_s, ssid, mode,
- 							ieee80211_mode);
+@@ -3681,6 +3681,8 @@ void ibss_mesh_setup_freq(struct wpa_supplicant *wpa_s,
+ 		freq->eht_enabled = ibss_mesh_can_use_eht(wpa_s, ssid, mode,
+ 							  ieee80211_mode);
  	freq->channel = channel;
 +	if (mode->mode == HOSTAPD_MODE_IEEE80211G && ssid->noscan)
 +		ibss_mesh_select_40mhz(wpa_s, ssid, mode, freq, obss_scan, is_6ghz, dfs_enabled);

@@ -19,9 +19,11 @@ event for a VLAN that it configured.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/vlan_init.c b/src/ap/vlan_init.c
+index 53eacfb45..14a208e4b 100644
 --- a/src/ap/vlan_init.c
 +++ b/src/ap/vlan_init.c
-@@ -227,9 +227,13 @@ struct hostapd_vlan * vlan_add_dynamic(s
+@@ -227,9 +227,13 @@ struct hostapd_vlan * vlan_add_dynamic(struct hostapd_data *hapd,
  	if (vlan_if_add(hapd, n, 0)) {
  		hapd->conf->vlan = n->next;
  		os_free(n);

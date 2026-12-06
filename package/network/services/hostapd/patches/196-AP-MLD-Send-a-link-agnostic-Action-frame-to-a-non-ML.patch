@@ -18,6 +18,8 @@ destination without an entry in the BSS keeps link ID -1.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
+diff --git a/src/ap/ap_drv_ops.c b/src/ap/ap_drv_ops.c
+index 771a72266..4e5b86fae 100644
 --- a/src/ap/ap_drv_ops.c
 +++ b/src/ap/ap_drv_ops.c
 @@ -1039,7 +1039,8 @@ static int hapd_drv_send_action(struct hostapd_data *hapd, unsigned int freq,

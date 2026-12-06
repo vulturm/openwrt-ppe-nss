@@ -21,9 +21,11 @@ precedence over owe_transition_ifname.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index 00aed7a94..cb8884a07 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -125,6 +125,9 @@ void hostapd_reconfig_encryption(struct
+@@ -125,6 +125,9 @@ void hostapd_reconfig_encryption(struct hostapd_data *hapd)
  }
  
  
@@ -33,7 +35,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static void hostapd_reload_bss(struct hostapd_data *hapd)
  {
  	struct hostapd_ssid *ssid;
-@@ -201,6 +204,7 @@ static void hostapd_reload_bss(struct ho
+@@ -201,6 +204,7 @@ static void hostapd_reload_bss(struct hostapd_data *hapd)
  		/* try to continue */
  	}
  	wpa_printf(MSG_DEBUG, "Reconfigured interface %s", hapd->conf->iface);
@@ -41,7 +43,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
-@@ -528,6 +532,9 @@ void hostapd_free_hapd_data(struct hosta
+@@ -528,6 +532,9 @@ void hostapd_free_hapd_data(struct hostapd_data *hapd)
  	hapd->started = 0;
  	hapd->beacon_set_done = 0;
  	hapd->beacon_started = 0;
@@ -51,7 +53,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
  	wpa_printf(MSG_DEBUG, "%s(%s)", __func__, hapd->conf->iface);
  	accounting_deinit(hapd);
-@@ -2507,9 +2514,23 @@ void fst_hostapd_fill_iface_obj(struct h
+@@ -2507,9 +2514,23 @@ void fst_hostapd_fill_iface_obj(struct hostapd_data *hapd,
  
  #ifdef CONFIG_OWE
  
@@ -76,7 +78,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	size_t i;
  
  	for (i = 0; i < iface->num_bss; i++) {
-@@ -2526,17 +2547,12 @@ static int hostapd_owe_iface_iter(struct
+@@ -2526,17 +2547,12 @@ static int hostapd_owe_iface_iter(struct hostapd_iface *iface, void *ctx)
  			   MAC2STR(bss->own_addr),
  			   wpa_ssid_txt(bss->conf->ssid.ssid,
  					bss->conf->ssid.ssid_len));
@@ -97,7 +99,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		return 1;
  	}
  
-@@ -2544,20 +2560,55 @@ static int hostapd_owe_iface_iter(struct
+@@ -2544,20 +2560,55 @@ static int hostapd_owe_iface_iter(struct hostapd_iface *iface, void *ctx)
  }
  
  
@@ -158,7 +160,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  
  
-@@ -2593,21 +2644,30 @@ static int hostapd_owe_iface_iter2(struc
+@@ -2593,21 +2644,30 @@ static int hostapd_owe_iface_iter2(struct hostapd_iface *iface, void *ctx)
  #endif /* CONFIG_OWE */
  
  
@@ -198,7 +200,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  static void hostapd_interface_setup_failure_handler(void *eloop_ctx,
  						    void *timeout_ctx)
  {
-@@ -3820,6 +3880,7 @@ int hostapd_disable_iface(struct hostapd
+@@ -3820,6 +3880,7 @@ int hostapd_disable_iface(struct hostapd_iface *hapd_iface)
  		   hapd_iface->bss[0]->conf->iface);
  	hostapd_set_state(hapd_iface, HAPD_IFACE_DISABLED);
  	hostapd_refresh_all_iface_beacons(hapd_iface);
@@ -206,7 +208,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	return 0;
  }
  
-@@ -4165,6 +4226,7 @@ static int hostapd_remove_bss(struct hos
+@@ -4165,6 +4226,7 @@ static int hostapd_remove_bss(struct hostapd_iface *iface, unsigned int idx)
  	for (i = idx; i < iface->conf->num_bss; i++)
  		iface->conf->bss[i] = iface->conf->bss[i + 1];
  
@@ -214,7 +216,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	return 0;
  }
  
-@@ -4179,8 +4241,12 @@ int hostapd_remove_iface(struct hapd_int
+@@ -4179,8 +4241,12 @@ int hostapd_remove_iface(struct hapd_interfaces *interfaces, char *buf)
  		if (hapd_iface == NULL)
  			return -1;
  		if (!os_strcmp(hapd_iface->conf->bss[0]->iface, buf)) {
@@ -228,6 +230,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		}
  
  		for (j = 0; j < hapd_iface->conf->num_bss; j++) {
+diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
+index 9365e98c1..3df75b0db 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
 @@ -281,6 +281,12 @@ struct hostapd_data {
@@ -243,7 +247,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	struct wpabuf *wps_beacon_ie;
  	struct wpabuf *wps_probe_resp_ie;
  #ifdef CONFIG_WPS
-@@ -853,6 +859,7 @@ hostapd_switch_channel_fallback(struct h
+@@ -858,6 +864,7 @@ hostapd_switch_channel_fallback(struct hostapd_iface *iface,
  void hostapd_cleanup_cs_params(struct hostapd_data *hapd);
  void hostapd_periodic_iface(struct hostapd_iface *iface);
  int hostapd_owe_trans_get_info(struct hostapd_data *hapd);
@@ -251,9 +255,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void hostapd_ocv_check_csa_sa_query(void *eloop_ctx, void *timeout_ctx);
  
  void hostapd_switch_color(struct hostapd_data *hapd, u64 bitmap);
+diff --git a/src/ap/ieee802_11_shared.c b/src/ap/ieee802_11_shared.c
+index 90c28e4f9..bcbd82b72 100644
 --- a/src/ap/ieee802_11_shared.c
 +++ b/src/ap/ieee802_11_shared.c
-@@ -873,10 +873,22 @@ u8 hostapd_mbo_ie_len(struct hostapd_dat
+@@ -897,10 +897,22 @@ u8 hostapd_mbo_ie_len(struct hostapd_data *hapd)
  
  
  #ifdef CONFIG_OWE
@@ -279,7 +285,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  }
  #endif /* CONFIG_OWE */
  
-@@ -884,9 +896,13 @@ static int hostapd_eid_owe_trans_enabled
+@@ -908,9 +920,13 @@ static int hostapd_eid_owe_trans_enabled(struct hostapd_data *hapd)
  size_t hostapd_eid_owe_trans_len(struct hostapd_data *hapd)
  {
  #ifdef CONFIG_OWE
@@ -295,7 +301,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #else /* CONFIG_OWE */
  	return 0;
  #endif /* CONFIG_OWE */
-@@ -898,13 +914,14 @@ u8 * hostapd_eid_owe_trans(struct hostap
+@@ -922,13 +938,14 @@ u8 * hostapd_eid_owe_trans(struct hostapd_data *hapd, u8 *eid,
  {
  #ifdef CONFIG_OWE
  	u8 *pos = eid;
@@ -314,7 +320,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		return pos;
  
  	elen = hostapd_eid_owe_trans_len(hapd);
-@@ -919,12 +936,11 @@ u8 * hostapd_eid_owe_trans(struct hostap
+@@ -943,12 +960,11 @@ u8 * hostapd_eid_owe_trans(struct hostapd_data *hapd, u8 *eid,
  	WPA_PUT_BE24(pos, OUI_WFA);
  	pos += 3;
  	*pos++ = OWE_OUI_TYPE;

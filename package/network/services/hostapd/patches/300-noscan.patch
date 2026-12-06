@@ -3,9 +3,11 @@ From: Felix Fietkau <nbd@openwrt.org>
 Date: Wed, 20 Jan 2010 02:26:00 +0000
 Subject: [PATCH] Add noscan, no_ht_coex config options
 
+diff --git a/hostapd/config_file.c b/hostapd/config_file.c
+index 7014c89a8..656ebdfe1 100644
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -3666,6 +3666,10 @@ static int hostapd_config_fill(struct ho
+@@ -3665,6 +3665,10 @@ static int hostapd_config_fill(struct hostapd_config *conf,
  		if (bss->ocv && !bss->ieee80211w)
  			bss->ieee80211w = 1;
  #endif /* CONFIG_OCV */
@@ -16,9 +18,11 @@ Subject: [PATCH] Add noscan, no_ht_coex config options
  	} else if (os_strcmp(buf, "ieee80211n") == 0) {
  		conf->ieee80211n = atoi(pos);
  	} else if (os_strcmp(buf, "ht_capab") == 0) {
+diff --git a/src/ap/ap_config.h b/src/ap/ap_config.h
+index af59c3d1f..e7cfce0d7 100644
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1143,6 +1143,8 @@ struct hostapd_config {
+@@ -1145,6 +1145,8 @@ struct hostapd_config {
  
  	int ht_op_mode_fixed;
  	u16 ht_capab;
@@ -27,9 +31,11 @@ Subject: [PATCH] Add noscan, no_ht_coex config options
  	int ieee80211n;
  	int secondary_channel;
  	int no_pri_sec_switch;
+diff --git a/src/ap/hw_features.c b/src/ap/hw_features.c
+index 9bf77a3ca..133b6181b 100644
 --- a/src/ap/hw_features.c
 +++ b/src/ap/hw_features.c
-@@ -625,7 +625,8 @@ static int ieee80211n_check_40mhz(struct
+@@ -625,7 +625,8 @@ static int ieee80211n_check_40mhz(struct hostapd_iface *iface)
  	int ret;
  
  	/* Check that HT40 is used and PRI / SEC switch is allowed */
@@ -39,9 +45,11 @@ Subject: [PATCH] Add noscan, no_ht_coex config options
  		return 0;
  
  	hostapd_set_state(iface, HAPD_IFACE_HT_SCAN);
+diff --git a/src/ap/ieee802_11_ht.c b/src/ap/ieee802_11_ht.c
+index 674a3fb41..7951080d0 100644
 --- a/src/ap/ieee802_11_ht.c
 +++ b/src/ap/ieee802_11_ht.c
-@@ -278,6 +278,9 @@ void hostapd_2040_coex_action(struct hos
+@@ -278,6 +278,9 @@ void hostapd_2040_coex_action(struct hostapd_data *hapd,
  		return;
  	}
  
@@ -51,7 +59,7 @@ Subject: [PATCH] Add noscan, no_ht_coex config options
  	if (len < IEEE80211_HDRLEN + 2 + sizeof(*bc_ie)) {
  		wpa_printf(MSG_DEBUG,
  			   "Ignore too short 20/40 BSS Coexistence Management frame");
-@@ -438,6 +441,9 @@ void ht40_intolerant_add(struct hostapd_
+@@ -438,6 +441,9 @@ void ht40_intolerant_add(struct hostapd_iface *iface, struct sta_info *sta)
  	if (iface->current_mode->mode != HOSTAPD_MODE_IEEE80211G)
  		return;
  

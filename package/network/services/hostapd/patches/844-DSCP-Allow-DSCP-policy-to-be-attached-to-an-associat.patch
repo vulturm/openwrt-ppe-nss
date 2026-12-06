@@ -17,9 +17,11 @@ Backport of hostap commit 1d69431a51c7.
 
 Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 ---
+diff --git a/hostapd/ctrl_iface.c b/hostapd/ctrl_iface.c
+index fec000b61..49ea2ee8b 100644
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
-@@ -816,6 +816,16 @@ static int hostapd_ctrl_iface_set_dscp_p
+@@ -816,6 +816,16 @@ static int hostapd_ctrl_iface_set_dscp_policy(struct hostapd_data *hapd,
  		return -1;
  	}
  
@@ -36,9 +38,11 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  	free_dscp_policy(&policy);
  	return 0;
  }
+diff --git a/src/ap/robust_av.c b/src/ap/robust_av.c
+index 7068e10e4..9621959bd 100644
 --- a/src/ap/robust_av.c
 +++ b/src/ap/robust_av.c
-@@ -382,3 +382,104 @@ int build_frame_classifier(struct hostap
+@@ -382,3 +382,104 @@ int build_frame_classifier(struct hostapd_dscp_policy *policy)
  		return 0;
  	}
  }
@@ -143,6 +147,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 +	sta->policies = NULL;
 +	sta->num_dscp_policies = 0;
 +}
+diff --git a/src/ap/robust_av.h b/src/ap/robust_av.h
+index 7808b0989..c8c53a75c 100644
 --- a/src/ap/robust_av.h
 +++ b/src/ap/robust_av.h
 @@ -89,6 +89,7 @@ struct hostapd_dscp_policy {
@@ -153,7 +159,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  
  #else /* CONFIG_ROBUST_AV */
  
-@@ -99,6 +100,10 @@ hostapd_update_dscp_policy_capability(st
+@@ -99,6 +100,10 @@ hostapd_update_dscp_policy_capability(struct hostapd_data *hapd,
  {
  }
  
@@ -164,7 +170,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  #endif /* CONFIG_ROBUST_AV */
  
  int validate_dscp_policy(struct hostapd_dscp_policy *policy);
-@@ -107,5 +112,7 @@ int parse_dscp_policy_string(struct sta_
+@@ -107,5 +112,7 @@ int parse_dscp_policy_string(struct sta_info *sta,
  			     struct hostapd_dscp_policy *policy,
  			     const char *params);
  int build_frame_classifier(struct hostapd_dscp_policy *policy);
@@ -172,6 +178,8 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
 +			   const struct hostapd_dscp_policy *new_policy);
  
  #endif /* ROBUST_AV_H */
+diff --git a/src/ap/sta_info.c b/src/ap/sta_info.c
+index 95a8cb9ed..a95589e88 100644
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
 @@ -39,6 +39,7 @@
@@ -182,7 +190,7 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  
  static void ap_sta_remove_in_other_bss(struct hostapd_data *hapd,
  				       struct sta_info *sta);
-@@ -672,6 +673,8 @@ void ap_free_sta(struct hostapd_data *ha
+@@ -662,6 +663,8 @@ void ap_free_sta(struct hostapd_data *hapd, struct sta_info *sta)
  	ml_deinit_link_reconf_req(&sta->reconf_req);
  #endif /* CONFIG_IEEE80211BE */
  
@@ -191,9 +199,11 @@ Signed-off-by: Aishwarya R <aishwarya.r@oss.qualcomm.com>
  #ifdef CONFIG_TESTING_OPTIONS
  	os_free(sta->sae_postponed_commit);
  	forced_memzero(sta->last_tk, WPA_TK_MAX_LEN);
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 6966bc45f..0467d63c0 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -377,6 +377,8 @@ struct sta_info {
+@@ -370,6 +370,8 @@ struct sta_info {
  	u8 bss_color_in_use;
  #endif /* CONFIG_IEEE80211AX */
  #ifdef CONFIG_ROBUST_AV

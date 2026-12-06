@@ -26,9 +26,11 @@ only when the response is built.
 
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index f15d9c5e9..86531656e 100644
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -5713,6 +5713,9 @@ static int __check_assoc_ies(struct host
+@@ -5780,6 +5780,9 @@ static int __check_assoc_ies(struct hostapd_data *hapd, struct sta_info *sta,
  			resp = hostapd_process_ml_assoc_req(hapd, elems, sta);
  			if (resp != WLAN_STATUS_SUCCESS)
  				goto out;
@@ -38,7 +40,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  		}
  	}
  #endif /* CONFIG_IEEE80211BE */
-@@ -7163,10 +7166,12 @@ rsnxe_done:
+@@ -7240,10 +7243,12 @@ rsnxe_done:
  			p = hostapd_eid_eht_ml_assoc(hapd, sta, p);
  		p = hostapd_eid_eht_capab(hapd, p, IEEE80211_MODE_AP);
  		p = hostapd_eid_eht_operation(hapd, p);
@@ -52,9 +54,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	}
  #endif /* CONFIG_IEEE80211BE */
  
+diff --git a/src/ap/ieee802_11.h b/src/ap/ieee802_11.h
+index 44010a269..aa86ccc35 100644
 --- a/src/ap/ieee802_11.h
 +++ b/src/ap/ieee802_11.h
-@@ -345,6 +345,11 @@ void hostapd_neg_ttlm_teardown(struct ho
+@@ -345,6 +345,11 @@ void hostapd_neg_ttlm_teardown(struct hostapd_data *hapd,
  			       struct sta_info *sta);
  void hostapd_neg_ttlm_assoc_cb(struct hostapd_data *hapd,
  			       struct sta_info *sta);
@@ -66,9 +70,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  void hostapd_neg_ttlm_adv_request(struct hostapd_data *hapd, u16 links);
  
  size_t hostapd_eid_eht_ml_tid_to_link_map_len(struct hostapd_data *hapd);
+diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
+index 9eb151bea..4e1c4b8cc 100644
 --- a/src/ap/ieee802_11_eht.c
 +++ b/src/ap/ieee802_11_eht.c
-@@ -3103,12 +3103,80 @@ void hostapd_neg_ttlm_resp_tx_status(str
+@@ -3118,12 +3118,80 @@ void hostapd_neg_ttlm_resp_tx_status(struct hostapd_data *hapd,
  }
  
  
@@ -150,9 +156,11 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  	if (sta->neg_ttlm_valid)
  		hostapd_neg_ttlm_apply(hapd, sta, NULL);
  }
+diff --git a/src/ap/sta_info.h b/src/ap/sta_info.h
+index 2dc4efac4..6d28afb68 100644
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -373,6 +373,9 @@ struct sta_info {
+@@ -366,6 +366,9 @@ struct sta_info {
  	bool neg_ttlm_req_dflt;
  	u8 neg_ttlm_req_token;
  	struct eht_neg_ttlm neg_ttlm_req;
