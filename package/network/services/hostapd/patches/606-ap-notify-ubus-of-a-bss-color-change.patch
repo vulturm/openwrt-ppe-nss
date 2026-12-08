@@ -25,12 +25,12 @@ Send the bss-color-change ubus notification:
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 diff --git a/src/ap/drv_callbacks.c b/src/ap/drv_callbacks.c
-index df48a4dc8..88fdda3c9 100644
+index bcec056ef..fae679abc 100644
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -2578,6 +2578,8 @@ static void hostapd_event_color_change(struct hostapd_data *hapd, bool success)
- 			hostapd_cleanup_cca_params(bss);
+@@ -2586,6 +2586,8 @@ static void hostapd_event_color_change(struct hostapd_data *hapd, bool success)
  		}
+ 		hostapd_cleanup_cca_params(bss);
  	}
 +
 +	hostapd_ubus_notify_bss_color(hapd);
@@ -38,23 +38,10 @@ index df48a4dc8..88fdda3c9 100644
  #endif  /* CONFIG_IEEE80211AX */
  
 diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
-index 84ad19f91..fe4728df1 100644
+index ef76d7035..89c4b7ecb 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -5586,10 +5586,12 @@ void hostapd_switch_color_timeout_handler(void *eloop_data, void *user_ctx)
- 		hapd->iface->conf->he_op.he_bss_color = os_random() % 63 + 1;
- 		for (b = 0; b < hapd->iface->num_bss; b++)
- 			ieee802_11_set_beacon(hapd->iface->bss[b]);
-+		hostapd_ubus_notify_bss_color(hapd);
- 		return;
- 	}
- 
- 	hostapd_cca_start(hapd->iface, r);
-+	hostapd_ubus_notify_bss_color(hapd);
- }
- 
- 
-@@ -5662,7 +5664,11 @@ static void hostapd_bss_colors_in_use_age(struct hostapd_iface *iface,
+@@ -5658,7 +5658,11 @@ static void hostapd_bss_colors_in_use_age(struct hostapd_iface *iface,
  				       hostapd_bss_colors_in_use_timeout,
  				       iface, NULL);
  
@@ -62,6 +49,22 @@ index 84ad19f91..fe4728df1 100644
 +		return;
 +
  	iface->bss_colors_in_use = in_use;
++	hostapd_ubus_notify_bss_color(iface->bss[0]);
+ }
+ 
+ 
+@@ -5760,6 +5764,7 @@ void hostapd_bss_color_collision_change(struct hostapd_iface *iface)
+ 		wpa_printf(MSG_INFO,
+ 			   "No free colors left, turning off BSS coloring");
+ 		hostapd_bss_color_collision_disable(iface);
++		hostapd_ubus_notify_bss_color(iface->bss[0]);
+ 		return;
+ 	}
+ 
+@@ -5772,6 +5777,7 @@ void hostapd_bss_color_collision_change(struct hostapd_iface *iface)
+ 		hostapd_cca_failed(iface, ret == -EOPNOTSUPP);
+ 		ieee802_11_update_beacons(iface);
+ 	}
 +	hostapd_ubus_notify_bss_color(iface->bss[0]);
  }
  
