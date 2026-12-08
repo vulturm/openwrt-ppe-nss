@@ -1,0 +1,62 @@
+From 84c4d9d355f2ca5a944bd8606ca9173f4b0226ed Mon Sep 17 00:00:00 2001
+From: Felix Fietkau <nbd@nbd.name>
+Date: Mon, 7 Dec 2026 17:30:00 +0100
+Subject: [PATCH 940/942] AP: End the BSS colour change of a BSS that stops
+
+The colour change state of a BSS (cca_in_progress and the countdown
+parameters) stays set when the BSS stops during a colour change
+countdown. The driver ends the countdown with the stop and reports
+nothing, so the flag is never cleared. The next start of the BSS then
+fails with "Cannot set beacons during CCA period". This happens on
+DISABLE followed by ENABLE, where the interface goes to AP-DISABLED, and
+on an interface that goes down and up, where the BSS does not beacon
+again.
+
+End the colour change where the BSS stops: in hostapd_free_hapd_data(),
+next to the clear of the started state, and in the handling of a stop by
+the driver, like the channel switch case there.
+
+Fixes: 654d2395dddf ("BSS coloring: Handling of collision events and triggering CCA")
+Fixes: 5375fa2eeda8 ("Avoid set beacon operations when color change is in progress")
+Signed-off-by: Felix Fietkau <nbd@nbd.name>
+---
+ src/ap/drv_callbacks.c | 8 ++++++++
+ src/ap/hostapd.c       | 3 +++
+ 2 files changed, 11 insertions(+)
+
+diff --git a/src/ap/drv_callbacks.c b/src/ap/drv_callbacks.c
+index 3c05d95d7..10de99a67 100644
+--- a/src/ap/drv_callbacks.c
++++ b/src/ap/drv_callbacks.c
+@@ -2407,6 +2407,14 @@ static void hostapd_event_iface_unavailable(struct hostapd_data *hapd)
+ 						&hapd->cs_freq_params);
+ 	}
+ 
++#ifdef CONFIG_IEEE80211AX
++	if (hapd->cca_in_progress) {
++		wpa_printf(MSG_INFO, "CCA aborted (%s was stopped)",
++			   hapd->conf->iface);
++		hostapd_cleanup_cca_params(hapd);
++	}
++#endif /* CONFIG_IEEE80211AX */
++
+ 	/* Clear beacon_set_done so that the RNR and other beacon parameters
+ 	 * are properly updated. */
+ 	hapd->beacon_set_done = 0;
+diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
+index c278bd292..34068435b 100644
+--- a/src/ap/hostapd.c
++++ b/src/ap/hostapd.c
+@@ -1912,6 +1912,9 @@ void hostapd_free_hapd_data(struct hostapd_data *hapd)
+ 			   __func__, hapd->conf ? hapd->conf->iface : "N/A");
+ 		return;
+ 	}
++#ifdef CONFIG_IEEE80211AX
++	hostapd_cleanup_cca_params(hapd);
++#endif /* CONFIG_IEEE80211AX */
+ 	hapd->started = 0;
+ 	hapd->beacon_set_done = 0;
+ 	hapd->beacon_started = 0;
+-- 
+2.56.1
+
