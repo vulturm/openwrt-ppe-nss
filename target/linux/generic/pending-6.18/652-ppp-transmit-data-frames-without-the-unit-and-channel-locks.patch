@@ -161,7 +161,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			}
  			err = 0;
  		} else
-@@ -3254,11 +3326,11 @@ ppp_ccp_closed(struct ppp *ppp)
+@@ -3255,11 +3327,11 @@ ppp_ccp_closed(struct ppp *ppp)
  	struct compressor *xcomp, *rcomp;
  
  	ppp_lock(ppp);
@@ -177,10 +177,11 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	rstate = ppp->rc_state;
 --- a/include/linux/ppp_channel.h
 +++ b/include/linux/ppp_channel.h
-@@ -43,6 +43,7 @@ struct ppp_channel {
+@@ -43,7 +43,8 @@ struct ppp_channel {
  	void		*ppp;		/* opaque to channel */
  	int		speed;		/* transfer rate (bytes/second) */
  	bool		direct_xmit;	/* no qdisc, xmit directly */
+ 	bool		xmit_offload;	/* accepts GSO and CHECKSUM_PARTIAL skbs */
 +	bool		lockless_xmit;	/* concurrent start_xmit, never 0 */
  };
  
