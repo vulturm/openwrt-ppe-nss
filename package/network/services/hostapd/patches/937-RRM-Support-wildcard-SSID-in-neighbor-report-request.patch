@@ -1,0 +1,54 @@
+From df04b6a3664bfe42dfd7685355b291b7d777920b Mon Sep 17 00:00:00 2001
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Sat, 24 Oct 2026 22:10:22 +0300
+Subject: [PATCH 937/939] RRM: Support wildcard SSID in neighbor report request
+
+IEEE Std 802.11-2024, 11.10.10.3 describes three different cases for the
+SSID element. Only the ones where it is included with a non-wildcard
+SSID and where it is omitted were supported. Add the previously missed
+item, i.e., SSID element with wildcard SSID to match every ESS. This
+used to be mapped to only own ESS and that would give same behavior if
+the neighbor DB did not include entries for any other ESS.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+(cherry picked from commit bc0f9b0daf43cba74a021270e4340ca1809bba2f)
+---
+ src/ap/rrm.c | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/src/ap/rrm.c b/src/ap/rrm.c
+index c4fa5b14f..815f26ef9 100644
+--- a/src/ap/rrm.c
++++ b/src/ap/rrm.c
+@@ -256,8 +256,9 @@ static void hostapd_send_nei_report_resp(struct hostapd_data *hapd,
+ 		int send_lci;
+ 		size_t len;
+ 
+-		if (ssid->ssid_len != nr->ssid.ssid_len ||
+-		    os_memcmp(ssid->ssid, nr->ssid.ssid, ssid->ssid_len) != 0)
++		if (ssid->ssid_len &&
++		    (ssid->ssid_len != nr->ssid.ssid_len ||
++		     os_memcmp(ssid->ssid, nr->ssid.ssid, ssid->ssid_len) != 0))
+ 			continue;
+ 
+ 		/* Only include a measurement report for our own BSSID if the
+@@ -343,9 +344,15 @@ static void hostapd_handle_nei_report_req(struct hostapd_data *hapd,
+ 	if (ie && ie[1] && ie[1] <= SSID_MAX_LEN) {
+ 		ssid.ssid_len = ie[1];
+ 		os_memcpy(ssid.ssid, ie + 2, ssid.ssid_len);
+-	} else {
++	} else if (!ie) {
++		/* No SSID element maps to own ESS */
+ 		ssid.ssid_len = hapd->conf->ssid.ssid_len;
+ 		os_memcpy(ssid.ssid, hapd->conf->ssid.ssid, ssid.ssid_len);
++	} else if (ie && ie[1] == 0) {
++		/* Wildcard SSID maps to all ESSs */
++	} else {
++		/* Invalid SSID element */
++		return;
+ 	}
+ 
+ 	while ((ie = get_ie(pos, len, WLAN_EID_MEASURE_REQUEST))) {
+-- 
+2.56.1
+

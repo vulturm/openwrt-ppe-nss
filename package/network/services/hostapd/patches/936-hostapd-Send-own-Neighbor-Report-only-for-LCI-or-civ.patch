@@ -1,0 +1,40 @@
+From 8659c3f17ded5af189c3412ec2daff927a5b2f44 Mon Sep 17 00:00:00 2001
+From: Pablo MARTIN-GOMEZ <pmartin-gomez@freebox.fr>
+Date: Wed, 21 May 2025 18:06:28 +0200
+Subject: [PATCH 936/939] hostapd: Send own Neighbor Report only for LCI or
+ civic request
+
+The previous implementation would include every available Neighbor
+Report that matches the requested SSID in the Neighbor Report Response,
+including our own report. IEEE Std 802.11-2024, 11.10.10.3 seems to
+imply that the report for reporting AP is only for the cases where the
+request is explicitly requesting LCI or Location Civic Measurement
+Request, so filter out the own entry for other cases.
+
+Signed-off-by: Pablo Martin-Gomez <pmartin-gomez@freebox.fr>
+(cherry picked from commit f4080411acc40b3e8cc427f0b294cd00f29592ed)
+---
+ src/ap/rrm.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/ap/rrm.c b/src/ap/rrm.c
+index bc6422bb7..c4fa5b14f 100644
+--- a/src/ap/rrm.c
++++ b/src/ap/rrm.c
+@@ -260,6 +260,13 @@ static void hostapd_send_nei_report_resp(struct hostapd_data *hapd,
+ 		    os_memcmp(ssid->ssid, nr->ssid.ssid, ssid->ssid_len) != 0)
+ 			continue;
+ 
++		/* Only include a measurement report for our own BSSID if the
++		 * Measurement Type is LCI or Location Civic based on what
++		 * IEEE Std 802.11-2024, 11.10.10.3 seems to imply. */
++		if (!civic && !lci &&
++		    ether_addr_equal(hapd->own_addr, nr->bssid))
++			continue;
++
+ 		send_lci = (lci != 0) && hostapd_check_lci_age(nr, lci_max_age);
+ 		len = hostapd_neighbor_report_len(buf, nr, send_lci, civic);
+ 
+-- 
+2.56.1
+
