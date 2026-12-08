@@ -121,10 +121,10 @@ index 990ca48d6..83fd288b9 100644
  	ieee802_11_free_ap_params(&params);
  	return ret;
 diff --git a/src/ap/drv_callbacks.c b/src/ap/drv_callbacks.c
-index 658fdc235..630aa6e35 100644
+index 027edeb4c..e266a909a 100644
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -3063,6 +3063,10 @@ void hostapd_wpa_event(void *ctx, enum wpa_event_type event,
+@@ -3071,6 +3071,10 @@ void hostapd_wpa_event(void *ctx, enum wpa_event_type event,
  	case EVENT_ADV_TTLM:
  		hostapd_adv_ttlm_event(hapd, &data->adv_ttlm);
  		break;
@@ -136,7 +136,7 @@ index 658fdc235..630aa6e35 100644
  	default:
  		wpa_printf(MSG_DEBUG, "Unknown event %d", event);
 diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
-index 14a000c1a..2f4ac42ee 100644
+index 9de19783d..7ea378514 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
 @@ -477,6 +477,7 @@ static int hostapd_broadcast_wep_set(struct hostapd_data *hapd)
@@ -597,7 +597,7 @@ index 14a000c1a..2f4ac42ee 100644
  #endif /* CONFIG_IEEE80211BE */
  
  	os_free(hapd->probereq_cb);
-@@ -5729,6 +6072,29 @@ void hostapd_chan_switch_config(struct hostapd_data *hapd,
+@@ -5733,6 +6076,29 @@ void hostapd_chan_switch_config(struct hostapd_data *hapd,
  }
  
  
@@ -627,7 +627,7 @@ index 14a000c1a..2f4ac42ee 100644
  int hostapd_switch_channel(struct hostapd_data *hapd,
  			   struct csa_settings *settings)
  {
-@@ -5751,6 +6117,7 @@ int hostapd_switch_channel(struct hostapd_data *hapd,
+@@ -5755,6 +6121,7 @@ int hostapd_switch_channel(struct hostapd_data *hapd,
  #endif /* CONFIG_IEEE80211AX */
  
  	if (ret) {
@@ -635,7 +635,7 @@ index 14a000c1a..2f4ac42ee 100644
  		/* if we failed, clean cs parameters */
  		hostapd_cleanup_cs_params(hapd);
  		return ret;
-@@ -5958,10 +6325,12 @@ int hostapd_cca_start(struct hostapd_iface *iface, u8 color)
+@@ -5974,10 +6341,12 @@ int hostapd_cca_start(struct hostapd_iface *iface, u8 color, bool by_ctrl)
  		}
  
  		ret = hostapd_drv_switch_color(bss, &settings);
@@ -647,11 +647,11 @@ index 14a000c1a..2f4ac42ee 100644
 +		} else {
  			started++;
 +		}
+ 		if (ret == -EOPNOTSUPP)
+ 			unsupported = true;
  
- 		free_beacon_data(&settings.beacon_cca);
- 		free_beacon_data(&settings.beacon_after);
 diff --git a/src/ap/hostapd.h b/src/ap/hostapd.h
-index 3e484d430..c8d0bd14d 100644
+index 5ffc39eba..c35e50529 100644
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
 @@ -555,6 +555,16 @@ struct hostapd_data {
@@ -671,7 +671,7 @@ index 3e484d430..c8d0bd14d 100644
  	/* Critical Update flag set until EVENT_CRIT_UPDATE_DONE */
  	bool eht_mld_crit_update;
  	u32 eht_mld_crit_update_id;
-@@ -1039,6 +1049,9 @@ u64 hostapd_link_remove_expiry_ms(struct hostapd_data *hapd);
+@@ -1049,6 +1059,9 @@ u64 hostapd_link_remove_expiry_ms(struct hostapd_data *hapd);
  u64 hostapd_link_remove_ms(struct hostapd_data *hapd);
  void hostapd_mld_beacons_update(struct hostapd_data *hapd);
  void hostapd_link_remove_tx_status(struct hostapd_data *hapd, const u8 *addr);
