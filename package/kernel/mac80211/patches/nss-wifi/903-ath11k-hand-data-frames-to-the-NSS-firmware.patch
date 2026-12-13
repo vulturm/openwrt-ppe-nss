@@ -36,7 +36,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
 --- a/drivers/net/wireless/ath/ath11k/core.c
 +++ b/drivers/net/wireless/ath/ath11k/core.c
-@@ -42,6 +42,10 @@ bool ath11k_nss_offload;
+@@ -46,6 +46,10 @@ bool ath11k_nss_offload;
  module_param_named(nss_offload, ath11k_nss_offload, bool, 0644);
  MODULE_PARM_DESC(nss_offload, "Hand the data-path rings to the NSS firmware");
  
@@ -67,7 +67,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	struct ath11k *ar;
  	struct ieee80211_vif *vif;
  
-@@ -565,6 +569,8 @@ struct ath11k_sta {
+@@ -603,6 +607,8 @@ struct ath11k_sta {
  	struct rate_info last_txrate;
  	struct ewma_txrate txrate_avg;
  	u8 txrate_low;
@@ -78,7 +78,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	u32 tx_retries;
 --- a/drivers/net/wireless/ath/ath11k/dp.c
 +++ b/drivers/net/wireless/ath/ath11k/dp.c
-@@ -1002,6 +1002,7 @@ static void ath11k_nss_wifi_describe(struct ath11k_base *ab)
+@@ -1058,6 +1058,7 @@ static void ath11k_nss_wifi_describe(str
  	soc->priv = ab;
  	soc->reset = ath11k_nss_reset;
  	soc->link_desc_return = ath11k_nss_link_desc_return;
@@ -88,7 +88,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		ath11k_nss_wifi_ring(&soc->tcl[i], ab,
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
-@@ -2540,6 +2540,55 @@ static void ath11k_dp_rx_deliver_msdu(struct ath11k *ar, struct napi_struct *nap
+@@ -2837,6 +2837,55 @@ static void ath11k_dp_rx_deliver_msdu(st
  	ieee80211_rx_napi(ar->hw, pubsta, msdu, napi);
  }
  
@@ -144,7 +144,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static bool ath11k_dp_rx_check_nwifi_hdr_len_valid(struct ath11k_base *ab,
  						   struct hal_rx_desc *rx_desc,
  						   struct sk_buff *msdu)
-@@ -2818,6 +2867,68 @@ exit:
+@@ -3118,6 +3167,68 @@ try_again:
  	return total_msdu_reaped;
  }
  
@@ -213,7 +213,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static void ath11k_dp_rx_update_peer_stats(struct ath11k_sta *arsta,
  					   struct hal_rx_mon_ppdu_info *ppdu_info)
  {
-@@ -5380,6 +5491,8 @@ int ath11k_dp_rx_process_mon_status(struct ath11k_base *ab, int mac_id,
+@@ -5695,6 +5806,8 @@ int ath11k_dp_rx_process_mon_status(stru
  		}
  
  		arsta = ath11k_sta_to_arsta(peer->sta);
@@ -224,7 +224,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		/* Charged once per PPDU with the measured duration, as on
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.h
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.h
-@@ -100,4 +100,9 @@ int ath11k_dp_rx_pktlog_stop(struct ath11k_base *ab, bool stop_timer);
+@@ -100,4 +100,9 @@ int ath11k_dp_rx_pktlog_stop(struct ath1
  
  int ath11k_dp_rx_crypto_mic_len(struct ath11k *ar, enum hal_encrypt_type enctype);
  
@@ -236,7 +236,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  #endif /* ATH11K_DP_RX_H */
 --- a/drivers/net/wireless/ath/ath11k/hal_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/hal_rx.c
-@@ -925,6 +925,10 @@ ath11k_hal_rx_parse_mon_status_tlv(struct ath11k_base *ab,
+@@ -967,6 +967,10 @@ ath11k_hal_rx_parse_mon_status_tlv(struc
  		ppdu_info->num_mpdu_fcs_err =
  			FIELD_GET(HAL_RX_PPDU_END_USER_STATS_INFO0_MPDU_CNT_FCS_ERR,
  				  info0);
@@ -257,7 +257,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  #include <net/cfg80211.h>
  #include <linux/etherdevice.h>
  #include <linux/bitfield.h>
-@@ -6614,14 +6615,57 @@ static int ath11k_mac_tx(struct ieee80211_hw *hw,
+@@ -6633,14 +6634,57 @@ static int ath11k_mac_tx(struct ieee8021
  		return ret;
  	}
  
@@ -266,6 +266,9 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 -	 * of its own descriptors. A frame the host puts there completes as a
 -	 * descriptor the firmware never handed out. Management has already
 -	 * left over the control path above.
+-	 */
+-	if (ar->ab->nss_offload) {
+-		ieee80211_free_txskb(ar->hw, skb);
 +	/* The transmit ring belongs to the firmware, so a frame goes to the
 +	 * virtual device the firmware knows this interface by instead. The
 +	 * virtual device carries ethernet, because the hardware builds the
@@ -287,9 +290,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +	 * address it is told to expect is the frame's own first address,
 +	 * which is what makes the check it performs vacuous rather than
 +	 * wrong.
- 	 */
--	if (ar->ab->nss_offload) {
--		ieee80211_free_txskb(ar->hw, skb);
++	 */
 +	if (ar->ab->nss_offload && !ath11k_nss_host_tx) {
 +		struct sk_buff *orig = skb;
 +
@@ -322,8 +323,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		return 0;
  	}
  
-@@ -6961,6 +7005,61 @@ static int ath11k_mac_setup_vdev_create_params(struct ath11k_vif *arvif,
- 	return 0;
+@@ -7012,6 +7056,61 @@ static bool ath11k_mac_eth_mode(struct a
+ 	       !test_bit(ATH11K_FLAG_HW_CRYPTO_DISABLED, &ab->dev_flags);
  }
  
 +/* Give the NSS firmware a virtual device for this interface.
@@ -384,7 +385,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static void ath11k_mac_op_update_vif_offload(struct ieee80211_hw *hw,
  					     struct ieee80211_vif *vif)
  {
-@@ -7207,6 +7306,7 @@ static int ath11k_mac_op_add_interface(struct ieee80211_hw *hw,
+@@ -7262,6 +7361,7 @@ static int ath11k_mac_op_add_interface(s
  
  	arvif->ar = ar;
  	arvif->vif = vif;
@@ -392,7 +393,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  	INIT_LIST_HEAD(&arvif->list);
  	INIT_WORK(&arvif->bcn_tx_work, ath11k_mac_bcn_tx_work);
-@@ -7292,6 +7392,12 @@ static int ath11k_mac_op_add_interface(struct ieee80211_hw *hw,
+@@ -7347,6 +7447,12 @@ static int ath11k_mac_op_add_interface(s
  
  	ath11k_mac_op_update_vif_offload(hw, vif);
  
@@ -405,7 +406,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	nss = get_num_chains(ar->cfg_tx_chainmask) ? : 1;
  	ret = ath11k_wmi_vdev_set_param_cmd(ar, arvif->vdev_id,
  					    WMI_VDEV_PARAM_NSS, nss);
-@@ -7474,6 +7580,17 @@ static void ath11k_mac_op_remove_interface(struct ieee80211_hw *hw,
+@@ -7529,6 +7635,17 @@ static void ath11k_mac_op_remove_interfa
  				    arvif->vdev_id, ret);
  	}
  
@@ -423,7 +424,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	ret = ath11k_mac_vdev_delete(ar, arvif);
  	if (ret) {
  		ath11k_warn(ab, "failed to delete vdev %d: %d\n",
-@@ -9551,6 +9668,11 @@ static void ath11k_mac_op_sta_statistics(struct ieee80211_hw *hw,
+@@ -9612,6 +9729,11 @@ static void ath11k_mac_op_sta_statistics
  		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BITRATE);
  	}
  
