@@ -14,8 +14,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
 --- a/drivers/net/wireless/ath/ath11k/core.h
 +++ b/drivers/net/wireless/ath/ath11k/core.h
-@@ -571,6 +571,12 @@ struct ath11k_sta {
- 	struct rate_info last_txrate;
+@@ -609,6 +609,12 @@ struct ath11k_sta {
+ 	u8 txrate_low;
  	/* set only while the NSS firmware takes the data frames */
  	struct rate_info rxrate;
 +	u64 nss_tx_packets;
@@ -29,7 +29,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	u32 tx_retries;
 --- a/drivers/net/wireless/ath/ath11k/dp.c
 +++ b/drivers/net/wireless/ath/ath11k/dp.c
-@@ -967,6 +967,54 @@ static void ath11k_nss_link_desc_return(void *priv, const u32 *buf_addr_info)
+@@ -1023,6 +1023,54 @@ static void ath11k_nss_link_desc_return(
  				      HAL_WBM_REL_BM_ACT_PUT_IN_IDLE);
  }
  
@@ -84,7 +84,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static void ath11k_nss_wifi_describe(struct ath11k_base *ab)
  {
  	struct ath11k_dp *dp = &ab->dp;
-@@ -1003,6 +1051,7 @@ static void ath11k_nss_wifi_describe(struct ath11k_base *ab)
+@@ -1059,6 +1107,7 @@ static void ath11k_nss_wifi_describe(str
  	soc->reset = ath11k_nss_reset;
  	soc->link_desc_return = ath11k_nss_link_desc_return;
  	soc->rx_80211 = ath11k_dp_rx_nss_80211;
@@ -94,7 +94,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		ath11k_nss_wifi_ring(&soc->tcl[i], ab,
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -9787,6 +9787,21 @@ static void ath11k_mac_op_sta_statistics(struct ieee80211_hw *hw,
+@@ -9848,6 +9848,21 @@ static void ath11k_mac_op_sta_statistics
  		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_BITRATE);
  	}
  
