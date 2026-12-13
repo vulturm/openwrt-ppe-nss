@@ -387,6 +387,7 @@ struct nss_core {
 	/* Wi-Fi was started on this core, so a restart starts it again. */
 	bool wifi_on;
 	bool faulted;
+	bool log_wanted;
 	u32 faults;
 	unsigned long fault_window;
 	struct work_struct restart;
