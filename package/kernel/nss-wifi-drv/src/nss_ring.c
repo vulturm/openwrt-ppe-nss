@@ -506,6 +506,8 @@ static void nss_log_walk(struct nss_core *core, struct seq_file *s)
 		else
 			dev_err(core->dev, "  fw[%llu] %.*s\n", e->sequence_num,
 				NSS_LOG_LINE_WIDTH, e->message);
+
+		cond_resched();
 	}
 }
 
@@ -885,8 +887,12 @@ static int nss_poll_coredump(struct napi_struct *napi, int budget)
 	struct nss_irq_ctx *ctx = container_of(napi, struct nss_irq_ctx, napi);
 	struct nss_core *core = ctx->core;
 
+	/* The log is printed by the restart work: a thousand lines on a serial
+	 * console take ten seconds, for which the dead core would be written
+	 * to as if it ran, and the WLAN driver would not be told.
+	 */
 	dev_err(core->dev, "core %u has crashed\n", core->id);
-	nss_log_dump(core, "coredump");
+	core->log_wanted = true;
 	nss_core_fault(core);
 
 	napi_complete(napi);
