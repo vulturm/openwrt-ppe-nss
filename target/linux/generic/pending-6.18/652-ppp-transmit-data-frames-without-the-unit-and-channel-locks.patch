@@ -31,7 +31,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -833,7 +833,7 @@ static long ppp_ioctl(struct file *file,
+@@ -834,7 +834,7 @@ static long ppp_ioctl(struct file *file,
  		if (!(ppp->flags & SC_MULTILINK) && (val & SC_MULTILINK))
  			ppp->nextseq = 0;
  #endif
@@ -40,7 +40,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		ppp_unlock(ppp);
  		if (cflags & SC_CCP_OPEN)
  			ppp_ccp_closed(ppp);
-@@ -953,7 +953,7 @@ static long ppp_ioctl(struct file *file,
+@@ -954,7 +954,7 @@ static long ppp_ioctl(struct file *file,
  		ppp_lock(ppp);
  		if (*which)
  			bpf_prog_destroy(*which);
@@ -49,7 +49,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		ppp_unlock(ppp);
  		err = 0;
  		break;
-@@ -1019,7 +1019,7 @@ static long ppp_compat_ioctl(struct file
+@@ -1020,7 +1020,7 @@ static long ppp_compat_ioctl(struct file
  			ppp_lock(ppp);
  			if (*which)
  				bpf_prog_destroy(*which);
@@ -58,7 +58,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			ppp_unlock(ppp);
  			err = 0;
  			break;
-@@ -1574,7 +1574,7 @@ static void ppp_dev_uninit(struct net_de
+@@ -1575,7 +1575,7 @@ static void ppp_dev_uninit(struct net_de
  	struct ppp_net *pn = ppp_pernet(ppp->ppp_net);
  
  	ppp_lock(ppp);
@@ -67,7 +67,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	ppp_unlock(ppp);
  
  	mutex_lock(&pn->all_ppp_mutex);
-@@ -1674,8 +1674,74 @@ static void ppp_xmit_flush(struct ppp *p
+@@ -1675,8 +1675,74 @@ static void ppp_xmit_flush(struct ppp *p
  	netif_wake_queue(ppp->dev);
  }
  
@@ -142,7 +142,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	ppp_xmit_lock(ppp);
  	if (unlikely(ppp->closing)) {
  		kfree_skb(skb);
-@@ -3123,11 +3189,17 @@ ppp_set_compress(struct ppp *ppp, struct
+@@ -3214,11 +3280,17 @@ ppp_set_compress(struct ppp *ppp, struct
  			ocomp = ppp->xcomp;
  			ostate = ppp->xc_state;
  			ppp->xcomp = cp;
@@ -161,7 +161,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			}
  			err = 0;
  		} else
-@@ -3255,11 +3327,11 @@ ppp_ccp_closed(struct ppp *ppp)
+@@ -3346,11 +3418,11 @@ ppp_ccp_closed(struct ppp *ppp)
  	struct compressor *xcomp, *rcomp;
  
  	ppp_lock(ppp);
@@ -177,8 +177,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	rstate = ppp->rc_state;
 --- a/include/linux/ppp_channel.h
 +++ b/include/linux/ppp_channel.h
-@@ -43,7 +43,8 @@ struct ppp_channel {
- 	void		*ppp;		/* opaque to channel */
+@@ -44,6 +44,7 @@ struct ppp_channel {
  	int		speed;		/* transfer rate (bytes/second) */
  	bool		direct_xmit;	/* no qdisc, xmit directly */
  	bool		xmit_offload;	/* accepts GSO and CHECKSUM_PARTIAL skbs */
