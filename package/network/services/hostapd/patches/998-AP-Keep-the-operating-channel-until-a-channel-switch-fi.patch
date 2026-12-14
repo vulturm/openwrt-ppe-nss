@@ -57,10 +57,10 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -6940,6 +6940,14 @@ void hostapd_cleanup_cs_params(struct ho
- #ifdef CONFIG_IEEE80211BE
- 	hostapd_cs_target_time_cancel(hapd);
- #endif /* CONFIG_IEEE80211BE */
+@@ -6444,6 +6444,14 @@ void hostapd_cleanup_cs_params(struct ho
+ 	hapd->csa_in_progress = 0;
+ 	hapd->cs_c_off_ecsa_beacon = 0;
+ 	hapd->cs_c_off_ecsa_proberesp = 0;
 +
 +	/* The end of a switch of another BSS of the interface still takes the
 +	 * CHAN_SWITCH configuration */
