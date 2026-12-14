@@ -1,0 +1,77 @@
+From: Mihai Vultur
+Subject: [PATCH] wifi: ath11k: halt all radios before mac80211 restarts one
+
+ath11k_core_halt() drops the peers of every radio of the device, not only
+those of the radio it halts. The recovery from a firmware crash halted one
+radio and asked mac80211 to restart it, then went on to the next one. Where
+mac80211 was quick, the first radio had already created the peer of its AP,
+halting the second one freed it, and the first radio waited 3 s for a peer
+that was gone:
+
+  ath11k c000000.wifi: failed to vdev 0 create peer for AP: -110
+
+mac80211 then closed all interfaces of that radio for good.
+
+Hold the conf_mutex of all radios until every one of them is halted.
+---
+diff --git a/drivers/net/wireless/ath/ath11k/core.c b/drivers/net/wireless/ath/ath11k/core.c
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -2719,14 +2719,23 @@ static void ath11k_core_post_reconfigure
+ 	struct ath11k_pdev *pdev;
+ 	int i;
+ 
++	/* Halting a radio drops the peers of all of them. mac80211 restarts a
++	 * radio as soon as it is asked to, so keep every radio from starting
++	 * until the last one is halted, or a radio loses the peer it has just
++	 * created and its start times out.
++	 */
++	for (i = 0; i < ab->num_radios; i++) {
++		ar = ab->pdevs[i].ar;
++		if (ar)
++			mutex_lock_nested(&ar->conf_mutex, i);
++	}
++
+ 	for (i = 0; i < ab->num_radios; i++) {
+ 		pdev = &ab->pdevs[i];
+ 		ar = pdev->ar;
+ 		if (!ar)
+ 			continue;
+ 
+-		mutex_lock(&ar->conf_mutex);
+-
+ 		if (ar->restart_again) {
+ 			/* Also for a radio stopped since: mac80211 leaves the
+ 			 * restart only once it ran to its end.
+@@ -2736,14 +2745,11 @@ static void ath11k_core_post_reconfigure
+ 				ar->state = ATH11K_STATE_RESTARTING;
+ 			ath11k_core_halt(ar);
+ 			ieee80211_restart_hw(ar->hw);
+-			mutex_unlock(&ar->conf_mutex);
+ 			continue;
+ 		}
+ 
+-		if (ar->state == ATH11K_STATE_OFF) {
+-			mutex_unlock(&ar->conf_mutex);
++		if (ar->state == ATH11K_STATE_OFF)
+ 			continue;
+-		}
+ 
+ 		switch (ar->state) {
+ 		case ATH11K_STATE_ON:
+@@ -2770,9 +2776,14 @@ static void ath11k_core_post_reconfigure
+ 				   "fw mode reset done radio %d\n", i);
+ 			break;
+ 		}
++	}
+ 
+-		mutex_unlock(&ar->conf_mutex);
++	for (i = ab->num_radios - 1; i >= 0; i--) {
++		ar = ab->pdevs[i].ar;
++		if (ar)
++			mutex_unlock(&ar->conf_mutex);
+ 	}
++
+ 	complete(&ab->driver_recovery);
+ }
+ 
