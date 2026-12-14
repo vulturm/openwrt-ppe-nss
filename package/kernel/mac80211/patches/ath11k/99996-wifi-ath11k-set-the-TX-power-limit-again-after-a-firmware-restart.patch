@@ -1,0 +1,24 @@
+From: Mihai Vultur
+Subject: [PATCH] wifi: ath11k: set the TX power limit again after a firmware restart
+
+ath11k_mac_txpower_recalc() sends the limit to the firmware only where it
+differs from the one sent last. A firmware that was restarted after a crash
+has no limit, but the driver still remembered the old one and did not send
+it: a radio set to 16 dBm transmitted with 27 dBm until the next reboot.
+
+Forget the limit when the radio starts.
+---
+diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -7114,6 +7114,10 @@ static int ath11k_mac_op_start(struct ie
+ 	ar->num_stations = 0;
+ 	ar->allocated_vdev_map = 0;
+ 
++	/* The firmware starts without a limit, also after a crash */
++	ar->txpower_limit_2g = 0;
++	ar->txpower_limit_5g = 0;
++
+ 	/* Configure monitor status ring with default rx_filter to get rx status
+ 	 * such as rssi, rx_duration.
+ 	 */
