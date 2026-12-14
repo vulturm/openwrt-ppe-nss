@@ -1,0 +1,22 @@
+From: Mihai Vultur
+Subject: [PATCH] wifi: ath11k: count a dead NSS core as a lost firmware in a restart
+
+The NSS core can die before the Wi-Fi firmware in a restart of the
+radios. Its reset powers the device down and restarts the radios as a
+firmware crash does, so a radio that fails for it waits for that too.
+---
+diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
+index ec87272..fda3bb9 100644
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -6985,7 +6985,9 @@ static bool ath11k_mac_fw_lost(struct ath11k_base *ab)
+ {
+ 	return test_bit(ATH11K_FLAG_CRASH_FLUSH, &ab->dev_flags) ||
+ 	       test_bit(ATH11K_FLAG_RECOVERY, &ab->dev_flags) ||
+-	       test_bit(ATH11K_FLAG_FW_DOWN, &ab->dev_flags);
++	       test_bit(ATH11K_FLAG_FW_DOWN, &ab->dev_flags) ||
++	       nss_wifi_soc_faulted(ab->nss_soc) ||
++	       work_pending(&ab->nss_reset_work);
+ }
+ 
+ /* A step of mac80211's restart failed. Where it did because the firmware died
