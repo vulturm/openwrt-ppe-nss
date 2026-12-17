@@ -27,10 +27,10 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  1 file changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
-index b175d9c39..4dc3ee0fc 100644
+index 3b50c64cb..fbbbb9ea9 100644
 --- a/src/ap/ieee802_11_eht.c
 +++ b/src/ap/ieee802_11_eht.c
-@@ -1703,9 +1703,6 @@ void hostapd_link_reconf_resp_tx_status(struct hostapd_data *hapd,
+@@ -1729,9 +1729,6 @@ void hostapd_link_reconf_resp_tx_status(struct hostapd_data *hapd,
  					  info->link_id);
  	}
  
@@ -40,7 +40,7 @@ index b175d9c39..4dc3ee0fc 100644
  	dl_list_for_each(info, &req_list->del_req, struct link_reconf_req_info,
  			 list) {
  		if (info->status != WLAN_STATUS_SUCCESS)
-@@ -1790,6 +1787,9 @@ void hostapd_link_reconf_resp_tx_status(struct hostapd_data *hapd,
+@@ -1827,6 +1824,9 @@ void hostapd_link_reconf_resp_tx_status(struct hostapd_data *hapd,
  		ap_free_link_sta(lhapd, lsta);
  	}
  

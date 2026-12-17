@@ -39,7 +39,7 @@ before.
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 diff --git a/src/ap/hostapd.c b/src/ap/hostapd.c
-index 51596b501..ca38ea050 100644
+index 0cf14ca7e..889f0f2f9 100644
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
 @@ -854,8 +854,70 @@ void hostapd_link_remove_tx_status(struct hostapd_data *hapd, const u8 *addr)
@@ -138,10 +138,10 @@ index 473709aff..25c83fe27 100644
  					struct sta_info *sta,
  					const struct ieee80211_mgmt *mgmt,
 diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
-index a665518f2..c8e2d3843 100644
+index 55c9966d2..60358ad6e 100644
 --- a/src/ap/ieee802_11_eht.c
 +++ b/src/ap/ieee802_11_eht.c
-@@ -1659,14 +1659,42 @@ static void hostapd_ml_reconf_adds_revert(struct hostapd_data *hapd,
+@@ -1685,14 +1685,42 @@ static void hostapd_ml_reconf_adds_revert(struct hostapd_data *hapd,
  }
  
  
@@ -186,7 +186,7 @@ index a665518f2..c8e2d3843 100644
  	struct link_reconf_req_list *req_list;
  	struct link_reconf_req_info *info;
  	uint8_t link_id;
-@@ -1769,35 +1797,16 @@ void hostapd_link_reconf_resp_tx_status(struct hostapd_data *hapd,
+@@ -1807,23 +1835,16 @@ void hostapd_link_reconf_resp_tx_status(struct hostapd_data *hapd,
  			}
  			wpa_printf(MSG_DEBUG, "MLD: New assoc link=%d", i);
  
@@ -202,33 +202,24 @@ index a665518f2..c8e2d3843 100644
  			assoc_sta->reconf_req = NULL;
  
 -			/* assoc_sta switched */
--			assoc_sta = hostapd_ml_get_assoc_sta(lhapd, lsta,
--							     &assoc_hapd);
--
--			/* assoc_sta cannot be NULL since both AP and STA are
--			 * MLD and new valid assoc_sta is already found */
+-			assoc_sta = new_sta;
+-			assoc_hapd = new_hapd;
 +			assoc_sta = hostapd_ml_move_assoc_sta(lhapd, lsta, i,
 +							      &assoc_hapd);
- 			if (!assoc_sta)
- 				goto exit;
- 
--			if (assoc_hapd == lhapd) {
--				wpa_printf(MSG_ERROR,
--					   "MLD: assoc_hapd is not updated; please check");
--				goto exit;
--			}
--
++			if (!assoc_sta)
++				goto exit;
++
  			assoc_sta->reconf_req = req_list;
 -			wpa_reset_assoc_sm_info(assoc_sta->wpa_sm,
 -						assoc_hapd->wpa_auth, i);
  		}
  
- 		/* Free as a link STA */
+ 		if (lsta == assoc_sta) {
 diff --git a/src/ap/wpa_auth.c b/src/ap/wpa_auth.c
-index 0a3e23604..17082f635 100644
+index 9cf720fa1..a140d37a3 100644
 --- a/src/ap/wpa_auth.c
 +++ b/src/ap/wpa_auth.c
-@@ -8264,6 +8264,11 @@ void wpa_reset_assoc_sm_info(struct wpa_state_machine *assoc_sm,
+@@ -8277,6 +8277,11 @@ void wpa_reset_assoc_sm_info(struct wpa_state_machine *assoc_sm,
  			     u8 mld_assoc_link_id)
  {
  #ifdef CONFIG_IEEE80211BE
