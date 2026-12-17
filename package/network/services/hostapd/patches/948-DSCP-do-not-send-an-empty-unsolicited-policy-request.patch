@@ -1,0 +1,51 @@
+From: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Date: Fri, 16 Oct 2026 22:08:13 +0300
+Subject: [PATCH] DSCP: Fix empty unsolicited policy requests
+
+hostapd_send_unsolicited_dscp_policy_request() sent the frame when it
+was longer than 5 octets, but the DSCP Policy Request header alone is
+longer than that, so a request with neither Reset nor any QoS Management
+element went out. Wi-Fi QoS Management spec v4.0, 3.4.3 requires at
+least one element when Reset is not set. Fix this by comparing the final
+length against the header length and allowing an exception for the
+Reset=1 case.
+
+Fixes: 241f79bbcf75 ("DSCP: Building and sending Unsolicited DSCP policy request")
+Assisted-by: LLM
+Signed-off-by: Andrei-Alexandru Bleortu <me@andrei-z.com>
+
+diff --git a/src/ap/robust_av.c b/src/ap/robust_av.c
+index ad87282e8..279b92131 100644
+--- a/src/ap/robust_av.c
++++ b/src/ap/robust_av.c
+@@ -616,7 +616,7 @@ int hostapd_send_unsolicited_dscp_policy_request(struct hostapd_data *hapd,
+ 	struct wpabuf *frame = NULL;
+ 	u8 dialog_token;
+ 	size_t i;
+-	size_t frame_len;
++	size_t frame_len, hdr_len;
+ 	bool more = false;
+ 
+ 	/* TODO: When sending a request, if this is not a resync (reset == 0),
+@@ -635,7 +635,7 @@ int hostapd_send_unsolicited_dscp_policy_request(struct hostapd_data *hapd,
+ 	if (!frame)
+ 		return -1;
+ 
+-	frame_len = wpabuf_len(frame);
++	hdr_len = frame_len = wpabuf_len(frame);
+ 
+ 	for (i = 0; i < num_policies; i++) {
+ 		struct hostapd_dscp_policy *policy;
+@@ -671,9 +671,9 @@ int hostapd_send_unsolicited_dscp_policy_request(struct hostapd_data *hapd,
+ 		buf[7] |= DSCP_POLICY_CTRL_MORE;
+ 	}
+ 
+-	/* Only send if the frame contains at least one QoS element beyond the
+-	 * header */
+-	if (frame && wpabuf_len(frame) > 5 &&
++	/* Without Reset, a request carries at least one QoS Management element
++	 * (Wi-Fi QoS Management spec v4.0, 3.4.3) */
++	if (frame && (reset || wpabuf_len(frame) > hdr_len) &&
+ 	    hostapd_drv_send_action(hapd, hapd->iface->freq, 0, sta->addr,
+ 				    wpabuf_head(frame), wpabuf_len(frame))) {
+ 		wpa_printf(MSG_DEBUG, "DSCP: Failed to send policy request to "
