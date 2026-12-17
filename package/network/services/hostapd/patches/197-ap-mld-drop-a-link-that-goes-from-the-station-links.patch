@@ -40,10 +40,10 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
 ---
 
 diff --git a/src/ap/ieee802_11_eht.c b/src/ap/ieee802_11_eht.c
-index 48356a7b6..76116d1e4 100644
+index a31091447..5bc0e8071 100644
 --- a/src/ap/ieee802_11_eht.c
 +++ b/src/ap/ieee802_11_eht.c
-@@ -1622,6 +1622,30 @@ void ml_deinit_link_reconf_req(struct link_reconf_req_list **req_list_ptr)
+@@ -1644,6 +1644,34 @@ static void hostapd_ml_clear_link_info(struct hostapd_data *hapd,
  }
  
  
@@ -67,6 +67,10 @@ index 48356a7b6..76116d1e4 100644
 +		lsta = lhapd ? ap_get_sta(lhapd, req_list->sta_mld_addr) : NULL;
 +		if (lsta)
 +			ap_free_link_sta(lhapd, lsta);
++		else if (lhapd)
++			hostapd_ml_clear_link_info(lhapd,
++						   req_list->sta_mld_addr,
++						   info->link_id);
 +	}
 +}
 +
@@ -74,7 +78,7 @@ index 48356a7b6..76116d1e4 100644
  void hostapd_link_reconf_resp_tx_status(struct hostapd_data *hapd,
  					struct sta_info *sta,
  					const struct ieee80211_mgmt *mgmt,
-@@ -1672,24 +1696,19 @@ void hostapd_link_reconf_resp_tx_status(struct hostapd_data *hapd,
+@@ -1694,28 +1722,19 @@ void hostapd_link_reconf_resp_tx_status(struct hostapd_data *hapd,
  			   "; revert link additions",
  			   MAC2STR(mgmt->da));
  
@@ -92,6 +96,10 @@ index 48356a7b6..76116d1e4 100644
 -
 -			if (lsta)
 -				ap_free_sta(lhapd, lsta);
+-			if (lhapd)
+-				hostapd_ml_clear_link_info(
+-					lhapd, req_list->sta_mld_addr,
+-					info->link_id);
 -		}
 +		hostapd_ml_reconf_adds_revert(hapd, req_list,
 +					      req_list->links_add_ok);
@@ -109,7 +117,7 @@ index 48356a7b6..76116d1e4 100644
  	if (dl_list_empty(&req_list->del_req))
  		goto exit;
  
-@@ -1772,27 +1791,9 @@ void hostapd_link_reconf_resp_tx_status(struct hostapd_data *hapd,
+@@ -1809,14 +1828,9 @@ void hostapd_link_reconf_resp_tx_status(struct hostapd_data *hapd,
  		}
  
  		/* Free as a link STA */
@@ -117,20 +125,7 @@ index 48356a7b6..76116d1e4 100644
 -			WPA_EVENT_LINK_STA_REMOVED "sta=" MACSTR " link_id=%u",
 -			MAC2STR(lsta->addr), link_id);
 -		ap_free_sta(lhapd, lsta);
--
--		for_each_mld_link(other_hapd, lhapd) {
--			struct mld_link_info *link;
--
--			other_sta = ap_get_sta(other_hapd, mgmt->da);
--			if (!other_sta)
--				continue;
--
--			link = &other_sta->mld_info.links[link_id];
--			os_free(link->resp_sta_profile);
--			link->resp_sta_profile = NULL;
--			link->resp_sta_profile_len = 0;
--			link->valid = false;
--		}
+-		hostapd_ml_clear_link_info(lhapd, mgmt->da, link_id);
 -		wpa_auth_set_ml_info(assoc_sta->wpa_sm,
 -				     assoc_sta->mld_assoc_link_id,
 -				     &assoc_sta->mld_info);
@@ -140,7 +135,7 @@ index 48356a7b6..76116d1e4 100644
  	}
  
  exit:
-@@ -1886,31 +1887,20 @@ hostapd_reject_all_reconf_req(struct hostapd_data *hapd, u8 *pos,
+@@ -1910,35 +1924,20 @@ hostapd_reject_all_reconf_req(struct hostapd_data *hapd, u8 *pos,
  			      struct link_reconf_req_list *req_list)
  {
  	struct link_reconf_req_info *info;
@@ -168,6 +163,10 @@ index 48356a7b6..76116d1e4 100644
 -
 -			if (lsta)
 -				ap_free_sta(lhapd, lsta);
+-			if (lhapd)
+-				hostapd_ml_clear_link_info(
+-					lhapd, req_list->sta_mld_addr,
+-					info->link_id);
 -
 +		if (info->status == WLAN_STATUS_SUCCESS)
  			info->status = WLAN_STATUS_UNSPECIFIED_FAILURE;
@@ -175,12 +174,17 @@ index 48356a7b6..76116d1e4 100644
  		wpa_printf(MSG_DEBUG, "MLD: Reject add-link=%u with status=%u",
  			   info->link_id, status);
  		pos += 2;
-@@ -2630,14 +2620,10 @@ hostapd_validate_link_reconf_req(struct hostapd_data *hapd,
+@@ -2658,18 +2657,14 @@ hostapd_validate_link_reconf_req(struct hostapd_data *hapd,
  						  req_list->sta_mld_addr);
  
  			if (lsta)
 -				ap_free_sta(lhapd, lsta);
+-			if (lhapd)
 +				ap_free_link_sta(lhapd, lsta);
++			else if (lhapd)
+ 				hostapd_ml_clear_link_info(
+ 					lhapd, req_list->sta_mld_addr,
+ 					info->link_id);
  		} else {
  			total_kde_len += link_kde_len;
  			links_add_ok |= BIT(info->link_id);
@@ -191,7 +195,7 @@ index 48356a7b6..76116d1e4 100644
  		}
  
  		info->status = status;
-@@ -2659,14 +2645,14 @@ hostapd_validate_link_reconf_req(struct hostapd_data *hapd,
+@@ -2691,14 +2686,14 @@ hostapd_validate_link_reconf_req(struct hostapd_data *hapd,
  	    (links_del_ok && !(valid_links & links_del_ok))) {
  		wpa_printf(MSG_INFO,
  			   "MLD: Links requested failed to satisfy valid links");
@@ -208,7 +212,7 @@ index 48356a7b6..76116d1e4 100644
  	}
  
  	valid_links |= links_add_ok;
-@@ -2675,7 +2661,7 @@ hostapd_validate_link_reconf_req(struct hostapd_data *hapd,
+@@ -2707,7 +2702,7 @@ hostapd_validate_link_reconf_req(struct hostapd_data *hapd,
  		if (!recover_from_zero_links(&links_del_ok, &recovery_link)) {
  			wpa_printf(MSG_INFO,
  				   "MLD: Total-links validation failed");
@@ -217,7 +221,7 @@ index 48356a7b6..76116d1e4 100644
  		}
  		/* Add the recovery link back to valid_links */
  		valid_links |= BIT(recovery_link);
-@@ -2689,6 +2675,10 @@ hostapd_validate_link_reconf_req(struct hostapd_data *hapd,
+@@ -2721,6 +2716,10 @@ hostapd_validate_link_reconf_req(struct hostapd_data *hapd,
  	assoc_sta->reconf_req = req_list;
  
  	return true;
@@ -228,7 +232,7 @@ index 48356a7b6..76116d1e4 100644
  }
  
  
-@@ -2823,6 +2813,10 @@ skip_oci_validation:
+@@ -2865,6 +2864,10 @@ skip_oci_validation:
  
  out:
  	if (ret) {
