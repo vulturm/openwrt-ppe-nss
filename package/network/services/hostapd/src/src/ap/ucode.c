@@ -378,6 +378,10 @@ uc_hostapd_bss_set_config(uc_vm_t *vm, size_t nargs)
 	}
 
 	started = hapd->started;
+	/* The BSS would start again on the channel that the switch leaves */
+	if (started && hapd->csa_in_progress)
+		goto free;
+
 	beaconing = started && hapd->beacon_set_done;
 	__uc_hostapd_bss_stop(hapd);
 
