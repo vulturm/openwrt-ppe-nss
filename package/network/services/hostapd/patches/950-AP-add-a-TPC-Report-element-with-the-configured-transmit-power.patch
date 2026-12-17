@@ -1,0 +1,127 @@
+Subject: [PATCH] AP: add a TPC Report element with the configured transmit power
+
+UniFi and Cisco APs beacon a TPC Report element next to the Power
+Constraint element; hostapd never adds one. A station takes the AP's
+transmit power from it and, with the signal it receives, the path loss.
+
+hostapd does not know the power the driver transmits at, so it is a
+configuration option, tpc_report_tx_power, in dBm. Unset, nothing changes.
+
+diff --git a/hostapd/config_file.c b/hostapd/config_file.c
+index 2a6e627..c1efd7d 100644
+--- a/hostapd/config_file.c
++++ b/hostapd/config_file.c
+@@ -4680,6 +4680,14 @@ static int hostapd_config_fill(struct hostapd_config *conf,
+ 			return 1;
+ 		}
+ 		conf->local_pwr_constraint = val;
++	} else if (os_strcmp(buf, "tpc_report_tx_power") == 0) {
++		int val = atoi(pos);
++		if (val < -128 || val > 127) {
++			wpa_printf(MSG_ERROR, "Line %d: Invalid tpc_report_tx_power %d (expected -128..127)",
++				   line, val);
++			return 1;
++		}
++		conf->tpc_report_tx_power = val;
+ 	} else if (os_strcmp(buf, "spectrum_mgmt_required") == 0) {
+ 		conf->spectrum_mgmt_required = atoi(pos);
+ 	} else if (os_strcmp(buf, "wowlan_triggers") == 0) {
+diff --git a/hostapd/hostapd.conf b/hostapd/hostapd.conf
+index 6a6b563..428f452 100644
+--- a/hostapd/hostapd.conf
++++ b/hostapd/hostapd.conf
+@@ -136,6 +136,11 @@ ssid=test
+ # Valid values are 0..255.
+ #local_pwr_constraint=3
+ 
++# Add a TPC Report element to Beacon and Probe Response frames, with this
++# transmit power in dBm (-128..127): the power the radio is set to transmit at.
++# A station tells the path loss from it and the signal it receives.
++#tpc_report_tx_power=20
++
+ # Set Spectrum Management subfield in the Capability Information field.
+ # This config option forces the Spectrum Management bit to be set. When this
+ # option is not set, the value of the Spectrum Management bit depends on whether
+diff --git a/src/ap/ap_config.c b/src/ap/ap_config.c
+index 93cab1d..1a606ea 100644
+--- a/src/ap/ap_config.c
++++ b/src/ap/ap_config.c
+@@ -256,6 +256,7 @@ struct hostapd_config * hostapd_config_defaults(void)
+ 	conf->fragm_threshold = -2; /* user driver default: 2346 */
+ 	/* Set to invalid value means do not add Power Constraint IE */
+ 	conf->local_pwr_constraint = -1;
++	conf->tpc_report_tx_power = TPC_REPORT_TX_POWER_UNSET;
+ 
+ 	conf->wmm_ac_params[0] = ac_be;
+ 	conf->wmm_ac_params[1] = ac_bk;
+diff --git a/src/ap/ap_config.h b/src/ap/ap_config.h
+index af13ebe..9aeaeab 100644
+--- a/src/ap/ap_config.h
++++ b/src/ap/ap_config.h
+@@ -1172,6 +1172,10 @@ struct hostapd_config {
+ 	 */
+ 	int local_pwr_constraint;
+ 
++	/* TPC Report element's transmit power in dBm, or TPC_REPORT_TX_POWER_UNSET */
++	int tpc_report_tx_power;
++#define TPC_REPORT_TX_POWER_UNSET 1000
++
+ 	/* Control Spectrum Management bit */
+ 	int spectrum_mgmt_required;
+ 
+diff --git a/src/ap/beacon.c b/src/ap/beacon.c
+index 44414bb..77ae935 100644
+--- a/src/ap/beacon.c
++++ b/src/ap/beacon.c
+@@ -195,6 +195,23 @@ static u8 * hostapd_eid_pwr_constraint(struct hostapd_data *hapd, u8 *eid)
+ }
+ 
+ 
++/* IEEE Std 802.11-2024, 9.4.2.16: the power the AP transmits at, so that a
++ * station can tell the path loss from the signal it receives. A beacon carries
++ * no link margin, so that subfield is 0. */
++static u8 * hostapd_eid_tpc_report(struct hostapd_data *hapd, u8 *eid)
++{
++	if (hapd->iconf->tpc_report_tx_power == TPC_REPORT_TX_POWER_UNSET)
++		return eid;
++
++	*eid++ = WLAN_EID_TPC_REPORT;
++	*eid++ = 2;
++	*eid++ = (u8) (s8) hapd->iconf->tpc_report_tx_power;
++	*eid++ = 0;
++
++	return eid;
++}
++
++
+ static u8 * hostapd_eid_country_add(struct hostapd_data *hapd, u8 *pos,
+ 				    u8 *end, int chan_spacing,
+ 				    struct hostapd_channel_data *start,
+@@ -831,6 +848,7 @@ static size_t hostapd_probe_resp_elems_len(struct hostapd_data *hapd,
+ 	buflen += hostapd_get_rsne_override_2_len(hapd);
+ 	buflen += hostapd_get_rsnxe_override_len(hapd);
+ 	buflen += hostapd_eid_wfa_capab_len(hapd);
++	buflen += 4; /* TPC Report */
+ 
+ 	return buflen;
+ }
+@@ -873,6 +891,9 @@ static u8 * hostapd_probe_resp_fill_elems(struct hostapd_data *hapd,
+ 		params->csa_pos = NULL;
+ 	pos = csa_pos;
+ 
++	/* TPC Report element, after CSA (IEEE Std 802.11-2024, 9.3.3.10) */
++	pos = hostapd_eid_tpc_report(hapd, pos);
++
+ 	/* ERP Information element */
+ 	pos = hostapd_eid_erp_info(hapd, pos);
+ 
+@@ -2410,6 +2431,9 @@ int ieee802_11_build_ap_params(struct hostapd_data *hapd,
+ 		hapd->cs_c_off_beacon = csa_pos - tail - 1;
+ 	tailpos = csa_pos;
+ 
++	/* TPC Report element, after CSA (IEEE Std 802.11-2024, 9.3.3.2) */
++	tailpos = hostapd_eid_tpc_report(hapd, tailpos);
++
+ 	/* ERP Information element */
+ 	tailpos = hostapd_eid_erp_info(hapd, tailpos);
+ 
