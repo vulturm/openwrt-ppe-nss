@@ -1,0 +1,32 @@
+From: Ragunanthan Selvaraj <ragunant@qti.qualcomm.com>
+Date: Thu, 11 Jun 2026 11:55:34 +0530
+Subject: [PATCH] UPSTREAM:HOSTAPD:hostapd: Fix assoc reject 0x0011 due to
+ stale added_unassoc flag
+
+When an association response with status SUCCESS is transmitted but not acknowledged by the STA, handle_assoc_cb() removes the kernel station entry via hostapd_drv_sta_remove() but does not clear added_unassoc flag.
+
+When a STA is associated, both hostapd and the driver have a valid station entry with added_unassoc=0. After an SA Query timeout, the STA retries authentication and association. Hostapd removes the old driver entry and creates a new one, marking the STA as unauthorized. The association response for this attempt is transmitted with success status but is not acknowledged. In parallel, the STA retries authentication again, causing hostapd to re-add a new unassociated station entry and set added_unassoc=1. When the delayed TX status from the earlier unacknowledged association response arrives, it removes this newly created driver entry,but added_unassoc remains set. As a result, during the next association attempt, hostapd incorrectly assumes that a driver entry exists and issues a SET_STATION operation instead of adding a new station. Since the driver no longer has the station entry, this results in an error, and the AP responds with an association rejection (status 0x0011-WLAN_STATUS_AP_UNABLE_TO_HANDLE_NEW_STA).
+
+Clear added_unassoc after removing the kernel entry in the unacknowledged path so the flag accurately reflects driver state.
+
+Patch-dependency: None
+
+Change-Id: I811f1544fdd672ccb4d3300a0bdc7637cd913847
+Signed-off-by: Ragunanthan Selvaraj <ragunant@qti.qualcomm.com>
+
+diff --git a/src/ap/ieee802_11.c b/src/ap/ieee802_11.c
+index d6df165aa..27764f68b 100644
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -9291,8 +9291,10 @@ static void handle_assoc_cb(struct hostapd_data *hapd,
+ 		    !ap_sta_is_mld(hapd, sta))
+ 			sta->unacked_assoc_resp = wpabuf_alloc_copy(mgmt, len);
+ 		/* The STA is added only in case of SUCCESS */
+-		if (status == WLAN_STATUS_SUCCESS)
++		if (status == WLAN_STATUS_SUCCESS) {
+ 			hostapd_drv_sta_remove(hapd, sta->addr);
++			sta->added_unassoc = 0;
++		}
+ 
+ 		goto handle_ml;
+ 	}
