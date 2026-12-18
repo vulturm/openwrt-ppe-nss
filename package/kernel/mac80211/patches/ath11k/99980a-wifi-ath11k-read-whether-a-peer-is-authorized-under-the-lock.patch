@@ -1,0 +1,44 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: read whether a peer is authorized under the lock
+
+ath11k_mac_op_set_key() looked the peer up under ab->base_lock, dropped
+the lock and read peer->is_authorized later to decide whether to keep a
+pairwise key. An HTT peer unmap frees the peer under that lock alone,
+without ar->conf_mutex, so the read could use freed memory.
+
+Read it while the lock is held.
+
+Fixes: "wifi: ath11k: replace a pairwise key in place"
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
+index 3406a00..7c36198 100644
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -4549,6 +4549,7 @@ static int ath11k_mac_op_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 	struct ath11k_sta *arsta;
+ 	bool is_ap_with_no_sta;
+ 	bool keep_ptk;
++	bool peer_authorized = false;
+ 	const u8 *peer_addr;
+ 	int ret = 0;
+ 	int pn_ret;
+@@ -4589,6 +4590,9 @@ static int ath11k_mac_op_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 	 */
+ 	if (peer && sta && cmd == SET_KEY)
+ 		ath11k_peer_frags_flush(ar, peer);
++	/* A peer unmap frees the peer under this lock alone */
++	if (peer)
++		peer_authorized = peer->is_authorized;
+ 	spin_unlock_bh(&ab->base_lock);
+ 
+ 	if (!peer) {
+@@ -4656,7 +4660,7 @@ static int ath11k_mac_op_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 	 * followed by an install is completed when its port closes.
+ 	 */
+ 	keep_ptk = sta && flags == WMI_KEY_PAIRWISE && cmd == DISABLE_KEY &&
+-		   peer->is_authorized;
++		   peer_authorized;
+ 
+ 	if (!keep_ptk &&
+ 	    (flags == WMI_KEY_PAIRWISE || cmd == SET_KEY || is_ap_with_no_sta)) {
