@@ -1,0 +1,45 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: track the power save state of stations from
+ the start
+
+The firmware reports when a station enters and leaves power save only once
+debugfs ps_state_enable is written, and forgets it again at every firmware
+restart. Turn it on whenever a radio starts, so peer_ps_state and the power
+save durations of each station are there without a manual step and survive
+a recovery. The new peer_ps_state module parameter turns it off.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
+index 14ec9ae..4fe09e6 100644
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -6781,6 +6781,10 @@ static int ath11k_mac_restart_failed(struct ath11k *ar, int ret)
+ 	return -ERESTART;
+ }
+ 
++static bool ath11k_peer_ps_state = true;
++module_param_named(peer_ps_state, ath11k_peer_ps_state, bool, 0644);
++MODULE_PARM_DESC(peer_ps_state, "Track the power save state of every station from the start (debugfs ps_state_enable)");
++
+ static int ath11k_mac_op_start(struct ieee80211_hw *hw)
+ {
+ 	struct ath11k *ar = hw->priv;
+@@ -6836,6 +6840,17 @@ static int ath11k_mac_op_start(struct ieee80211_hw *hw)
+ 				    ret);
+ 	}
+ 
++	ar->ps_state_enable = false;
++	if (ath11k_peer_ps_state) {
++		ret = ath11k_wmi_pdev_set_param(ar, WMI_PDEV_PEER_STA_PS_STATECHG_ENABLE,
++						1, pdev->pdev_id);
++		if (ret)
++			ath11k_warn(ab, "failed to track station power save: %d\n",
++				    ret);
++		else
++			ar->ps_state_enable = true;
++	}
++
+ 	if (test_bit(WMI_TLV_SERVICE_SPOOF_MAC_SUPPORT, ar->wmi->wmi_ab->svc_map)) {
+ 		ret = ath11k_wmi_scan_prob_req_oui(ar, ar->mac_addr);
+ 		if (ret) {
