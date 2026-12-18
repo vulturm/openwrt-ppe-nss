@@ -822,6 +822,10 @@
 			"description": "Do not answer probe requests if iface_max_num_sta was reached",
 			"type": "boolean"
 		},
+		"oce": {
+			"description": "Optimized Connectivity Experience in AP mode (hostapd oce=4)",
+			"type": "boolean"
+		},
 		"ocv": {
 			"description": "Operating Channel Validation. Requires PMF: on a BSS with WPA2 or later, sets ieee80211w to 1 (optional) if it is 0 or not set. Ignored on a BSS without WPA2, which cannot use PMF",
 			"type": "number",

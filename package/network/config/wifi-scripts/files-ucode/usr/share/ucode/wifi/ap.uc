@@ -199,6 +199,10 @@ function iface_setup(config) {
 		'bss_transition', 'wnm_sleep_mode', 'wnm_sleep_mode_no_keys', 'qos_map_set', 'max_listen_int',
 		'dtim_period', 'wmm_enabled', 'start_disabled', 'na_mcast_to_ucast', 'no_probe_resp_if_max_sta',
 	]);
+
+	/* BIT(2) of hostapd's oce bitmap: OCE in AP mode */
+	if (config.oce)
+		append('oce', 4);
 }
 
 function iface_authentication_server(config) {
