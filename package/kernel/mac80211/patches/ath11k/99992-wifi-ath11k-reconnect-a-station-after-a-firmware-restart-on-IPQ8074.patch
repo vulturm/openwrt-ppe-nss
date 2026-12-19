@@ -1,0 +1,34 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: reconnect a station after a firmware restart on IPQ8074
+
+After a firmware crash and its recovery a station stays associated, but
+its link passes no data. ath11k_mac_op_reconfig_complete() asks mac80211
+to disconnect the stations after a restart, so that they connect again
+with new keys, but only where hw_params sets support_fw_mac_sequence.
+IPQ8074 does not set it.
+
+The likely reason the link is dead is that the packet number of the
+reinstalled key starts from zero, and the access point drops the frames
+as replays. That was not captured on the air.
+
+Set the flag for IPQ8074.
+
+Tested on a Linksys MX4200v1 whose only uplink is a station interface,
+WLAN.HK.2.9.0.1-02146. Before, after an assert in wal_peer_control.c,
+the uplink passed nothing until a reboot 34 minutes later (one event).
+With this change, after "assert" in simulate_fw_crash, the station
+connected again and the gateway answered 12 s after the crash, without a
+reboot (one run).
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -215,6 +215,7 @@ static struct ath11k_hw_params ath11k_hw
+ 		.cfr_support = true,
+ 		.cfr_num_stream_bufs = 255,
+ 		.cfr_stream_buf_size = 8200,
++		.support_fw_mac_sequence = true,
+ 	},
+ 	{
+ 		.hw_rev = ATH11K_HW_IPQ6018_HW10,
