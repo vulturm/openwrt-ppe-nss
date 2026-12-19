@@ -407,6 +407,7 @@ struct nss_core {
 	bool wifi_on;
 	bool faulted;
 	bool fault_recovery_started;
+	bool log_wanted;
 	u32 faults;
 	unsigned long fault_window;
 	struct work_struct restart;
