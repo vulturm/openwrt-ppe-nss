@@ -1158,7 +1158,7 @@ void nss_core_fault(struct nss_core *core)
 {
 	core->running = false;
 	qca_edma_cpu_queues_to_host(core->conduit);
-	core->faulted = true;
+	WRITE_ONCE(core->faulted, true);
 	queue_work(system_dfl_wq, &core->restart);
 }
 
@@ -1192,11 +1192,11 @@ static void nss_core_arm_work(struct work_struct *work)
 static void nss_core_restart(struct work_struct *work)
 {
 	struct nss_core *core = container_of(work, struct nss_core, restart);
-	bool fault = core->faulted;
+	bool fault = READ_ONCE(core->faulted);
 	int ret = 0;
 
 	if (fault) {
-		core->faulted = false;
+		bool reset;
 
 		if (time_after(jiffies, core->fault_window)) {
 			core->faults = 0;
@@ -1211,7 +1211,22 @@ static void nss_core_restart(struct work_struct *work)
 		/* The radios still hold buffers the dead core lent them, so
 		 * the WLAN driver's reset halts it, and resumes it after.
 		 */
-		if (nss_wifili_reset(core, true))
+		reset = nss_wifili_reset(core, true);
+
+		/* Cleared behind the reset, so that a WLAN recovery always
+		 * sees one or the other; see nss_wifi_soc_faulted().
+		 */
+		smp_store_release(&core->faulted, false);
+
+		/* Under the lock, because the halt frees the log. */
+		if (core->log_wanted) {
+			core->log_wanted = false;
+			scoped_guard(mutex, &core->lock)
+				if (core->loaded)
+					nss_log_dump(core, "coredump");
+		}
+
+		if (reset)
 			return;
 
 		scoped_guard(mutex, &core->lock)
