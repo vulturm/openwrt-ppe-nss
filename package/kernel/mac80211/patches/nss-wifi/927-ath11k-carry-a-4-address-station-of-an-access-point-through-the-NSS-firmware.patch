@@ -682,8 +682,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		   new_state == IEEE80211_STA_AUTH &&
  		   (vif->type == NL80211_IFTYPE_AP ||
 @@ -10650,6 +10795,7 @@ static int ath11k_mac_op_sta_state(struc
- 	if (new_state < old_state)
- 		ret = 0;
+ 	      new_state == IEEE80211_STA_NONE)))
+ 		ath11k_mac_atf_update(ar);
  
 +out:
  	mutex_unlock(&ar->conf_mutex);
@@ -794,4 +794,4 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +	    test_bit(WMI_TLV_SERVICE_VDEV_MULTI_GROUP_KEY_SUPPORT,
  		     ab->wmi_ab.svc_map))
  		config.max_num_group_keys = ATH11K_MAX_GROUP_KEYS;
- 
+ 	if (ath11k_atf_enabled(ab)) {
