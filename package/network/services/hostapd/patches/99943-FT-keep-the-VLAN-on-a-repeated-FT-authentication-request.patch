@@ -1,0 +1,65 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] FT: keep the VLAN of a station on a repeated FT authentication request
+
+A repeated FT Authentication Request is answered with the response of
+the first one, without processing it again. handle_auth() still applied
+the result of the ACL check to the station before that, and without
+RADIUS that result has no VLAN: it cleared the VLAN, the identity, the
+CUI and the session timeout that the first request took from the PMK-R1.
+The station then associated without a VLAN, so a client that belongs to
+a VLAN by its passphrase (wpa_psk_file) ended up in the bridge of the
+BSS itself.
+
+Leave the station as the first request set it up.
+
+Fixes: "FT: answer a repeated FT authentication request with the same response"
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -6390,6 +6390,17 @@ static void handle_auth(struct hostapd_d
+ 		  frame_no_sta ? mgmt->sa : sa, ETH_ALEN);
+ 	sta->no_sta = frame_no_sta;
+ 
++#ifdef CONFIG_IEEE80211R_AP
++	/* A repeated FT request gets the response of the first one, which
++	 * also set the VLAN, the identity, the CUI and the session timeout
++	 * from the PMK-R1. Nothing sets them again, so keep them. */
++	if (auth_alg == WLAN_AUTH_FT &&
++	    wpa_ft_auth_repeated(sta->wpa_sm, mgmt->u.auth.variable,
++				 len - IEEE80211_HDRLEN -
++				 sizeof(mgmt->u.auth)))
++		res = 0;
++	else
++#endif /* CONFIG_IEEE80211R_AP */
+ 	res = ieee802_11_set_radius_info(hapd, sta, res, &rad_info);
+ 	if (res) {
+ 		wpa_printf(MSG_DEBUG, "ieee802_11_set_radius_info() failed");
+--- a/src/ap/wpa_auth.h
++++ b/src/ap/wpa_auth.h
+@@ -611,6 +611,8 @@ void wpa_ft_process_auth(struct wpa_stat
+ 				    const u8 *ies, size_t ies_len),
+ 			 void *ctx);
+ void wpa_ft_auth_resp_clear(struct wpa_state_machine *sm);
++bool wpa_ft_auth_repeated(struct wpa_state_machine *sm,
++			  const u8 *ies, size_t ies_len);
+ int wpa_ft_validate_reassoc(struct wpa_state_machine *sm, const u8 *ies,
+ 			    size_t ies_len);
+ int wpa_ft_action_rx(struct wpa_state_machine *sm, const u8 *data, size_t len);
+--- a/src/ap/wpa_auth_ft.c
++++ b/src/ap/wpa_auth_ft.c
+@@ -4325,10 +4325,10 @@ static void wpa_ft_auth_resp_keep(struct
+ }
+ 
+ 
+-static bool wpa_ft_auth_repeated(struct wpa_state_machine *sm,
+-				 const u8 *ies, size_t ies_len)
++bool wpa_ft_auth_repeated(struct wpa_state_machine *sm,
++			  const u8 *ies, size_t ies_len)
+ {
+-	return sm->ft_auth_req_ies &&
++	return sm && sm->ft_auth_req_ies &&
+ 		wpabuf_len(sm->ft_auth_req_ies) == ies_len &&
+ 		os_memcmp(wpabuf_head(sm->ft_auth_req_ies), ies, ies_len) == 0;
+ }
