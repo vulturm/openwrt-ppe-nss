@@ -1,0 +1,47 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] ath11k: leave a recovery to the reset of a dead NSS core
+
+A WLAN firmware crash takes the NSS core down with it, and the NSS
+firmware driver then asks for a reset of its own, which powers the WLAN
+processor down and up once more. When that request comes after the
+restart work was queued, the restart describes the rings, starts
+mac80211's reconfiguration, and the reset cuts the firmware off under
+it: "Hardware became unavailable during restart", and mac80211 shuts
+every interface down for good.
+
+Return from the restart while the core is dead or its reset is queued.
+The power-up of that reset queues the restart again.
+
+Seen on a Linksys MX4200v1 with "assert" in simulate_fw_crash: the reset
+came 2.4 s after the firmware was back, and the station that is the
+device's uplink never connected again.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -10,6 +10,7 @@
+ #include <linux/remoteproc.h>
+ #include <linux/firmware.h>
+ #include <linux/of.h>
++#include <linux/soc/qcom/nss_wifi.h>
+ 
+ #include "core.h"
+ #include "peer.h"
+@@ -2800,6 +2801,16 @@ static void ath11k_core_restart(struct w
+ 	if (READ_ONCE(ab->nss_stop))
+ 		return;
+ 
++	/* The same for a core that died and will run again: its reset powers
++	 * the device down under whatever this starts. The fault is read first,
++	 * because it is cleared only once the reset is queued.
++	 */
++	if (nss_wifi_soc_faulted(ab->nss_soc) ||
++	    work_pending(&ab->nss_reset_work)) {
++		ath11k_info(ab, "recovery left to the NSS firmware's reset\n");
++		return;
++	}
++
+ 	ret = ath11k_core_reconfigure_on_crash(ab);
+ 	if (ret) {
+ 		ath11k_err(ab, "failed to reconfigure driver on crash recovery\n");
