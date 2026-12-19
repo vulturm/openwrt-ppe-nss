@@ -1,0 +1,47 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: let a station beamform towards its AP
+
+Since "wifi: ath11k: push MU-MIMO params from hostapd to hardware" a station
+no longer sets HE_MODE_SU_TX_BFER, nor the HE sounding mode: both were set
+for every interface before, now only for an AP. A 4x4 station sent every
+frame without beamforming, also to an AP that announces SU beamformee.
+
+Set both where the radio is a beamformer and the AP a beamformee.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -3092,6 +3092,11 @@ static bool ath11k_mac_vif_recalc_sta_he
+ 			hemode |= FIELD_PREP(HE_MODE_MU_TX_BFEE, HE_MU_BFEE_ENABLE);
+ 	}
+ 
++	/* Beamform towards an AP that can return the sounding feedback */
++	if (HECAP_PHY_SUBFMR_GET(he_cap_elem.phy_cap_info) &&
++	    HECAP_PHY_SUBFME_GET(he_cap->he_cap_elem.phy_cap_info))
++		hemode |= FIELD_PREP(HE_MODE_SU_TX_BFER, HE_SU_BFER_ENABLE);
++
+ 	if (vif->type != NL80211_IFTYPE_MESH_POINT) {
+ 		hemode |= FIELD_PREP(HE_MODE_DL_OFDMA, HE_DL_MUOFDMA_ENABLE) |
+ 			  FIELD_PREP(HE_MODE_UL_OFDMA, HE_UL_MUOFDMA_ENABLE);
+@@ -3115,6 +3120,20 @@ static bool ath11k_mac_vif_recalc_sta_he
+ 		return false;
+ 	}
+ 
++	if (!FIELD_GET(HE_MODE_SU_TX_BFER, hemode))
++		return true;
++
++	/* HE sounding; a station cannot trigger the feedback of its AP */
++	ret = ath11k_wmi_vdev_set_param_cmd(ar, arvif->vdev_id,
++					    WMI_VDEV_PARAM_SET_HE_SOUNDING_MODE,
++					    FIELD_PREP(HE_VHT_SOUNDING_MODE,
++						       HE_VHT_SOUNDING_MODE_ENABLE));
++	if (ret) {
++		ath11k_warn(ar->ab, "failed to set vdev %d sounding mode: %d\n",
++			    arvif->vdev_id, ret);
++		return false;
++	}
++
+ 	return true;
+ }
+ 
