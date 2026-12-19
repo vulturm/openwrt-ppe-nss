@@ -1,0 +1,28 @@
+From: Hari Chandrakanthan <quic_haric@quicinc.com>
+Date: Thu, 22 Jun 2023 00:45:47 +0530
+Subject: [PATCH] wifi: ath11k: flush management frames to firmware before
+ waiting for tx completion
+
+ath11k_mac_op_flush() waits for ar->num_pending_mgmt_tx to reach zero. It
+also counts the frames that ar->wmi_mgmt_tx_work has not sent yet, so the
+wait can time out on them:
+
+  ath11k c000000.wifi: failed to flush mgmt transmit queue 0
+
+Let the work send them first. Do it in ath11k_mac_op_flush() and not in
+ath11k_mac_flush_tx_complete(): suspend calls that one with ar->conf_mutex
+held, which the work takes.
+
+Signed-off-by: Hari Chandrakanthan <quic_haric@quicinc.com>
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -8850,6 +8850,8 @@ static void ath11k_mac_op_flush(struct i
+ 	if (drop)
+ 		return;
+ 
++	/* ar->num_pending_mgmt_tx also counts the frames this work still holds */
++	flush_work(&ar->wmi_mgmt_tx_work);
+ 	ath11k_mac_flush_tx_complete(ar);
+ }
+ 
