@@ -1,0 +1,117 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: restart a radio whose firmware died in its restart
+
+A firmware that crashes while mac80211 restarts the radios fails the
+WMI commands of ath11k_mac_op_start() with -ESHUTDOWN. The radio went to
+ATH11K_STATE_OFF, mac80211 closed its interfaces, and the recovery of
+that crash skipped it, because a radio that is off is not restarted. On
+IPQ8074 with three radios, a second crash 5 s after the first one left
+the uplink and one more radio dead until a reboot.
+
+Return -ERESTART from start() and add_interface() in that case, keep the
+radio restarting, and restart it once the firmware is back.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -2700,11 +2700,29 @@ static void ath11k_core_post_reconfigure
+ 	for (i = 0; i < ab->num_radios; i++) {
+ 		pdev = &ab->pdevs[i];
+ 		ar = pdev->ar;
+-		if (!ar || ar->state == ATH11K_STATE_OFF)
++		if (!ar)
+ 			continue;
+ 
+ 		mutex_lock(&ar->conf_mutex);
+ 
++		if (ar->restart_again) {
++			/* Also for a radio stopped since: mac80211 leaves the
++			 * restart only once it ran to its end.
++			 */
++			ar->restart_again = false;
++			if (ar->state != ATH11K_STATE_OFF)
++				ar->state = ATH11K_STATE_RESTARTING;
++			ath11k_core_halt(ar);
++			ieee80211_restart_hw(ar->hw);
++			mutex_unlock(&ar->conf_mutex);
++			continue;
++		}
++
++		if (ar->state == ATH11K_STATE_OFF) {
++			mutex_unlock(&ar->conf_mutex);
++			continue;
++		}
++
+ 		switch (ar->state) {
+ 		case ATH11K_STATE_ON:
+ 			ar->state = ATH11K_STATE_RESTARTING;
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -723,6 +723,10 @@ struct ath11k {
+ 	u8 mac_addr[ETH_ALEN];
+ 	struct ath11k_he ar_he;
+ 	enum ath11k_state state;
++	/* the firmware died under a restart of mac80211, which waits for
++	 * another one; protected by conf_mutex
++	 */
++	bool restart_again;
+ 	bool supports_6ghz;
+ 	struct {
+ 		struct completion started;
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -6733,6 +6733,34 @@ void ath11k_mac_sta_report_txrate(struct
+ 	arsta->last_txrate = arsta->txrate;
+ }
+ 
++/* Whether the firmware is gone and its recovery will restart the radios. */
++static bool ath11k_mac_fw_lost(struct ath11k_base *ab)
++{
++	return test_bit(ATH11K_FLAG_CRASH_FLUSH, &ab->dev_flags) ||
++	       test_bit(ATH11K_FLAG_RECOVERY, &ab->dev_flags) ||
++	       test_bit(ATH11K_FLAG_FW_DOWN, &ab->dev_flags);
++}
++
++/* A step of mac80211's restart failed. Where it did because the firmware died
++ * again, the radio waits for the restart that follows that recovery, and
++ * mac80211 keeps the interfaces for it. Otherwise it would close all of them,
++ * and a closed radio is not restarted.
++ */
++static int ath11k_mac_restart_failed(struct ath11k *ar, int ret)
++{
++	lockdep_assert_held(&ar->conf_mutex);
++
++	if (ar->state != ATH11K_STATE_RESTARTED || !ath11k_mac_fw_lost(ar->ab))
++		return ret;
++
++	ath11k_info(ar->ab, "pdev %d lost the firmware in its restart, waiting for the next one\n",
++		    ar->pdev->pdev_id);
++	ar->state = ATH11K_STATE_RESTARTING;
++	ar->restart_again = true;
++
++	return -ERESTART;
++}
++
+ static int ath11k_mac_op_start(struct ieee80211_hw *hw)
+ {
+ 	struct ath11k *ar = hw->priv;
+@@ -6868,7 +6896,9 @@ static int ath11k_mac_op_start(struct ie
+ 	return 0;
+ 
+ err:
+-	ar->state = ATH11K_STATE_OFF;
++	ret = ath11k_mac_restart_failed(ar, ret);
++	if (ret != -ERESTART)
++		ar->state = ATH11K_STATE_OFF;
+ 	mutex_unlock(&ar->conf_mutex);
+ 
+ 	return ret;
+@@ -7474,6 +7504,7 @@ err_vdev_del:
+ 	spin_unlock_bh(&ar->data_lock);
+ 
+ err:
++	ret = ath11k_mac_restart_failed(ar, ret);
+ 	mutex_unlock(&ar->conf_mutex);
+ 
+ 	return ret;
