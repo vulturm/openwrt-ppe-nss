@@ -1775,6 +1775,7 @@ static int nss_probe(struct platform_device *pdev)
 			    &nss_load_fops);
 	debugfs_create_file("load_report", 0600, core->debugfs, core,
 			    &nss_load_report_fops);
+	nss_shaper_debugfs(core);
 
 	return 0;
 }
