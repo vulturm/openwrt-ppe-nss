@@ -1,0 +1,21 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: return the written length from debugfs aggr_mode
+
+A write to a station's aggr_mode that changes the mode returns what
+ath11k_wmi_addba_clear_resp() returned, 0 on success. A write that reports
+0 bytes written is retried by the caller, so `echo 1 > aggr_mode` can spin
+instead of returning. Return the length written, as every other write in
+debugfs_sta.c does.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/debugfs_sta.c
++++ b/drivers/net/wireless/ath/ath11k/debugfs_sta.c
+@@ -813,6 +813,7 @@ static ssize_t ath11k_dbg_sta_write_aggr
+ 	}
+ 
+ 	arsta->aggr_mode = aggr_mode;
++	ret = count;
+ out:
+ 	mutex_unlock(&ar->conf_mutex);
+ 	return ret;
