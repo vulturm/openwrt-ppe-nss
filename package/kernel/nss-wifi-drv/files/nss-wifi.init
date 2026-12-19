@@ -23,8 +23,21 @@ USE_PROCD=1
 # Present from the start of a bring-up until the board has survived it.
 PENDING=/etc/nss-wifi.pending
 
+# A radio reads these when it probes, so they are written between loading
+# ath11k and its bus modules, on either path:
+#   uci add_list nss-wifi.general.ath11k_param='atf=1'
+ath11k_params() {
+	local param
+
+	for param in $(uci -q get nss-wifi.general.ath11k_param); do
+		echo "${param#*=}" > "/sys/module/ath11k/parameters/${param%%=*}" 2>/dev/null &&
+			logger -t nss-wifi "ath11k $param"
+	done
+}
+
 wifi_load_host() {
 	modprobe ath11k 2>/dev/null
+	ath11k_params
 	modprobe ath11k_ahb 2>/dev/null
 	modprobe ath11k_pci 2>/dev/null
 }
@@ -98,6 +111,7 @@ start_service() {
 		return 0
 	fi
 	echo 2 > /sys/module/ath11k/parameters/frame_mode 2>/dev/null
+	ath11k_params
 	modprobe ath11k_ahb 2>/dev/null
 	modprobe ath11k_pci 2>/dev/null
 
