@@ -514,7 +514,7 @@ static bool nss_br_resolve(struct nss_br_conn *e)
 			ifnum = nss_flow_ifnum(nss_br_core, port->ifindex, &mtu);
 		if (ifnum >= 0) {
 			in->ifnum = ifnum;
-			in->mtu = min(in->mtu, mtu);
+			in->mtu = min3(in->mtu, mtu, port->mtu);
 			WRITE_ONCE(e->inner_ifindex[d], port->ifindex);
 		}
 		rtnl_unlock();
@@ -579,7 +579,7 @@ static bool nss_br_port_same(const struct nss_br_conn *e, int d)
 		inner = dev->ifindex == e->inner_br[d] ?
 			dev_get_by_index_rcu(&init_net, e->inner_ifindex[d]) : NULL;
 		if (inner && netdev_master_upper_dev_get_rcu(inner) == dev) {
-			port_mtu = min(port_mtu, dev->mtu);
+			port_mtu = min3(port_mtu, dev->mtu, inner->mtu);
 			dev = inner;
 		} else {
 			dev = NULL;
