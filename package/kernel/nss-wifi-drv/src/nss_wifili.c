@@ -348,6 +348,23 @@ void nss_wifi_soc_stopped(int id)
 }
 EXPORT_SYMBOL_GPL(nss_wifi_soc_stopped);
 
+/* Whether the core has died with this instance's rings and the reset that
+ * follows has not been asked for yet. The reset may wait seconds for the lock,
+ * behind a message the dead core does not answer, so this does not take it.
+ */
+bool nss_wifi_soc_faulted(int id)
+{
+	struct nss_core *core = READ_ONCE(nss_wifili_core);
+
+	if (!core || id < 0 || id >= ARRAY_SIZE(nss_wifili_socs))
+		return false;
+
+	return smp_load_acquire(&core->faulted) &&
+	       READ_ONCE(core->wifi_on) && READ_ONCE(core->wifili_started) &&
+	       READ_ONCE(nss_wifili_socs[id].started);
+}
+EXPORT_SYMBOL_GPL(nss_wifi_soc_faulted);
+
 static bool nss_wifili_described(const struct nss_wifili_soc *soc)
 {
 	return soc->used && soc->pdevs == soc->desc.num_pdevs;
