@@ -1,0 +1,34 @@
+From: Sriram Sankar Sankarapandian Thangaraj <sriramsa@qti.qualcomm.com>
+Date: Fri, 1 Aug 2025 11:48:47 +0530
+Subject: [PATCH] UPSTREAM:PROTOCOL:hostapd:Fix radius mem corruption
+
+radius_das_open_port() allocates memory using
+os_zalloc() but the same memory is freed directly
+by free() causing memory corruption.
+
+Fixed by replacing free() call with os_free()
+
+Fixes: openwrt_patches/761-shared_das_port.patch
+
+TAG: Security
+
+clo-patch-file: https://git.codelinaro.org/clo/qsdk/oss/system/feeds/wlan-hostapd/-/blob/win.wlan_host_opensource.4.0.r30/patches/000-004-UPSTREAM-PROTOCOL-hostapd-Fix-radius-mem-corruption.patch
+
+Patch-dependency: openwrt_patches/761-shared_das_port.patch
+Patch-work: None
+
+Change-Id: If1615733f41cd6f970b3e9c8da4cf2bf17615ce1
+Signed-off-by: Sriram Sankar Sankarapandian Thangaraj <sriramsa@qti.qualcomm.com>
+Signed-off-by: Roopni Devanathan <rdevanat@qti.qualcomm.com>
+
+--- a/src/radius/radius_das.c
++++ b/src/radius/radius_das.c
+@@ -623,7 +623,7 @@ static void radius_das_close_port(struct
+ 	dl_list_del(&p->list);
+ 	eloop_unregister_read_sock(p->sock);
+ 	close(p->sock);
+-	free(p);
++	os_free(p);
+ }
+ 
+ struct radius_das_data *
