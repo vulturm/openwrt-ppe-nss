@@ -1,0 +1,69 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: drop the rest of an MSDU whose head a reap
+ dropped
+
+A reap of a REO destination ring can end between the buffers of an MSDU
+when the device has not written the rest yet. The buffers taken have no
+last buffer and are freed. The next reap takes the rest as an MSDU of
+its own, but only the first buffer of an MSDU carries the MSDU and MPDU
+start TLVs: the length, the header and the security information of the
+rest are whatever the buffer held before. Mostly that is dropped as an
+invalid length; a plausible one passes a piece of an MSDU up as a
+frame.
+
+Remember, per ring, that a reap ended inside an MSDU, and drop the
+buffers of the next reap up to the one that ends that MSDU.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/dp.h
++++ b/drivers/net/wireless/ath/ath11k/dp.h
+@@ -287,6 +287,8 @@ struct ath11k_dp {
+ 	struct dp_srng reo_cmd_ring;
+ 	struct dp_srng reo_status_ring;
+ 	struct dp_srng reo_dst_ring[DP_REO_DST_RING_MAX];
++	/* a reap ended inside an MSDU, whose head is dropped: drop its rest */
++	bool rx_drop_msdu_rest[DP_REO_DST_RING_MAX];
+ 	struct dp_tx_ring tx_ring[DP_TCL_NUM_RING_MAX];
+ 	struct hal_wbm_idle_scatter_list scatter_list[DP_IDLE_SCATTER_BUFS_MAX];
+ 	struct list_head reo_cmd_list;
+--- a/drivers/net/wireless/ath/ath11k/dp_rx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
+@@ -3031,6 +3031,7 @@ int ath11k_dp_process_rx(struct ath11k_b
+ 	int total_msdu_reaped = 0;
+ 	struct hal_srng *srng;
+ 	struct sk_buff *msdu;
++	bool partial = false;
+ 	bool done = false;
+ 	int buf_id, mac_id;
+ 	struct ath11k *ar;
+@@ -3108,8 +3109,18 @@ try_again:
+ 		rxcb->tid = FIELD_GET(HAL_REO_DEST_RING_INFO0_RX_QUEUE_NUM,
+ 				      desc->info0);
+ 
++		/* Only the first buffer of an MSDU carries its MSDU and MPDU
++		 * start: the rest of one is no MSDU of its own.
++		 */
++		if (unlikely(dp->rx_drop_msdu_rest[ring_id])) {
++			dp->rx_drop_msdu_rest[ring_id] = rxcb->is_continuation;
++			dev_kfree_skb_any(msdu);
++			continue;
++		}
++
+ 		rxcb->mac_id = mac_id;
+ 		__skb_queue_tail(&msdu_list[mac_id], msdu);
++		partial = rxcb->is_continuation;
+ 
+ 		if (rxcb->is_continuation) {
+ 			done = false;
+@@ -3133,6 +3144,10 @@ try_again:
+ 		goto try_again;
+ 	}
+ 
++	/* the buffers taken are freed without their last one */
++	if (unlikely(partial))
++		dp->rx_drop_msdu_rest[ring_id] = true;
++
+ 	ath11k_hal_srng_access_end(ab, srng);
+ 
+ 	spin_unlock_bh(&srng->lock);
