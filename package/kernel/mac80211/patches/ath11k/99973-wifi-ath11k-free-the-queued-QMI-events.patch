@@ -19,7 +19,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
 --- a/drivers/net/wireless/ath/ath11k/qmi.c
 +++ b/drivers/net/wireless/ath/ath11k/qmi.c
-@@ -3424,9 +3424,17 @@ err_release_handle:
+@@ -3424,9 +3424,18 @@ err_release_handle:
  
  void ath11k_qmi_deinit_service(struct ath11k_base *ab)
  {
@@ -34,6 +34,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +		list_del(&event->list);
 +		kfree(event);
 +	}
++
  	ath11k_qmi_m3_free(ab);
  	ath11k_qmi_free_target_mem_chunk(ab);
  }
