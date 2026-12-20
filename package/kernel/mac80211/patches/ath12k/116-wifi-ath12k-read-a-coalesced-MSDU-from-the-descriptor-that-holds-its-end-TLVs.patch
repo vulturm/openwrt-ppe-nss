@@ -1,0 +1,67 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath12k: read a coalesced MSDU from the descriptor that
+ holds its end TLVs
+
+For an MSDU that spans several buffers, the MSDU_END TLV is valid only
+in the last buffer. ath12k_wifi7_dp_rx_process_msdu() extracts the
+receive information before ath12k_wifi7_dp_rx_msdu_coalesce() copies
+that TLV into the first descriptor, and reads most of its fields from
+the first descriptor: the decap type, the checksum and error bits, the
+decryption flag, the rate and, on QCN9274, the TID. A corrupt MSDU can
+thus be passed up as good, with CHECKSUM_UNNECESSARY.
+
+The coalesce also grows the first buffer with pskb_expand_head(), which
+moves the descriptor; rx_desc and the address in rx_info->addr2 still
+point at the freed buffer.
+
+Point rx_desc at the descriptor in the new buffer and extract the
+receive information again from it once it holds the end TLVs.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
+@@ -470,18 +470,22 @@ static int ath12k_wifi7_dp_rx_msdu_coale
+ 	ath12k_dp_rx_desc_end_tlv_copy(hal, rxcb->rx_desc, ldesc);
+ 
+ 	space_extra = msdu_len - (buf_first_len + skb_tailroom(first));
+-	if (space_extra > 0 &&
+-	    (pskb_expand_head(first, 0, space_extra, GFP_ATOMIC) < 0)) {
+-		/* Free up all buffers of the MSDU */
+-		while ((skb = __skb_dequeue(msdu_list)) != NULL) {
+-			rxcb = ATH12K_SKB_RXCB(skb);
+-			if (!rxcb->is_continuation) {
++	if (space_extra > 0) {
++		if (pskb_expand_head(first, 0, space_extra, GFP_ATOMIC) < 0) {
++			/* Free up all buffers of the MSDU */
++			while ((skb = __skb_dequeue(msdu_list)) != NULL) {
++				rxcb = ATH12K_SKB_RXCB(skb);
++				if (!rxcb->is_continuation) {
++					dev_kfree_skb_any(skb);
++					break;
++				}
+ 				dev_kfree_skb_any(skb);
+-				break;
+ 			}
+-			dev_kfree_skb_any(skb);
++			return -ENOMEM;
+ 		}
+-		return -ENOMEM;
++		/* The descriptor moved with the head of the buffer. */
++		rxcb->rx_desc = (struct hal_rx_desc *)(first->data -
++						       buf_first_hdr_len);
+ 	}
+ 
+ 	rem_len = msdu_len - buf_first_len;
+@@ -573,6 +577,11 @@ static int ath12k_wifi7_dp_rx_process_ms
+ 				    "failed to coalesce msdu rx buffer%d\n", ret);
+ 			goto free_out;
+ 		}
++		/* The first descriptor now holds the end TLVs of the last
++		 * buffer, which is gone.
++		 */
++		rx_desc = rxcb->rx_desc;
++		ath12k_dp_extract_rx_desc_data(hal, rx_info, rx_desc, rx_desc);
+ 	}
+ 
+ 	if (unlikely(!ath12k_dp_rx_check_nwifi_hdr_len_valid(dp, msdu,
