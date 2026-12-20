@@ -1,0 +1,23 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath12k: stop the RX replenish retry before the CE pipes
+ of a PCI device go
+
+A CE pipe whose RX buffers could not be allocated arms the
+rx_replenish_retry timer. The AHB stop deletes it before the pipes are
+cleaned up; ath12k_pci_stop() does not, so the timer can post new
+buffers into pipes that were just cleaned up.
+
+Delete the timer in ath12k_pci_stop() too.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath12k/pci.c
++++ b/drivers/net/wireless/ath/ath12k/pci.c
+@@ -1134,6 +1134,7 @@ void ath12k_pci_stop(struct ath12k_base
+ 		return;
+ 
+ 	ath12k_pci_ce_irq_disable_sync(ab);
++	timer_delete_sync(&ab->rx_replenish_retry);
+ 	ath12k_ce_cleanup_pipes(ab);
+ }
+ 
