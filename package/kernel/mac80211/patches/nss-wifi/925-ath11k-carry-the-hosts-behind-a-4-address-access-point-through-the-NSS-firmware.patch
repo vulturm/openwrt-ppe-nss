@@ -20,7 +20,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  #include "dp_tx.h"
  #include "dp_rx.h"
  #include "debug.h"
-@@ -3046,6 +3047,7 @@ EXPORT_SYMBOL(ath11k_core_init);
+@@ -3049,6 +3050,7 @@ EXPORT_SYMBOL(ath11k_core_init);
  void ath11k_core_deinit(struct ath11k_base *ab)
  {
  	cancel_work_sync(&ab->nss_reset_work);
@@ -28,7 +28,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  
  	mutex_lock(&ab->core_lock);
  
-@@ -3063,6 +3065,7 @@ EXPORT_SYMBOL(ath11k_core_deinit);
+@@ -3066,6 +3068,7 @@ EXPORT_SYMBOL(ath11k_core_deinit);
  
  void ath11k_core_free(struct ath11k_base *ab)
  {
@@ -36,7 +36,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	destroy_workqueue(ab->workqueue_aux);
  	destroy_workqueue(ab->workqueue);
  
-@@ -3121,6 +3124,10 @@ struct ath11k_base *ath11k_core_alloc(st
+@@ -3124,6 +3127,10 @@ struct ath11k_base *ath11k_core_alloc(st
  	ab->dev = dev;
  	ab->nss_soc = -1;
  	INIT_WORK(&ab->nss_reset_work, ath11k_nss_reset_work);
@@ -107,7 +107,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  		peer_id = FIELD_GET(HTT_T2H_PEER_UNMAP_INFO_PEER_ID,
  				    resp->peer_unmap_ev.info);
  		ath11k_peer_unmap_event(ab, peer_id);
-@@ -2963,6 +2980,15 @@ bool ath11k_dp_rx_nss_80211(void *priv,
+@@ -2967,6 +2984,15 @@ bool ath11k_dp_rx_nss_80211(void *priv,
  	case DP_RX_DECAP_TYPE_NATIVE_WIFI:
  		break;
  	case DP_RX_DECAP_TYPE_ETHERNET2_DIX:
@@ -151,7 +151,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  			ieee80211_free_txskb(ar->hw, skb);
 --- a/drivers/net/wireless/ath/ath11k/peer.c
 +++ b/drivers/net/wireless/ath/ath11k/peer.c
-@@ -95,6 +95,330 @@ struct ath11k_peer *ath11k_peer_find_by_
+@@ -95,6 +95,338 @@ struct ath11k_peer *ath11k_peer_find_by_
  	return NULL;
  }
  
@@ -339,6 +339,12 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 +		found = true;
 +		break;
 +	}
++	/* A peer of this device, such as a station of its access point that
++	 * the access point upstream echoes back, takes no second entry: the
++	 * WLAN firmware asserts on an address it holds twice.
++	 */
++	if (found && ath11k_peer_find_by_addr(ab, l->addr))
++		found = false;
 +	spin_unlock_bh(&ab->base_lock);
 +	if (!found)
 +		return;
@@ -417,9 +423,11 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 +	ath11k_dbg(ab, ATH11K_DBG_DP_HTT, "wds map vdev %d %pM via peer %d ast %d\n",
 +		   vdev_id, addr, peer_id, ast_idx);
 +
++	/* A map of the peer an entry was behind before it moved is stale. */
 +	spin_lock_bh(&ab->wds_lock);
 +	e = ath11k_wds_find(ab, addr);
-+	if (e && (!e->mapped || e->ast_idx != ast_idx)) {
++	if (e && e->peer_id == peer_id &&
++	    (!e->mapped || e->ast_idx != ast_idx)) {
 +		e->mapped = true;
 +		e->ast_idx = ast_idx;
 +		ath11k_wds_queue(ab, e, NSS_WIFI_WDS_MAP, ATH11K_WDS_WMI_NONE);
@@ -482,7 +490,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  void ath11k_peer_unmap_event(struct ath11k_base *ab, u16 peer_id)
  {
  	struct ath11k_peer *peer;
-@@ -111,6 +435,8 @@ void ath11k_peer_unmap_event(struct ath1
+@@ -111,6 +443,8 @@ void ath11k_peer_unmap_event(struct ath1
  	ath11k_dbg(ab, ATH11K_DBG_DP_HTT, "peer unmap vdev %d peer %pM id %d\n",
  		   peer->vdev_id, peer->addr, peer_id);
  
@@ -491,7 +499,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	list_del(&peer->list);
  	kfree(peer);
  	wake_up(&ab->peer_mapping_wq);
-@@ -263,6 +589,8 @@ void ath11k_peer_cleanup(struct ath11k *
+@@ -263,6 +597,8 @@ void ath11k_peer_cleanup(struct ath11k *
  
  	spin_unlock_bh(&ab->base_lock);
  	mutex_unlock(&ab->tbl_mtx_lock);
