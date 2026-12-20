@@ -1,0 +1,43 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: set the TID of a NULL queue frame before its
+ undecap
+
+ath11k_dp_rx_h_null_q_desc() sets rxcb->tid after ath11k_dp_rx_h_mpdu(),
+but the native Wi-Fi undecap that runs in it rebuilds the QoS Control
+field of a middle or last A-MSDU subframe from rxcb->tid. Such a
+subframe that comes before the REO queue of its TID is set up (mesh,
+raw mode, or any decap other than Ethernet) is passed up with the TID
+the buffer had before.
+
+Set the TID first, as the REO path does before its undecap.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/dp_rx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
+@@ -4368,17 +4368,19 @@ static int ath11k_dp_rx_h_null_q_desc(st
+ 	if (unlikely(!ath11k_dp_rx_check_nwifi_hdr_len_valid(ar->ab, desc, msdu)))
+ 		return -EINVAL;
+ 
+-	ath11k_dp_rx_h_ppdu(ar, desc, status);
+-
+-	if (ath11k_dp_rx_h_mpdu(ar, msdu, desc, status))
+-		return -EINVAL;
+-
+-	/* the REO queue number, as on the REO path */
++	/* the REO queue number, as on the REO path; the undecap of a middle
++	 * or last A-MSDU subframe rebuilds the QoS Control field from it
++	 */
+ 	if (ath11k_dp_rx_h_mpdu_start_qos_ctrl_valid(ar->ab, desc))
+ 		rxcb->tid = ath11k_dp_rx_h_mpdu_start_tid(ar->ab, desc);
+ 	else
+ 		rxcb->tid = HAL_DESC_REO_NON_QOS_TID;
+ 
++	ath11k_dp_rx_h_ppdu(ar, desc, status);
++
++	if (ath11k_dp_rx_h_mpdu(ar, msdu, desc, status))
++		return -EINVAL;
++
+ 	/* Please note that caller will having the access to msdu and completing
+ 	 * rx with mac80211. Need not worry about cleaning up amsdu_list.
+ 	 */
