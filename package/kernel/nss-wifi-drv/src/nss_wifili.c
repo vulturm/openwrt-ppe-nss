@@ -1322,6 +1322,8 @@ struct nss_wifili_vlan {
 	struct net_device *dev;
 	int if_num;
 	int pvap;
+	u32 type;
+	u16 peer_id;
 };
 
 #define NSS_WIFILI_VLAN_MAX	16
@@ -1342,8 +1344,7 @@ static void nss_wifili_vlan_release(struct nss_core *core, int i)
 
 	nss_wifili_vdev_msg(core, if_num, NSS_IF_CLOSE, NULL,
 			    sizeof(struct nss_if_close));
-	nss_wifili_node_free(core, if_num,
-			     NSS_DYNAMIC_INTERFACE_TYPE_WIFI_EXT_VDEV_VLAN);
+	nss_wifili_node_free(core, if_num, nss_wifili_vlan_tbl[i].type);
 }
 
 static void nss_wifili_vdev_release(struct nss_core *core, int i)
@@ -1868,14 +1869,14 @@ int nss_wifi_peer_authorize(int id, u16 peer_id, bool authorized)
 }
 EXPORT_SYMBOL_GPL(nss_wifi_peer_authorize);
 
-/* Give an AP_VLAN its own node under the vdev @pvap: configured onto the
- * parent and its radio, given the VLAN, and opened. Returns the node's
+/* Give an AP_VLAN its own node of @type under the vdev @pvap: configured onto
+ * the parent and its radio, then by @msg, and opened. Returns the node's
  * interface number; peers are moved onto it with nss_wifi_peer_vlan().
  */
-int nss_wifi_vlan_register(struct net_device *dev, int pvap, u16 vlan_id)
+static int nss_wifili_vlan_node(struct net_device *dev, int pvap, u32 type,
+				u16 peer_id, u32 msg, const void *m, size_t len)
 {
 	struct nss_wifi_ext_vdev_configure_if_msg cfg = {};
-	struct nss_wifi_ext_vdev_vlan_msg vm = { .vlan_id = vlan_id };
 	struct nss_if_open op = {};
 	struct nss_dynamic_interface_msg d = {};
 	struct nss_wifili_soc *soc = NULL;
@@ -1900,7 +1901,9 @@ int nss_wifi_vlan_register(struct net_device *dev, int pvap, u16 vlan_id)
 	for (i = 0; i < ARRAY_SIZE(nss_wifili_vlan_tbl); i++) {
 		if (nss_wifili_vlan_tbl[i].dev != dev)
 			continue;
-		if (nss_wifili_vlan_tbl[i].pvap == pvap)
+		if (nss_wifili_vlan_tbl[i].pvap == pvap &&
+		    nss_wifili_vlan_tbl[i].type == type &&
+		    nss_wifili_vlan_tbl[i].peer_id == peer_id)
 			return nss_wifili_vlan_tbl[i].if_num;
 		nss_wifili_vlan_release(core, i);
 	}
@@ -1912,7 +1915,7 @@ int nss_wifi_vlan_register(struct net_device *dev, int pvap, u16 vlan_id)
 
 	d.cm.interface = NSS_INTERFACE_DYNAMIC;
 	d.cm.type = NSS_DYNAMIC_INTERFACE_ALLOC_NODE;
-	d.msg.alloc_node.type = NSS_DYNAMIC_INTERFACE_TYPE_WIFI_EXT_VDEV_VLAN;
+	d.msg.alloc_node.type = type;
 	ret = nss_msg_send(core, &d, sizeof(d));
 	if (ret)
 		return ret;
@@ -1929,33 +1932,67 @@ int nss_wifi_vlan_register(struct net_device *dev, int pvap, u16 vlan_id)
 				  NSS_WIFI_EXT_VDEV_MSG_CONFIGURE_IF,
 				  &cfg, sizeof(cfg));
 	if (!ret)
-		ret = nss_wifili_vdev_msg(core, if_num,
-					  NSS_WIFI_EXT_VDEV_MSG_CONFIGURE_VLAN,
-					  &vm, sizeof(vm));
+		ret = nss_wifili_vdev_msg(core, if_num, msg, m, len);
 	if (!ret)
 		ret = nss_wifili_vdev_msg(core, if_num, NSS_IF_OPEN,
 					  &op, sizeof(op));
 	if (ret) {
-		nss_wifili_node_free(core, if_num,
-				     NSS_DYNAMIC_INTERFACE_TYPE_WIFI_EXT_VDEV_VLAN);
+		nss_wifili_node_free(core, if_num, type);
 		return ret;
 	}
 
 	nss_wifili_vlan_tbl[i].dev = dev;
 	nss_wifili_vlan_tbl[i].if_num = if_num;
 	nss_wifili_vlan_tbl[i].pvap = pvap;
+	nss_wifili_vlan_tbl[i].type = type;
+	nss_wifili_vlan_tbl[i].peer_id = peer_id;
 
 	dev_hold(dev);
 	WRITE_ONCE(nss_wifili_vdev_soc[if_num], soc);
 	rcu_assign_pointer(core->iface[if_num], dev);
 	set_bit(if_num, nss_wifili_vdev_on);
 
-	dev_info(core->dev, "%s: VLAN %u under interface %d is interface %d\n",
-		 netdev_name(dev), vlan_id, pvap, if_num);
+	return if_num;
+}
+
+int nss_wifi_vlan_register(struct net_device *dev, int pvap, u16 vlan_id)
+{
+	struct nss_wifi_ext_vdev_vlan_msg vm = { .vlan_id = vlan_id };
+	int if_num;
+
+	if_num = nss_wifili_vlan_node(dev, pvap,
+				      NSS_DYNAMIC_INTERFACE_TYPE_WIFI_EXT_VDEV_VLAN,
+				      0, NSS_WIFI_EXT_VDEV_MSG_CONFIGURE_VLAN,
+				      &vm, sizeof(vm));
+	if (if_num >= 0)
+		netdev_info(dev, "VLAN %u under interface %d is interface %d\n",
+			    vlan_id, pvap, if_num);
 
 	return if_num;
 }
 EXPORT_SYMBOL_GPL(nss_wifi_vlan_register);
+
+/* An AP_VLAN of one 4-address station: its node sends every frame to that
+ * station, whatever host behind it the frame is for.
+ */
+int nss_wifi_wds_vlan_register(struct net_device *dev, int pvap, u16 peer_id,
+			       const u8 *peer_mac)
+{
+	struct nss_wifi_ext_vdev_wds_msg wm = { .wds_peer_id = peer_id };
+	int if_num;
+
+	ether_addr_copy(wm.mac_addr, peer_mac);
+	if_num = nss_wifili_vlan_node(dev, pvap,
+				      NSS_DYNAMIC_INTERFACE_TYPE_WIFI_EXT_VDEV_WDS,
+				      peer_id, NSS_WIFI_EXT_VDEV_MSG_CONFIGURE_WDS,
+				      &wm, sizeof(wm));
+	if (if_num >= 0)
+		netdev_info(dev, "4-address peer %pM under interface %d is interface %d\n",
+			    peer_mac, pvap, if_num);
+
+	return if_num;
+}
+EXPORT_SYMBOL_GPL(nss_wifi_wds_vlan_register);
 
 void nss_wifi_vlan_unregister(int if_num)
 {

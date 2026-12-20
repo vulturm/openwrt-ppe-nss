@@ -243,6 +243,8 @@ int nss_wifi_peer_security(int soc, u16 peer_id, bool group, u32 cipher,
 			   const u8 *mic_key);
 int nss_wifi_peer_authorize(int soc, u16 peer_id, bool authorized);
 int nss_wifi_vlan_register(struct net_device *dev, int pvap, u16 vlan_id);
+int nss_wifi_wds_vlan_register(struct net_device *dev, int pvap, u16 peer_id,
+			       const u8 *peer_mac);
 void nss_wifi_vlan_unregister(int if_num);
 int nss_wifi_peer_vlan(int soc, u16 peer_id, int if_num, bool enable);
 int nss_flow_setup_block(struct net_device *dev, struct flow_block_offload *f);
@@ -331,6 +333,12 @@ static inline int nss_wifi_peer_authorize(int soc, u16 peer_id,
 
 static inline int nss_wifi_vlan_register(struct net_device *dev, int pvap,
 					 u16 vlan_id)
+{
+	return -ENODEV;
+}
+
+static inline int nss_wifi_wds_vlan_register(struct net_device *dev, int pvap,
+					     u16 peer_id, const u8 *peer_mac)
 {
 	return -ENODEV;
 }
