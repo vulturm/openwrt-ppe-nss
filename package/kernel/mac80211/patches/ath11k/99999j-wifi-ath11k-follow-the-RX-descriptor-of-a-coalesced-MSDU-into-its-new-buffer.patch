@@ -1,0 +1,45 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: follow the RX descriptor of a coalesced MSDU
+ into its new buffer
+
+ath11k_dp_rx_msdu_coalesce() grows the first buffer of an MSDU that
+spans several with pskb_expand_head(), which moves the head of the
+buffer, and with it the receive descriptor, into a new allocation and
+frees the old one. ath11k_dp_rx_process_msdu() and everything after it
+keep reading the descriptor at its old address: the end TLVs just
+copied there, the 802.11 header length, the PPDU and MPDU information.
+
+Point the MSDU's rx_desc at the descriptor in the new buffer, and read
+it from there.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/dp_rx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
+@@ -2041,10 +2041,14 @@ static int ath11k_dp_rx_msdu_coalesce(st
+ 	ath11k_dp_rx_desc_end_tlv_copy(ab, rxcb->rx_desc, ldesc);
+ 
+ 	space_extra = msdu_len - (buf_first_len + skb_tailroom(first));
+-	if (space_extra > 0 &&
+-	    (pskb_expand_head(first, 0, space_extra, GFP_ATOMIC) < 0)) {
+-		ath11k_dp_rx_free_msdu_bufs(msdu_list);
+-		return -ENOMEM;
++	if (space_extra > 0) {
++		if (pskb_expand_head(first, 0, space_extra, GFP_ATOMIC) < 0) {
++			ath11k_dp_rx_free_msdu_bufs(msdu_list);
++			return -ENOMEM;
++		}
++		/* The descriptor moved with the head of the buffer. */
++		rxcb->rx_desc = (struct hal_rx_desc *)(first->data -
++						       buf_first_hdr_len);
+ 	}
+ 
+ 	rem_len = msdu_len - buf_first_len;
+@@ -2958,6 +2962,7 @@ static int ath11k_dp_rx_process_msdu(str
+ 				    "failed to coalesce msdu rx buffer%d\n", ret);
+ 			goto free_out;
+ 		}
++		rx_desc = rxcb->rx_desc;
+ 	}
+ 
+ 	if (unlikely(!ath11k_dp_rx_check_nwifi_hdr_len_valid(ab, rx_desc, msdu))) {
