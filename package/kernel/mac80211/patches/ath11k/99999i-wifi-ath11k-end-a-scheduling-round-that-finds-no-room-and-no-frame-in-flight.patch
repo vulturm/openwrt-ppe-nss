@@ -1,0 +1,45 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: end a scheduling round that finds no room and
+ no frame in flight
+
+When the TCL ring or the MSDU idr is full, ath11k_mac_tx_push_txq()
+marks the AC starved for the next tx completion to restart, and when no
+frame is counted in flight on any radio it looks for room again, in a
+loop without bound, in softirq context with the queue lock held. The
+loop is meant for a frame another CPU has put on the ring but not yet
+counted. Anything else that leaves the ring or the idr full with nothing
+counted, a count that drifts or a ring the host does not produce to, is
+a hard lockup.
+
+Look once more, then end the round. The mark stays set, so the
+completion of a frame another CPU queued restarts the round, and
+otherwise the next wake does.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -10435,6 +10435,7 @@ static int ath11k_mac_tx_push_txq(struct
+ 	struct dp_tx_ring *tx_ring;
+ 	struct hal_srng *tcl_ring;
+ 	struct sk_buff *skb;
++	bool looked_again = false;
+ 	u32 ring_selector;
+ 	int num_free;
+ 	int ret;
+@@ -10469,8 +10470,14 @@ static int ath11k_mac_tx_push_txq(struct
+ 
+ 		if (num_free == 0 || !ath11k_dp_tx_idr_has_room(tx_ring)) {
+ 			spin_unlock_bh(&tx_ring->wake_tx_lock);
+-			if (ath11k_mac_mark_txq_starved(ar, txq->ac))
++			/* With no frame counted in flight, look once more for
++			 * the one another CPU is queueing: its completion reads
++			 * the mark. Anything else is left to the next wake.
++			 */
++			if (ath11k_mac_mark_txq_starved(ar, txq->ac) ||
++			    looked_again)
+ 				return -ENOSPC;
++			looked_again = true;
+ 			continue;
+ 		}
+ 
