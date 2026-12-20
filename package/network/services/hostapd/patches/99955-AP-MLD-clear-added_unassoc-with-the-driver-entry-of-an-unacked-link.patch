@@ -1,0 +1,32 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] AP MLD: clear added_unassoc with the driver entry of an
+ unacked link
+
+When the Association Response frame to a non-AP MLD is not
+acknowledged, ieee80211_ml_link_sta_assoc_cb() removes the driver
+station of each affiliated link that was accepted, but leaves
+added_unassoc as it is. A non-AP MLD that has meanwhile started over
+with an authentication on that link has a new unassociated driver
+station there, with added_unassoc set: the late TX status removes it,
+and the next association attempt sets a station the driver no longer
+has and is rejected with status 17 (AP unable to handle new STA).
+
+Clear the flag with the station, as handle_assoc_cb() does for the
+link that sent the response.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -11196,8 +11196,10 @@ static void ieee80211_ml_link_sta_assoc_
+ 		sta->flags &= ~WLAN_STA_ASSOC_REQ_OK;
+ 
+ 		/* The STA is added only in case of SUCCESS */
+-		if (link->status == WLAN_STATUS_SUCCESS)
++		if (link->status == WLAN_STATUS_SUCCESS) {
+ 			hostapd_drv_sta_remove(hapd, sta->addr);
++			sta->added_unassoc = 0;
++		}
+ 
+ 		return;
+ 	}
