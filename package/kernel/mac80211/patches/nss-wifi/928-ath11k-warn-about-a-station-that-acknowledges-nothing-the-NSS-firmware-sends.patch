@@ -1,0 +1,119 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] ath11k: warn about a station that acknowledges nothing the
+ NSS firmware sends
+
+When the sender's block-ack session to a peer falls out of sync with the
+receiver's, every A-MPDU fails and the firmware does not set up a new
+session by itself (ath10k-ct resets it for this reason, seen from an AP to
+a WDS station). The frames the NSS firmware sends never reach ath11k one by
+one, so watch its per-station counts instead: a station that is awake and
+acknowledges none of at least 64 frames over 10 s is logged once, and again
+when it acknowledges frames again. Nothing is reset yet.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -617,6 +617,10 @@ struct ath11k_sta {
+ 	u64 nss_tx_failed;
+ 	u64 nss_rx_packets;
+ 	u64 nss_rx_bytes;
++	/* frames sent with none acknowledged, ath11k_nss_peer_stats() */
++	u32 nss_unacked;
++	unsigned long nss_unacked_since;
++	bool nss_unacked_reported;
+ 	u64 rx_duration;
+ 	u64 tx_duration;
+ 	u32 tx_retries;
+--- a/drivers/net/wireless/ath/ath11k/dp.c
++++ b/drivers/net/wireless/ath/ath11k/dp.c
+@@ -1031,6 +1031,51 @@ static void ath11k_nss_link_desc_return(
+ 				      HAL_WBM_REL_BM_ACT_PUT_IN_IDLE);
+ }
+ 
++/* A station that acknowledges none of the frames sent to it for this long,
++ * while it is awake, has most likely lost the block-ack session the firmware
++ * still uses: the firmware does not set one up again by itself.
++ */
++#define ATH11K_NSS_UNACKED_FRAMES	64
++#define ATH11K_NSS_UNACKED_TIME		(10 * HZ)
++
++enum ath11k_nss_unacked_change {
++	ATH11K_NSS_UNACKED_NONE,
++	ATH11K_NSS_UNACKED_STUCK,
++	ATH11K_NSS_UNACKED_RECOVERED,
++};
++
++static enum ath11k_nss_unacked_change
++ath11k_nss_watch_unacked(struct ath11k_sta *arsta,
++			 const struct nss_wifi_peer_stats *st)
++{
++	if (st->tx_acked) {
++		bool was_stuck = arsta->nss_unacked_reported;
++
++		arsta->nss_unacked = 0;
++		arsta->nss_unacked_reported = false;
++		return was_stuck ? ATH11K_NSS_UNACKED_RECOVERED :
++				   ATH11K_NSS_UNACKED_NONE;
++	}
++
++	/* A sleeping station acknowledges nothing until it wakes up */
++	if (!st->tx_packets ||
++	    READ_ONCE(arsta->peer_ps_state) == WMI_PEER_PS_STATE_ON)
++		return ATH11K_NSS_UNACKED_NONE;
++
++	if (!arsta->nss_unacked)
++		arsta->nss_unacked_since = jiffies;
++	arsta->nss_unacked += st->tx_packets;
++
++	if (arsta->nss_unacked_reported ||
++	    arsta->nss_unacked < ATH11K_NSS_UNACKED_FRAMES ||
++	    time_before(jiffies, arsta->nss_unacked_since +
++				 ATH11K_NSS_UNACKED_TIME))
++		return ATH11K_NSS_UNACKED_NONE;
++
++	arsta->nss_unacked_reported = true;
++	return ATH11K_NSS_UNACKED_STUCK;
++}
++
+ /* Offloaded frames never reach mac80211, so the firmware's counts are the only
+  * record of a station's traffic. mac80211 takes an acknowledged frame as
+  * activity; without one, hostapd drops a busy station as inactive.
+@@ -1040,10 +1085,14 @@ static void ath11k_nss_peer_stats(void *
+ {
+ 	struct ieee80211_tx_info info = { .flags = IEEE80211_TX_STAT_ACK };
+ 	struct ieee80211_tx_status status = { .info = &info };
++	enum ath11k_nss_unacked_change unacked;
+ 	struct ath11k_base *ab = priv;
+ 	struct ath11k_peer *peer;
+ 	struct ath11k_sta *arsta;
++	unsigned int stuck_for;
+ 	struct ath11k *ar;
++	u32 unacked_frames;
++	u8 addr[ETH_ALEN];
+ 	bool mesh;
+ 
+ 	info.status.rates[0].idx = -1;
+@@ -1065,11 +1114,22 @@ static void ath11k_nss_peer_stats(void *
+ 	arsta->nss_rx_packets += st->rx_packets;
+ 	arsta->nss_rx_bytes += st->rx_bytes;
+ 
++	unacked = ath11k_nss_watch_unacked(arsta, st);
++	unacked_frames = arsta->nss_unacked;
++	stuck_for = jiffies_to_msecs(jiffies - arsta->nss_unacked_since) / 1000;
++	ether_addr_copy(addr, peer->addr);
++
+ 	status.sta = peer->sta;
+ 	ar = ab->pdevs[peer->pdev_idx].ar;
+ 	mesh = arsta->arvif->vif->type == NL80211_IFTYPE_MESH_POINT;
+ 	spin_unlock_bh(&ab->base_lock);
+ 
++	if (unacked == ATH11K_NSS_UNACKED_STUCK)
++		ath11k_warn(ab, "station %pM acknowledged none of the %u frames sent to it in %u s: its block-ack session may be stuck\n",
++			    addr, unacked_frames, stuck_for);
++	else if (unacked == ATH11K_NSS_UNACKED_RECOVERED)
++		ath11k_info(ab, "station %pM acknowledges frames again\n", addr);
++
+ 	/* The mesh path metric is built from the rates of reported frames,
+ 	 * which an aggregate count does not carry.
+ 	 */
