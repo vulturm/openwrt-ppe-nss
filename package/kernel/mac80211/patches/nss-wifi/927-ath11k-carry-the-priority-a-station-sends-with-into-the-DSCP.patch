@@ -1,0 +1,97 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] ath11k: carry the priority a station sends with into the DSCP
+
+A station can ask for the video or voice queue with the user priority of the
+802.11 header and leave the DSCP zero: macOS does. The firmware transmits by
+DSCP, so such a frame left a mesh uplink as best effort.
+
+With up_dscp set, give the unmarked UDP and ICMPv4 a station of an access
+point sends at UP 4 to 6 the DSCP RFC 8325 pairs with it. Off by default.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/dp_rx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
+@@ -10,6 +10,8 @@
+ #include <linux/ieee80211.h>
+ #include <linux/kernel.h>
+ #include <linux/skbuff.h>
++#include <net/dsfield.h>
++#include <net/inet_ecn.h>
+ #include "core.h"
+ #include "debug.h"
+ #include "debugfs_htt_stats.h"
+@@ -2959,6 +2961,65 @@ static bool ath11k_dp_rx_nss_vlan(struct
+ 	return !!vlan_dev;
+ }
+ 
++static bool ath11k_up_dscp;
++module_param_named(up_dscp, ath11k_up_dscp, bool, 0644);
++MODULE_PARM_DESC(up_dscp, "mark the unmarked UDP a station sends as video or voice (NSS offload)");
++
++/* A station can ask for the video or voice queue with the user priority alone
++ * and leave the DSCP zero, as Apple's do. Every hop past this one, a mesh
++ * uplink first, queues by DSCP, so write the one RFC 8325 pairs with it.
++ *
++ * The TID is the MPDU's and is written with its first MSDU only. UP 7 is
++ * network control, not a station's to ask for. TCP is left alone: the firmware
++ * forwards it past this point. The priority tells the bridge to keep the
++ * connection on the host, where each of its frames is marked.
++ */
++static void ath11k_dp_rx_nss_up_dscp(struct ath11k_base *ab,
++				     struct net_device *dev,
++				     struct sk_buff *msdu)
++{
++	struct hal_rx_desc *desc = (struct hal_rx_desc *)msdu->head;
++	struct ethhdr *ehdr = (struct ethhdr *)msdu->data;
++	void *l3 = msdu->data + ETH_HLEN;
++	struct ipv6hdr *ip6h = l3;
++	struct iphdr *iph = l3;
++	u8 tid, ds;
++
++	if (!READ_ONCE(ath11k_up_dscp) ||
++	    (dev->ieee80211_ptr->iftype != NL80211_IFTYPE_AP &&
++	     dev->ieee80211_ptr->iftype != NL80211_IFTYPE_AP_VLAN) ||
++	    !ath11k_dp_rx_h_msdu_end_first_msdu(ab, desc) ||
++	    !ath11k_dp_rx_h_mpdu_start_qos_ctrl_valid(ab, desc))
++		return;
++
++	tid = ath11k_dp_rx_h_mpdu_start_tid(ab, desc);
++	if (tid == 6)
++		ds = 46 << 2;	/* EF */
++	else if (tid == 4 || tid == 5)
++		ds = 34 << 2;	/* AF41 */
++	else
++		return;
++
++	if (ehdr->h_proto == cpu_to_be16(ETH_P_IP)) {
++		if (msdu->len < ETH_HLEN + sizeof(*iph) ||
++		    (iph->protocol != IPPROTO_UDP &&
++		     iph->protocol != IPPROTO_ICMP) ||
++		    ipv4_get_dsfield(iph) & ~INET_ECN_MASK)
++			return;
++		ipv4_change_dsfield(iph, INET_ECN_MASK, ds);
++	} else if (ehdr->h_proto == cpu_to_be16(ETH_P_IPV6)) {
++		if (msdu->len < ETH_HLEN + sizeof(*ip6h) ||
++		    ip6h->nexthdr != IPPROTO_UDP ||
++		    ipv6_get_dsfield(ip6h) & ~INET_ECN_MASK)
++			return;
++		ipv6_change_dsfield(ip6h, INET_ECN_MASK, ds);
++	} else {
++		return;
++	}
++
++	msdu->priority = 256 + tid;
++}
++
+ /* The NSS firmware hands up a frame the hardware did not decapsulate, such
+  * as a block ack request, on the same path as ethernet. It goes to mac80211
+  * as on the host's own receive path.
+@@ -2991,6 +3052,7 @@ bool ath11k_dp_rx_nss_80211(void *priv,
+ 		}
+ 		if (ehdr->h_proto == cpu_to_be16(ETH_P_PAE))
+ 			break;
++		ath11k_dp_rx_nss_up_dscp(priv, dev, msdu);
+ 		return ath11k_dp_rx_nss_vlan(dev, msdu, napi);
+ 	default:
+ 		return false;
