@@ -65,6 +65,7 @@ enum nss_br_why {
 	NSS_BR_PATH,		/* its directions use different ports */
 	NSS_BR_FULL,
 	NSS_BR_FIRMWARE,
+	NSS_BR_PRIO,		/* marked by the WLAN driver, frame by frame */
 	NSS_BR_DYING,
 	NSS_BR_IDLE_DROP,
 	NSS_BR_MOVED,
@@ -74,7 +75,7 @@ enum nss_br_why {
 
 static const char *const nss_br_why_name[] = {
 	"port", "vlan", "ct", "twice", "path", "full", "firmware",
-	"dying", "idle", "moved", "gone",
+	"prio", "dying", "idle", "moved", "gone",
 };
 
 struct nss_br_conn {
@@ -100,6 +101,7 @@ struct nss_br_conn {
 	bool gone;
 	struct list_head gone_node;
 	u32 priority;
+	u32 frames;		/* seen while learning */
 	u32 timeout;
 	unsigned long used;
 };
@@ -269,6 +271,19 @@ static bool nss_br_port_tag(const struct net_device *br,
 static bool nss_br_trace;
 module_param_named(br_trace, nss_br_trace, bool, 0644);
 MODULE_PARM_DESC(br_trace, "log why a bridged connection is refused a port");
+
+/* A call's first frames can go out before the station gives it a priority, and
+ * the firmware would then carry the rest unseen.
+ */
+static uint nss_br_udp_hold = 128;
+module_param_named(br_udp_hold, nss_br_udp_hold, uint, 0644);
+MODULE_PARM_DESC(br_udp_hold, "frames of a bridged UDP connection the host forwards first");
+
+/* The priority the WLAN driver leaves on a frame whose DSCP it wrote. */
+static bool nss_br_prio(const struct sk_buff *skb)
+{
+	return skb->priority >= 256 && skb->priority <= 263;
+}
 
 static int nss_br_ifnum(struct net_device *dev, u32 *mtu)
 {
@@ -471,6 +486,8 @@ static unsigned int nss_br_hook(void *priv, struct sk_buff *skb,
 		/* Not learned again when an end station moves. */
 		e->seen = 0;
 	}
+	if (why == NSS_BR_WHY_MAX && !compare && nss_br_prio(skb))
+		why = NSS_BR_PRIO;
 	if (why != NSS_BR_WHY_MAX) {
 		nss_br_why[why]++;
 		WRITE_ONCE(e->state, NSS_BR_SKIP);
@@ -490,8 +507,10 @@ static unsigned int nss_br_hook(void *priv, struct sk_buff *skb,
 	if (dir == IP_CT_DIR_ORIGINAL)
 		e->priority = min_t(u32, skb->priority, NSS_BR_MAX_PRIORITY);
 	e->seen |= BIT(dir);
+	e->frames++;
 	if (e->seen != (BIT(IP_CT_DIR_ORIGINAL) | BIT(IP_CT_DIR_REPLY)) ||
-	    tcp != TCP_CONNTRACK_ESTABLISHED)
+	    tcp != TCP_CONNTRACK_ESTABLISHED ||
+	    (proto == IPPROTO_UDP && e->frames < READ_ONCE(nss_br_udp_hold)))
 		goto out;
 
 	if (nss_br_path(e, IP_CT_DIR_ORIGINAL) &&
