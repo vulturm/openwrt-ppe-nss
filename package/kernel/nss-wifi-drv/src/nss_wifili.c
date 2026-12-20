@@ -2339,6 +2339,9 @@ enum nss_wifili_ext nss_wifili_vdev_ext(u32 if_num, struct net_device *dev,
 	u32 lo;
 	u16 hi;
 
+	if (skb_headroom(skb) < NSS_WIFI_VDEV_WDS_METADATA_END)
+		return NSS_WIFILI_EXT_UNKNOWN;
+
 	md = (const void *)(skb->head + NSS_WIFI_VDEV_PER_PACKET_METADATA_OFFSET);
 	if (md->pkt_type < ARRAY_SIZE(nss_wifili_ext_seen))
 		nss_wifili_ext_seen[md->pkt_type]++;
