@@ -26,6 +26,7 @@
 
 #include <linux/debugfs.h>
 #include <linux/dma-mapping.h>
+#include <linux/math64.h>
 #include <linux/netdevice.h>
 #include <linux/seq_file.h>
 #include <linux/slab.h>
@@ -95,8 +96,8 @@ struct nss_shaper_node_stats {
 	u32 qlen_packets;
 	u32 unused[4];
 	struct nss_shaper_stats_delta delta;
-	u32 codel_peak_dequeued_ms;
-	u32 codel_peak_dropped_ms;
+	u32 codel_sq_peak_dequeued_ms;	/* single queue only: stale with flows */
+	u32 codel_sq_peak_dropped_ms;
 	u32 fq_new_flow_cnt;		/* delta */
 	u32 fq_ecn_mark_cnt;		/* delta */
 	u32 fq_new_flows_len;
@@ -175,7 +176,6 @@ struct nss_shaper_totals {
 	u32 qlen_bytes;
 	u32 qlen_packets;
 	u32 flows;		/* queues holding packets */
-	u32 peak_sojourn_ms;	/* the longest wait since the last read */
 };
 
 /* An instance names its device by index, not by reference: the device can go
@@ -422,10 +422,19 @@ static void nss_shaper_sync(struct nss_core *core, struct nss_shaper *s)
 		t->qlen_bytes = st->qlen_bytes;
 		t->qlen_packets = st->qlen_packets;
 		t->flows = st->fq_new_flows_len + st->fq_old_flows_len;
-		t->peak_sojourn_ms = st->codel_peak_dequeued_ms;
 	}
 out:
 	kfree(m);
+}
+
+/* What a packet queued now waits to leave, at the rate: the firmware keeps a
+ * peak sojourn only without flows, and this shaper always has them.
+ */
+static u64 nss_shaper_backlog_ms(const struct nss_shaper *s)
+{
+	if (!s->cfg.rate)
+		return 0;
+	return div_u64((u64)s->tot.qlen_bytes * 8, s->cfg.rate);
 }
 
 static int nss_shaper_parse(char *line, struct nss_shaper_cfg *cfg,
@@ -591,9 +600,9 @@ static int nss_shaper_show(struct seq_file *sf, void *unused)
 			   t->dequeued_bytes, t->dequeued_packets,
 			   t->overlimit_drops, t->codel_drops, t->ecn_marks,
 			   t->new_flows);
-		seq_printf(sf, " backlog_bytes=%u backlog_pkts=%u active_flows=%u peak_sojourn_ms=%u\n",
+		seq_printf(sf, " backlog_bytes=%u backlog_pkts=%u active_flows=%u backlog_ms=%llu\n",
 			   t->qlen_bytes, t->qlen_packets, t->flows,
-			   t->peak_sojourn_ms);
+			   nss_shaper_backlog_ms(s));
 	}
 	return 0;
 }
