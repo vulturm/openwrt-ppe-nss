@@ -433,7 +433,7 @@ struct nss_core {
 	struct nss_log_entry *shadow;
 	u32 shadow_seen;
 	u32 shadow_held;
-	u32 shadow_fault;
+	bool shadow_stopped;
 	struct hrtimer shadow_timer;
 	spinlock_t shadow_lock;
 	struct nss_h2n_ring h2n[NSS_H2N_RINGS];
