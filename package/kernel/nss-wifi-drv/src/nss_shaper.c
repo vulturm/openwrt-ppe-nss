@@ -218,7 +218,10 @@ static int nss_shaper_tx(struct nss_core *core, struct nss_shaper_msg *m,
 	ret = nss_msg_transact(core, m, sizeof(m->cm) + payload, room);
 	if (!ret && type == NSS_IF_ISHAPER_CONFIG && m->msg.config.response_type)
 		ret = -EPROTO;
-	if (ret)
+	/* A stopped core has been reported, and autorate asks five times a
+	 * second until it runs again.
+	 */
+	if (ret && ret != -ENODEV)
 		dev_err(core->dev, "shaper on interface %d: message %u request %u: %d (response %u)\n",
 			if_num, type, m->msg.config.request_type, ret,
 			m->msg.config.response_type);
