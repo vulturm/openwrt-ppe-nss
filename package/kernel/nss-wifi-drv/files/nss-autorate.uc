@@ -31,12 +31,15 @@ const STATE_MS = 5000;
 const WINDOW_S = 60;
 const BLOAT_OF = 6, BLOAT_NEED = 3;	// of the last 6 probes, 3 late is a queue
 const DOWN_REFRACTORY_MS = 400;	// a cut needs a round trip to show
-const LOAD_UP = 0.75;		// the shaper is passing most of its rate
+const NARROWEST = 0.9;		// passing this much of its rate, the shaper is the bottleneck
 const LOAD_CUT = 0.3;		// below this the radio's queue is not ours
 const BEHIND = 0.92;		// the radio sends less than the shaper passes it
 const LOST_MS = 500;		// a probe this late counts as late, answered or not
 const SILENT_MS = 3000;		// no answer at all: the reflector, not the queue
-const STEP_UP = 0.01;		// of the PHY rate, per tick
+const STEP_UP = 0.01;		// of the PHY rate, per tick, below the knee at least
+const STEP_PROBE = 0.005;	// and past it
+const RECOVER = 0.2;		// of the way back to the knee, per tick
+const KNEE_SHY = 0.97;
 const CUT = 0.9;
 const BASE_FALL = 0.9, BASE_RISE = 0.001;	// baseline: fast down, drifts up
 const APPLY_DELTA = 0.02;
@@ -251,6 +254,7 @@ function scan() {
 				name, ifindex, eff: cfg.eff_init, applied: 0, phy: [], bytes: [],
 				achieved: 0, passed: 0, last_cut: 0, cuts: 0, raises: 0, rates: [],
 				refused: false,
+				knee: cfg.eff_init,	// where the queue forms, learned at each cut
 			};
 	for (let name in keys(devs))
 		if (!seen[name])
@@ -280,6 +284,15 @@ function apply(d, kbit) {
 
 let shaper = {};			// the last read, per device
 
+// kbit/s over the last n samples: what the radio sent, what the shaper passed it
+function rates(bytes, n) {
+	let a = bytes[max(0, length(bytes) - n)], b = bytes[length(bytes) - 1];
+	let ms = b[0] - a[0];
+	if (ms <= 0)
+		return [0, 0];
+	return [(b[1] - a[1]) * 8 / ms, b[2] >= a[2] ? (b[2] - a[2]) * 8 / ms : 0];
+}
+
 function tick_dev(d, t) {
 	let st = station(d.name);
 	if (!st?.tx_bitrate?.bitrate32)
@@ -290,28 +303,35 @@ function tick_dev(d, t) {
 	push(d.bytes, [t, st.tx_bytes64 ?? st.tx_bytes, shaper[d.name]?.deq_bytes ?? 0]);
 	if (length(d.bytes) > 6) shift(d.bytes);
 
-	// kbit/s over the last second: what the radio sent, what the shaper passed it
-	let phy = median(d.phy), b0 = d.bytes[0], b1 = d.bytes[length(d.bytes) - 1];
-	let ms = b1[0] - b0[0];
-	d.achieved = ms > 0 ? (b1[1] - b0[1]) * 8 / ms : 0;
-	d.passed = ms > 0 && b1[2] >= b0[2] ? (b1[2] - b0[2]) * 8 / ms : 0;
+	let phy = median(d.phy);
+	let second = rates(d.bytes, length(d.bytes)), last = rates(d.bytes, 3);
+	d.achieved = second[0];
+	d.passed = second[1];
 
 	let load = d.applied ? d.passed / d.applied : 0;
 	let alive = t - last_reply < SILENT_MS;
 
-	// The radio's queue grows exactly while the radio sends less than the
-	// shaper passes it. A late probe without that - the shaper already the
-	// narrowest point, or little traffic of ours - is the air being busy (the
-	// parent sending, a neighbour), which a lower rate would not shorten.
-	let late_ours = alive && bloated() && load >= LOAD_CUT && d.achieved < d.passed * BEHIND;
+	// The radio's queue grows while the radio sends less than the shaper
+	// passes it, and stands, with both the same, once the senders' windows
+	// are full: then the shaper passes less than its rate. A late probe with
+	// neither - the shaper the narrowest point, or little traffic of ours -
+	// is the air being busy (the parent sending, a neighbour), which a lower
+	// rate would not shorten.
+	let narrowest = d.applied && last[1] >= d.applied * NARROWEST;
+	let late_ours = alive && bloated() && load >= LOAD_CUT &&
+		(!narrowest || d.achieved < d.passed * BEHIND);
 	if (late_ours) {
 		if (t - d.last_cut >= DOWN_REFRACTORY_MS) {
-			d.eff = max(cfg.eff_min, min(d.eff, d.achieved / phy) * CUT);
+			// The newer rate as traffic starts, the older as it ends.
+			let at = min(d.eff, max(last[0], d.achieved) / phy);
+			d.knee = (d.knee + at) / 2;
+			d.eff = max(cfg.eff_min, at * CUT);
 			d.last_cut = t;
 			d.cuts++;
 		}
-	} else if (alive && !bloated() && load > LOAD_UP && d.eff < cfg.eff_max) {
-		d.eff = min(cfg.eff_max, d.eff + STEP_UP);
+	} else if (alive && !bloated() && narrowest && d.eff < cfg.eff_max) {
+		let gap = d.knee * KNEE_SHY - d.eff;
+		d.eff = min(cfg.eff_max, d.eff + (gap > 0 ? max(STEP_UP, gap * RECOVER) : STEP_PROBE));
 		d.raises++;
 	}
 
