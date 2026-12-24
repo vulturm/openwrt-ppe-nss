@@ -496,11 +496,12 @@ void nss_log_shadow_stop(struct nss_core *core)
 	nss_log_shadow_take(core);
 }
 
-static void nss_log_print(struct nss_core *core, struct seq_file *s, u32 count)
+static void nss_log_print(struct nss_core *core, struct seq_file *s, u32 from,
+			  u32 to)
 {
 	u32 i;
 
-	for (i = 0; i < count; i++) {
+	for (i = from; i < to; i++) {
 		struct nss_log_entry *e = &core->shadow[i];
 
 		if (e->cookie != NSS_LOG_COOKIE)
@@ -541,7 +542,7 @@ static void nss_log_walk(struct nss_core *core, struct seq_file *s)
 		seq_printf(s, "[%u lines arrived faster than they could be kept]\n",
 			   written - count);
 
-	nss_log_print(core, s, count);
+	nss_log_print(core, s, 0, count);
 }
 
 int nss_log_show_ring(struct nss_core *core, struct seq_file *s)
@@ -566,8 +567,13 @@ void nss_log_dump(struct nss_core *core, const char *why)
 }
 
 /* A core that has trapped can go on trapping, and fills the log with the same
- * lines until it is halted, so only what it said up to the fault is printed.
+ * lines before and after it reports the fault. The first trap and the last
+ * lines up to the report say what happened; a full log takes ten seconds on a
+ * serial console, which the restart would wait for.
  */
+#define NSS_LOG_FAULT_FIRST	32
+#define NSS_LOG_FAULT_LAST	96
+
 void nss_log_mark_fault(struct nss_core *core)
 {
 	nss_log_shadow_take(core);
@@ -578,8 +584,17 @@ void nss_log_mark_fault(struct nss_core *core)
 
 void nss_log_dump_fault(struct nss_core *core)
 {
+	u32 count = core->shadow_fault;
+	u32 last = 0;
+
 	dev_err(core->dev, "coredump: firmware log follows\n");
-	nss_log_print(core, NULL, core->shadow_fault);
+	if (count > NSS_LOG_FAULT_FIRST + NSS_LOG_FAULT_LAST) {
+		last = count - NSS_LOG_FAULT_LAST;
+		nss_log_print(core, NULL, 0, NSS_LOG_FAULT_FIRST);
+		dev_err(core->dev, "  [%u lines left out]\n",
+			last - NSS_LOG_FAULT_FIRST);
+	}
+	nss_log_print(core, NULL, last, count);
 }
 
 /* Hand the firmware empty buffers. It picks its own offset inside each one
