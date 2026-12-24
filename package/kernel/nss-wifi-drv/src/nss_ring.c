@@ -407,10 +407,9 @@ int nss_data_send(struct nss_core *core, struct sk_buff *skb, u32 if_num,
  * the beginning of it - the part that says what went wrong - has been
  * overwritten by the lines that follow it.
  *
- * So the host copies entries out as they appear, appending anything new to a
- * buffer big enough for a whole fault. A line is lost if it arrives faster
- * than the sampling or after the buffer is full, and the readout says how
- * many rather than hiding it.
+ * So the host copies entries out as they appear, into a ring big enough for a
+ * whole fault. The firmware also logs traps it recovers from, so the ring keeps
+ * the newest lines, and the readout says how many it does not have.
  */
 #define NSS_LOG_SHADOW_ENTRIES	1024
 /* How often the shadow samples the firmware's write index. A sample that
@@ -437,7 +436,7 @@ static void nss_log_shadow_take(struct nss_core *core)
 	guard(spinlock_irqsave)(&core->shadow_lock);
 
 	written = READ_ONCE(core->log->current_entry);
-	if (written == core->shadow_seen)
+	if (written == core->shadow_seen || core->shadow_stopped)
 		return;
 
 	/* Anything more than a ring behind is already gone. */
@@ -446,10 +445,7 @@ static void nss_log_shadow_take(struct nss_core *core)
 	for (i = first; i < written; i++) {
 		struct nss_log_entry *src = &core->log->log_ring_buffer[i % n];
 
-		if (core->shadow_held >= NSS_LOG_SHADOW_ENTRIES)
-			break;
-
-		core->shadow[core->shadow_held++] = *src;
+		core->shadow[core->shadow_held++ % NSS_LOG_SHADOW_ENTRIES] = *src;
 	}
 
 	core->shadow_seen = written;
@@ -484,6 +480,7 @@ void nss_log_shadow_start(struct nss_core *core)
 	scoped_guard(spinlock_irqsave, &core->shadow_lock) {
 		core->shadow_seen = 0;
 		core->shadow_held = 0;
+		core->shadow_stopped = false;
 	}
 
 	hrtimer_start(&core->shadow_timer, us_to_ktime(nss_log_poll_us),
@@ -496,23 +493,38 @@ void nss_log_shadow_stop(struct nss_core *core)
 	nss_log_shadow_take(core);
 }
 
-static void nss_log_print(struct nss_core *core, struct seq_file *s, u32 from,
-			  u32 to)
+/* False once newer lines have taken the place of this one. */
+static bool nss_log_line(struct nss_core *core, u32 i, struct nss_log_entry *e)
 {
-	u32 i;
+	guard(spinlock_irqsave)(&core->shadow_lock);
 
-	for (i = from; i < to; i++) {
-		struct nss_log_entry *e = &core->shadow[i];
+	if (core->shadow_held - i > NSS_LOG_SHADOW_ENTRIES)
+		return false;
 
-		if (e->cookie != NSS_LOG_COOKIE)
+	*e = core->shadow[i % NSS_LOG_SHADOW_ENTRIES];
+
+	return e->cookie == NSS_LOG_COOKIE;
+}
+
+/* Print the newest lines, oldest first. */
+static void nss_log_print(struct nss_core *core, struct seq_file *s, u32 lines)
+{
+	struct nss_log_entry e;
+	u32 i, end;
+
+	scoped_guard(spinlock_irqsave, &core->shadow_lock)
+		end = core->shadow_held;
+
+	for (i = end - min(end, lines); i < end; i++) {
+		if (!nss_log_line(core, i, &e))
 			continue;
 
 		if (s)
-			seq_printf(s, "[%llu] %.*s\n", e->sequence_num,
-				   NSS_LOG_LINE_WIDTH, e->message);
+			seq_printf(s, "[%llu] %.*s\n", e.sequence_num,
+				   NSS_LOG_LINE_WIDTH, e.message);
 		else
-			dev_err(core->dev, "  fw[%llu] %.*s\n", e->sequence_num,
-				NSS_LOG_LINE_WIDTH, e->message);
+			dev_err(core->dev, "  fw[%llu] %.*s\n", e.sequence_num,
+				NSS_LOG_LINE_WIDTH, e.message);
 
 		cond_resched();
 	}
@@ -537,12 +549,11 @@ static void nss_log_walk(struct nss_core *core, struct seq_file *s)
 
 	written = READ_ONCE(core->log->current_entry);
 	scoped_guard(spinlock_irqsave, &core->shadow_lock)
-		count = core->shadow_held;
+		count = min(core->shadow_held, NSS_LOG_SHADOW_ENTRIES);
 	if (written > count && s)
-		seq_printf(s, "[%u lines arrived faster than they could be kept]\n",
-			   written - count);
+		seq_printf(s, "[%u lines not kept]\n", written - count);
 
-	nss_log_print(core, s, 0, count);
+	nss_log_print(core, s, NSS_LOG_SHADOW_ENTRIES);
 }
 
 int nss_log_show_ring(struct nss_core *core, struct seq_file *s)
@@ -566,35 +577,26 @@ void nss_log_dump(struct nss_core *core, const char *why)
 	nss_log_walk(core, NULL);
 }
 
-/* A core that has trapped can go on trapping, and fills the log with the same
- * lines before and after it reports the fault. The first trap and the last
- * lines up to the report say what happened; a full log takes ten seconds on a
- * serial console, which the restart would wait for.
+/* Lines on the console after a fault: a full log takes ten seconds on a serial
+ * one, which the restart would wait for.
  */
-#define NSS_LOG_FAULT_FIRST	32
-#define NSS_LOG_FAULT_LAST	96
+#define NSS_LOG_FAULT_LINES	128
 
+/* A core that has trapped can go on trapping, and what it writes then would
+ * push out the lines that say what happened.
+ */
 void nss_log_mark_fault(struct nss_core *core)
 {
 	nss_log_shadow_take(core);
 
 	guard(spinlock_irqsave)(&core->shadow_lock);
-	core->shadow_fault = core->shadow_held;
+	core->shadow_stopped = true;
 }
 
 void nss_log_dump_fault(struct nss_core *core)
 {
-	u32 count = core->shadow_fault;
-	u32 last = 0;
-
 	dev_err(core->dev, "coredump: firmware log follows\n");
-	if (count > NSS_LOG_FAULT_FIRST + NSS_LOG_FAULT_LAST) {
-		last = count - NSS_LOG_FAULT_LAST;
-		nss_log_print(core, NULL, 0, NSS_LOG_FAULT_FIRST);
-		dev_err(core->dev, "  [%u lines left out]\n",
-			last - NSS_LOG_FAULT_FIRST);
-	}
-	nss_log_print(core, NULL, last, count);
+	nss_log_print(core, NULL, NSS_LOG_FAULT_LINES);
 }
 
 /* Hand the firmware empty buffers. It picks its own offset inside each one
