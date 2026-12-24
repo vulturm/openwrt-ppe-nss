@@ -1157,6 +1157,7 @@ void nss_core_stop(struct nss_core *core)
 void nss_core_fault(struct nss_core *core)
 {
 	core->running = false;
+	nss_log_mark_fault(core);
 	qca_edma_cpu_queues_to_host(core->conduit);
 	WRITE_ONCE(core->faulted, true);
 	queue_work(system_dfl_wq, &core->restart);
@@ -1218,13 +1219,11 @@ static void nss_core_restart(struct work_struct *work)
 		 */
 		smp_store_release(&core->faulted, false);
 
-		/* Under the lock, because the halt frees the log. */
-		if (core->log_wanted) {
-			core->log_wanted = false;
-			scoped_guard(mutex, &core->lock)
-				if (core->loaded)
-					nss_log_dump(core, "coredump");
-		}
+		/* Without the lock, which the halt that the reset leads to
+		 * takes. The lines stay until the core boots again, which is
+		 * this work's to do as well.
+		 */
+		nss_log_dump_fault(core);
 
 		if (reset)
 			return;

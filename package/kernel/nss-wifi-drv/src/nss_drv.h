@@ -406,7 +406,6 @@ struct nss_core {
 	/* Wi-Fi was started on this core, so a restart starts it again. */
 	bool wifi_on;
 	bool faulted;
-	bool log_wanted;
 	u32 faults;
 	unsigned long fault_window;
 	struct work_struct restart;
@@ -434,6 +433,7 @@ struct nss_core {
 	struct nss_log_entry *shadow;
 	u32 shadow_seen;
 	u32 shadow_held;
+	u32 shadow_fault;
 	struct hrtimer shadow_timer;
 	spinlock_t shadow_lock;
 	struct nss_h2n_ring h2n[NSS_H2N_RINGS];
@@ -644,6 +644,8 @@ int nss_mc_init(void);
 void nss_mc_exit(void);
 int nss_log_show_ring(struct nss_core *core, struct seq_file *s);
 void nss_log_dump(struct nss_core *core, const char *why);
+void nss_log_mark_fault(struct nss_core *core);
+void nss_log_dump_fault(struct nss_core *core);
 int nss_log_shadow_init(struct nss_core *core);
 void nss_log_shadow_start(struct nss_core *core);
 void nss_log_shadow_stop(struct nss_core *core);

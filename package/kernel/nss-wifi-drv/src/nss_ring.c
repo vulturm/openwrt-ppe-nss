@@ -496,29 +496,9 @@ void nss_log_shadow_stop(struct nss_core *core)
 	nss_log_shadow_take(core);
 }
 
-/* Walk what the firmware has been saying, oldest first.
- *
- * The write position is a free-running count of lines ever written, not an
- * index, so how many are valid follows from it rather than from the ring
- * being full. The host zeroed the block, so a slot whose cookie does not read
- * back as NSS_LOG_COOKIE has not been written and is skipped.
- */
-static void nss_log_walk(struct nss_core *core, struct seq_file *s)
+static void nss_log_print(struct nss_core *core, struct seq_file *s, u32 count)
 {
-	u32 n = core->log_entries;
-	u32 written, count, i;
-
-	if (!core->log || !n)
-		return;
-
-	nss_log_shadow_take(core);
-
-	written = READ_ONCE(core->log->current_entry);
-	scoped_guard(spinlock_irqsave, &core->shadow_lock)
-		count = core->shadow_held;
-	if (written > count && s)
-		seq_printf(s, "[%u lines arrived faster than they could be kept]\n",
-			   written - count);
+	u32 i;
 
 	for (i = 0; i < count; i++) {
 		struct nss_log_entry *e = &core->shadow[i];
@@ -535,6 +515,33 @@ static void nss_log_walk(struct nss_core *core, struct seq_file *s)
 
 		cond_resched();
 	}
+}
+
+/* Walk what the firmware has been saying, oldest first.
+ *
+ * The write position is a free-running count of lines ever written, not an
+ * index, so how many are valid follows from it rather than from the ring
+ * being full. The host zeroed the block, so a slot whose cookie does not read
+ * back as NSS_LOG_COOKIE has not been written and is skipped.
+ */
+static void nss_log_walk(struct nss_core *core, struct seq_file *s)
+{
+	u32 n = core->log_entries;
+	u32 written, count;
+
+	if (!core->log || !n)
+		return;
+
+	nss_log_shadow_take(core);
+
+	written = READ_ONCE(core->log->current_entry);
+	scoped_guard(spinlock_irqsave, &core->shadow_lock)
+		count = core->shadow_held;
+	if (written > count && s)
+		seq_printf(s, "[%u lines arrived faster than they could be kept]\n",
+			   written - count);
+
+	nss_log_print(core, s, count);
 }
 
 int nss_log_show_ring(struct nss_core *core, struct seq_file *s)
@@ -556,6 +563,23 @@ void nss_log_dump(struct nss_core *core, const char *why)
 {
 	dev_err(core->dev, "%s: firmware log follows\n", why);
 	nss_log_walk(core, NULL);
+}
+
+/* A core that has trapped can go on trapping, and fills the log with the same
+ * lines until it is halted, so only what it said up to the fault is printed.
+ */
+void nss_log_mark_fault(struct nss_core *core)
+{
+	nss_log_shadow_take(core);
+
+	guard(spinlock_irqsave)(&core->shadow_lock);
+	core->shadow_fault = core->shadow_held;
+}
+
+void nss_log_dump_fault(struct nss_core *core)
+{
+	dev_err(core->dev, "coredump: firmware log follows\n");
+	nss_log_print(core, NULL, core->shadow_fault);
 }
 
 /* Hand the firmware empty buffers. It picks its own offset inside each one
@@ -915,12 +939,11 @@ static int nss_poll_coredump(struct napi_struct *napi, int budget)
 	struct nss_irq_ctx *ctx = container_of(napi, struct nss_irq_ctx, napi);
 	struct nss_core *core = ctx->core;
 
-	/* The log is printed by the restart work: a thousand lines on a serial
-	 * console take ten seconds, for which the dead core would be written
-	 * to as if it ran, and the WLAN driver would not be told.
+	/* The restart work prints the log: on a serial console that takes a
+	 * second or more, for which the dead core would be written to as if
+	 * it ran, and the WLAN driver would not be told.
 	 */
 	dev_err(core->dev, "core %u has crashed\n", core->id);
-	core->log_wanted = true;
 	nss_core_fault(core);
 
 	napi_complete(napi);
