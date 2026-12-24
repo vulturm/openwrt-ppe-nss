@@ -20,7 +20,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
 --- a/drivers/net/wireless/ath/ath11k/dp_tx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_tx.c
-@@ -662,6 +662,12 @@ void ath11k_dp_tx_update_txcompl(struct
+@@ -685,6 +685,12 @@ void ath11k_dp_tx_update_txcompl(struct
  			ath11k_mac_he_ru_tones_to_nl80211_he_ru_alloc(ru_tones);
  	}
  
@@ -35,11 +35,11 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -10721,6 +10721,7 @@ static int __ath11k_mac_register(struct
+@@ -10888,6 +10888,7 @@ static int __ath11k_mac_register(struct
  	ar->hw->sta_data_size = sizeof(struct ath11k_sta);
  
  	wiphy_ext_feature_set(ar->hw->wiphy, NL80211_EXT_FEATURE_CQM_RSSI_LIST);
 +	wiphy_ext_feature_set(ar->hw->wiphy, NL80211_EXT_FEATURE_AQL);
  	wiphy_ext_feature_set(ar->hw->wiphy, NL80211_EXT_FEATURE_STA_TX_PWR);
- 	wiphy_ext_feature_set(ar->hw->wiphy,
- 			      NL80211_EXT_FEATURE_CAN_REPLACE_PTK0);
+ 	/* In raw mode mac80211 assigns the PN, which the hardware must not
+ 	 * encrypt with a newer key

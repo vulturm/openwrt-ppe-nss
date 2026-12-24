@@ -94,7 +94,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 ---
 --- a/drivers/net/wireless/ath/ath11k/ahb.c
 +++ b/drivers/net/wireless/ath/ath11k/ahb.c
-@@ -1343,15 +1343,20 @@ err_core_free:
+@@ -1492,15 +1492,20 @@ err_core_free:
  static void ath11k_ahb_remove_prepare(struct ath11k_base *ab)
  {
  	unsigned long left;
@@ -119,7 +119,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  }
 --- a/drivers/net/wireless/ath/ath11k/core.c
 +++ b/drivers/net/wireless/ath/ath11k/core.c
-@@ -2592,6 +2592,158 @@ static void ath11k_update_11d(struct work_struct *work)
+@@ -2603,6 +2603,158 @@ static void ath11k_update_11d(struct wo
  	}
  }
  
@@ -278,7 +278,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  void ath11k_core_pre_reconfigure_recovery(struct ath11k_base *ab)
  {
  	struct ath11k *ar;
-@@ -2638,8 +2790,6 @@ void ath11k_core_pre_reconfigure_recovery(struct ath11k_base *ab)
+@@ -2649,8 +2801,6 @@ void ath11k_core_pre_reconfigure_recove
  	for (i = 0; i < ARRAY_SIZE(ab->wmi_ab.wmi); i++)
  		wake_up(&ab->wmi_ab.wmi[i].tx_ce_desc_wq);
  	wake_up(&ab->peer_mapping_wq);
@@ -286,8 +286,8 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 -	reinit_completion(&ab->driver_recovery);
  }
  
- static void ath11k_core_post_reconfigure_recovery(struct ath11k_base *ab)
-@@ -2651,11 +2801,17 @@ static void ath11k_core_post_reconfigure_recovery(struct ath11k_base *ab)
+ /**
+@@ -2732,11 +2882,17 @@ static void ath11k_core_post_reconfigur
  	for (i = 0; i < ab->num_radios; i++) {
  		pdev = &ab->pdevs[i];
  		ar = pdev->ar;
@@ -306,7 +306,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  		switch (ar->state) {
  		case ATH11K_STATE_ON:
  			ar->state = ATH11K_STATE_RESTARTING;
-@@ -2663,14 +2819,34 @@ static void ath11k_core_post_reconfigure_recovery(struct ath11k_base *ab)
+@@ -2744,14 +2900,34 @@ static void ath11k_core_post_reconfigur
  			ieee80211_restart_hw(ar->hw);
  			break;
  		case ATH11K_STATE_OFF:
@@ -342,7 +342,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  			fallthrough;
  		case ATH11K_STATE_WEDGED:
  			ath11k_warn(ab,
-@@ -2684,12 +2860,12 @@ static void ath11k_core_post_reconfigure_recovery(struct ath11k_base *ab)
+@@ -2765,12 +2941,12 @@ static void ath11k_core_post_reconfigur
  
  		mutex_unlock(&ar->conf_mutex);
  	}
@@ -356,7 +356,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	int ret;
  
  	/* The NSS firmware driver asked for a stop after this recovery was
-@@ -2701,13 +2877,21 @@ static void ath11k_core_restart(struct work_struct *work)
+@@ -2782,13 +2958,21 @@ static void ath11k_core_restart(struct 
  	if (READ_ONCE(ab->nss_stop))
  		return;
  
@@ -378,7 +378,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  
  	complete(&ab->restart_completed);
  }
-@@ -2765,6 +2949,8 @@ static void ath11k_core_reset(struct work_struct *work)
+@@ -2846,6 +3030,8 @@ static void ath11k_core_reset(struct wo
  	atomic_set(&ab->recovery_count, 0);
  
  	ath11k_coredump_collect(ab);
@@ -387,7 +387,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  
  	/* Stop the host side as a firmware crash does on QMI server exit. The
  	 * radios are restarted by ath11k_core_restart() once the firmware is
-@@ -2984,7 +3170,8 @@ struct ath11k_base *ath11k_core_alloc(struct device *dev, size_t priv_size,
+@@ -3065,7 +3251,8 @@ struct ath11k_base *ath11k_core_alloc(s
  	if (!ab)
  		return NULL;
  
@@ -410,7 +410,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  #define ATH11K_RESET_MAX_FAIL_COUNT_FIRST 3
  #define ATH11K_RESET_MAX_FAIL_COUNT_FINAL 5
  #define ATH11K_RESET_FAIL_TIMEOUT_HZ (20 * HZ)
-@@ -720,6 +724,16 @@ struct ath11k {
+@@ -761,6 +765,16 @@ struct ath11k {
  	u8 mac_addr[ETH_ALEN];
  	struct ath11k_he ar_he;
  	enum ath11k_state state;
@@ -427,7 +427,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	bool supports_6ghz;
  	struct {
  		struct completion started;
-@@ -1111,7 +1125,18 @@ struct ath11k_base {
+@@ -1161,7 +1175,18 @@ struct ath11k_base {
  	struct ath11k_soc_dp_stats soc_stats;
  
  	unsigned long dev_flags;
@@ -447,7 +447,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	struct workqueue_struct *workqueue;
  	struct work_struct restart_work;
  	struct work_struct update_11d_work;
-@@ -1377,6 +1402,11 @@ void ath11k_core_free_bdf(struct ath11k_base *ab, struct ath11k_board_data *bd);
+@@ -1427,6 +1452,11 @@ void ath11k_core_free_bdf(struct ath11k
  int ath11k_core_check_dt(struct ath11k_base *ath11k);
  int ath11k_core_check_smbios(struct ath11k_base *ab);
  void ath11k_core_halt(struct ath11k *ar);
@@ -461,10 +461,10 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  int ath11k_core_suspend(struct ath11k_base *ab);
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -7138,11 +7138,40 @@ static int ath11k_mac_config_mon_status_default(struct ath11k *ar, bool enable)
- 	return ret;
- }
- 
+@@ -7230,12 +7230,40 @@ void ath11k_mac_sta_report_txrate(struc
+ static bool ath11k_peer_ps_state = true;
+ module_param_named(peer_ps_state, ath11k_peer_ps_state, bool, 0644);
+ MODULE_PARM_DESC(peer_ps_state, "Track the power save state of every station from the start (debugfs ps_state_enable)");
 +/*
 + * A crash recovery restarts mac80211 once the firmware is back, but a radio
 + * whose restart was superseded by a crash is restarted while the firmware is
@@ -491,7 +491,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 +
 +	return back;
 +}
-+
+ 
  static int ath11k_mac_op_start(struct ieee80211_hw *hw)
  {
  	struct ath11k *ar = hw->priv;
@@ -502,7 +502,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	int ret;
  
  	if (ath11k_ftm_mode) {
-@@ -7151,16 +7180,52 @@ static int ath11k_mac_op_start(struct ieee80211_hw *hw)
+@@ -7244,16 +7272,52 @@ static int ath11k_mac_op_start(struct i
  	}
  
  	ath11k_mac_drain_tx(ar);
@@ -556,7 +556,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	case ATH11K_STATE_WEDGED:
  	case ATH11K_STATE_ON:
  	case ATH11K_STATE_FTM:
-@@ -7267,10 +7332,31 @@ static int ath11k_mac_op_start(struct ieee80211_hw *hw)
+@@ -7379,10 +7443,31 @@ static int ath11k_mac_op_start(struct i
  	return 0;
  
  err:
@@ -590,7 +590,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  }
  
  static void ath11k_mac_op_stop(struct ieee80211_hw *hw, bool suspend)
-@@ -7289,7 +7375,11 @@ static void ath11k_mac_op_stop(struct ieee80211_hw *hw, bool suspend)
+@@ -7401,7 +7486,11 @@ static void ath11k_mac_op_stop(struct i
  			   ret);
  
  	clear_bit(ATH11K_CAC_RUNNING, &ar->dev_flags);
@@ -602,7 +602,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	mutex_unlock(&ar->conf_mutex);
  
  	cancel_delayed_work_sync(&ar->scan.timeout);
-@@ -9928,16 +10018,29 @@ ath11k_mac_op_reconfig_complete(struct ieee80211_hw *hw,
+@@ -10055,16 +10144,29 @@ ath11k_mac_op_reconfig_complete(struct 
  	struct ath11k_base *ab = ar->ab;
  	int recovery_count;
  	struct ath11k_vif *arvif;
@@ -636,7 +636,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  		if (ar->ab->hw_params.current_cc_support &&
 --- a/drivers/net/wireless/ath/ath11k/pci.c
 +++ b/drivers/net/wireless/ath/ath11k/pci.c
-@@ -1208,6 +1208,7 @@ static void ath11k_pci_remove(struct pci_dev *pdev)
+@@ -1208,6 +1208,7 @@ static void ath11k_pci_remove(struct pc
  	}
  
  	set_bit(ATH11K_FLAG_UNREGISTERING, &ab->dev_flags);
@@ -644,7 +644,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  
  	cancel_work_sync(&ab->reset_work);
  	cancel_work_sync(&ab->dump_work);
-@@ -1236,6 +1237,7 @@ static void ath11k_pci_shutdown(struct pci_dev *pdev)
+@@ -1236,6 +1237,7 @@ static void ath11k_pci_shutdown(struct 
  	spin_lock_bh(&ab->base_lock);
  	set_bit(ATH11K_FLAG_UNREGISTERING, &ab->dev_flags);
  	spin_unlock_bh(&ab->base_lock);
@@ -654,7 +654,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	cancel_work_sync(&ab->dump_work);
 --- a/drivers/net/wireless/ath/ath11k/qmi.c
 +++ b/drivers/net/wireless/ath/ath11k/qmi.c
-@@ -3294,6 +3294,9 @@ static void ath11k_qmi_driver_event_work(struct work_struct *work)
+@@ -3400,6 +3400,9 @@ static void ath11k_qmi_driver_event_wor
  				set_bit(ATH11K_FLAG_QMI_FAIL, &ab->dev_flags);
  			break;
  		case ATH11K_QMI_EVENT_SERVER_EXIT:
@@ -664,7 +664,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  			set_bit(ATH11K_FLAG_CRASH_FLUSH, &ab->dev_flags);
  			set_bit(ATH11K_FLAG_RECOVERY, &ab->dev_flags);
  
-@@ -3325,6 +3328,7 @@ static void ath11k_qmi_driver_event_work(struct work_struct *work)
+@@ -3431,6 +3434,7 @@ static void ath11k_qmi_driver_event_wor
  			if (test_bit(ATH11K_FLAG_REGISTERED, &ab->dev_flags)) {
  				if (ab->is_reset)
  					ath11k_hal_dump_srng_stats(ab);
@@ -674,7 +674,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  			}
 --- a/drivers/net/wireless/ath/ath11k/wmi.c
 +++ b/drivers/net/wireless/ath/ath11k/wmi.c
-@@ -319,8 +319,14 @@ static int ath11k_wmi_cmd_try_send(struct ath11k_pdev_wmi *wmi, struct sk_buff *
+@@ -322,8 +322,14 @@ static int ath11k_wmi_cmd_try_send(stru
  	return ath11k_wmi_cmd_send_nowait(wmi, skb, cmd_id);
  }
  
@@ -691,7 +691,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  {
  	struct ath11k_wmi_base *wmi_ab = wmi->wmi_ab;
  	int ret = -EOPNOTSUPP;
-@@ -360,6 +366,25 @@ int ath11k_wmi_cmd_send(struct ath11k_pdev_wmi *wmi, struct sk_buff *skb,
+@@ -363,6 +369,25 @@ int ath11k_wmi_cmd_send(struct ath11k_p
  	return ret;
  }
  
@@ -717,7 +717,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  static int ath11k_pull_svc_ready_ext(struct ath11k_pdev_wmi *wmi_handle,
  				     const void *ptr,
  				     struct ath11k_service_ext_param *param)
-@@ -4493,7 +4518,7 @@ static int ath11k_init_cmd_send(struct ath11k_pdev_wmi *wmi,
+@@ -4589,7 +4614,7 @@ static int ath11k_init_cmd_send(struct 
  		}
  	}
  
@@ -726,7 +726,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	if (ret) {
  		ath11k_warn(ab, "failed to send WMI_INIT_CMDID\n");
  		dev_kfree_skb(skb);
-@@ -4587,7 +4612,8 @@ int ath11k_wmi_set_hw_mode(struct ath11k_base *ab,
+@@ -4687,7 +4712,8 @@ int ath11k_wmi_set_hw_mode(struct ath11
  	cmd->pdev_id = WMI_PDEV_ID_SOC;
  	cmd->hw_mode_index = mode;
  
@@ -736,7 +736,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	if (ret) {
  		ath11k_warn(ab, "failed to send WMI_PDEV_SET_HW_MODE_CMDID\n");
  		dev_kfree_skb(skb);
-@@ -4737,8 +4763,9 @@ int ath11k_wmi_pdev_dma_ring_cfg(struct ath11k *ar,
+@@ -4843,8 +4869,9 @@ int ath11k_wmi_pdev_dma_ring_cfg(struct
  	cmd->num_resp_per_event	= param->num_resp_per_event;
  	cmd->event_timeout_ms	= param->event_timeout_ms;
  

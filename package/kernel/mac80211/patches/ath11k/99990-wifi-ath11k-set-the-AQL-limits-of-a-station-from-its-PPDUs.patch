@@ -33,7 +33,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 ---
 --- a/drivers/net/wireless/ath/ath11k/core.h
 +++ b/drivers/net/wireless/ath/ath11k/core.h
-@@ -539,6 +539,38 @@ struct ath11k_per_ppdu_tx_stats {
+@@ -548,6 +548,38 @@ struct ath11k_per_ppdu_tx_stats {
  DECLARE_EWMA(avg_rssi, 10, 8)
  /* a bitrate in 100 kbit/s, over about the last 16 PPDUs */
  DECLARE_EWMA(txrate, 4, 16)
@@ -72,8 +72,8 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  
  struct ath11k_per_peer_cfr_capture {
  	enum ath11k_cfr_capture_method cfr_method;
-@@ -561,6 +593,7 @@ struct ath11k_sta {
- 	struct work_struct set_4addr_wk;
+@@ -569,6 +601,7 @@ struct ath11k_sta {
+ 	struct work_struct update_wk;
  	struct rate_info txrate;
  	u32 peer_nss;
 +	struct ath11k_sta_aql aql[IEEE80211_NUM_ACS];
@@ -82,7 +82,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	struct ewma_txrate txrate_avg;
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
-@@ -1399,6 +1399,112 @@ int ath11k_dp_htt_tlv_iter(struct ath11k
+@@ -1399,6 +1399,112 @@ int ath11k_dp_htt_tlv_iter(struct ath11
  	return 0;
  }
  
@@ -195,7 +195,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  static void
  ath11k_update_per_peer_tx_stats(struct ath11k *ar,
  				struct htt_ppdu_stats *ppdu_stats, u8 user)
-@@ -1418,6 +1524,9 @@ ath11k_update_per_peer_tx_stats(struct a
+@@ -1418,6 +1524,9 @@ ath11k_update_per_peer_tx_stats(struct 
  	u32 tx_duration = 0;
  	u8 tid = HTT_PPDU_STATS_NON_QOS_TID;
  	u8 airtime_tid;
@@ -234,7 +234,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	 */
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -10253,6 +10253,7 @@ static int ath11k_mac_tx_push_txq(struct
+@@ -10423,6 +10423,7 @@ static int ath11k_mac_tx_push_txq(struc
  		.sta = txq->sta,
  	};
  	struct ieee80211_hw *hw = ar->hw;
@@ -242,7 +242,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	struct dp_tx_ring *tx_ring;
  	struct hal_srng *tcl_ring;
  	struct sk_buff *skb;
-@@ -10261,6 +10262,11 @@ static int ath11k_mac_tx_push_txq(struct
+@@ -10431,6 +10432,11 @@ static int ath11k_mac_tx_push_txq(struc
  	int ret;
  	u8 ring_id;
  
@@ -254,7 +254,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	ring_selector = ar->ab->hw_params.hw_ops->get_ring_selector(txq->ac);
  	ring_id = ring_selector % ar->ab->hw_params.hal_params->num_tx_rings;
  	tx_ring = &ar->ab->dp.tx_ring[ring_id];
-@@ -10296,6 +10302,10 @@ static int ath11k_mac_tx_push_txq(struct
+@@ -10466,6 +10472,10 @@ static int ath11k_mac_tx_push_txq(struc
  			break;
  		}
  

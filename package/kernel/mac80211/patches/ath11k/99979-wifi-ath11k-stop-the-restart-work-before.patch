@@ -90,7 +90,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
 --- a/drivers/net/wireless/ath/ath11k/ahb.c
 +++ b/drivers/net/wireless/ath/ath11k/ahb.c
-@@ -375,9 +375,32 @@ static void ath11k_ahb_ce_irqs_disable(s
+@@ -375,9 +375,32 @@ static void ath11k_ahb_ce_irqs_disable(
  	}
  }
  
@@ -134,7 +134,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		if (ret) {
  			ath11k_err(ab, "failed request_irq for %d\n", irq);
  			ath11k_ahb_free_ce_irqs(ab, i);
-@@ -884,15 +907,45 @@ static int ath11k_ahb_ssr_notifier(struc
+@@ -884,15 +907,45 @@ static int ath11k_ahb_ssr_notifier(stru
  					      drv_priv);
  	struct qcom_ssr_notify_data *notify = data;
  
@@ -186,7 +186,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	set_bit(ATH11K_FLAG_CRASH_FLUSH, &ab->dev_flags);
  	synchronize_rcu();
  
-@@ -1362,6 +1415,8 @@ static int ath11k_ahb_probe(struct platf
+@@ -1362,6 +1415,8 @@ static int ath11k_ahb_probe(struct plat
  		goto err_ce_free;
  	}
  
@@ -208,7 +208,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		struct iommu_domain *iommu_domain;
 --- a/drivers/net/wireless/ath/ath11k/core.c
 +++ b/drivers/net/wireless/ath/ath11k/core.c
-@@ -2614,6 +2614,76 @@ void ath11k_core_pre_reconfigure_recover
+@@ -2624,6 +2624,76 @@ void ath11k_core_pre_reconfigure_recove
  	reinit_completion(&ab->driver_recovery);
  }
  
@@ -285,7 +285,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static void ath11k_core_post_reconfigure_recovery(struct ath11k_base *ab)
  {
  	struct ath11k *ar;
-@@ -2944,6 +3014,11 @@ struct ath11k_base *ath11k_core_alloc(st
+@@ -2954,6 +3024,11 @@ struct ath11k_base *ath11k_core_alloc(s
  		init_waitqueue_head(&ab->wmi_ab.wmi[i].tx_ce_desc_wq);
  
  	init_waitqueue_head(&ab->qmi.cold_boot_waitq);
@@ -299,7 +299,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	INIT_WORK(&ab->reset_work, ath11k_core_reset);
 --- a/drivers/net/wireless/ath/ath11k/core.h
 +++ b/drivers/net/wireless/ath/ath11k/core.h
-@@ -292,6 +292,7 @@ enum ath11k_dev_flags {
+@@ -299,6 +299,7 @@ enum ath11k_dev_flags {
  	ATH11K_FLAG_MULTI_MSI_VECTORS,
  	ATH11K_FLAG_FTM_SEGMENTED,
  	ATH11K_FLAG_CE_RINGS_SETUP,
@@ -307,7 +307,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  };
  
  enum ath11k_monitor_flags {
-@@ -1299,6 +1300,9 @@ int ath11k_core_resume(struct ath11k_bas
+@@ -1318,6 +1319,9 @@ int ath11k_core_resume(struct ath11k_ba
  int ath11k_core_suspend(struct ath11k_base *ab);
  int ath11k_core_suspend_late(struct ath11k_base *ab);
  void ath11k_core_pre_reconfigure_recovery(struct ath11k_base *ab);
@@ -319,7 +319,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  const struct firmware *ath11k_core_firmware_request(struct ath11k_base *ab,
 --- a/drivers/net/wireless/ath/ath11k/dp_tx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_tx.c
-@@ -998,9 +998,10 @@ int ath11k_dp_tx_htt_h2t_ver_req_msg(str
+@@ -1256,9 +1256,10 @@ int ath11k_dp_tx_htt_h2t_ver_req_msg(st
  	struct sk_buff *skb;
  	struct htt_ver_req_cmd *cmd;
  	int len = sizeof(*cmd);
@@ -331,7 +331,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  	skb = ath11k_htc_alloc_skb(ab, len);
  	if (!skb)
-@@ -1017,9 +1018,11 @@ int ath11k_dp_tx_htt_h2t_ver_req_msg(str
+@@ -1275,9 +1276,11 @@ int ath11k_dp_tx_htt_h2t_ver_req_msg(st
  		return ret;
  	}
  
@@ -348,7 +348,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	}
 --- a/drivers/net/wireless/ath/ath11k/htc.c
 +++ b/drivers/net/wireless/ath/ath11k/htc.c
-@@ -525,28 +525,30 @@ int ath11k_htc_wait_target(struct ath11k
+@@ -525,28 +525,30 @@ int ath11k_htc_wait_target(struct ath11
  {
  	int i, status = 0;
  	struct ath11k_base *ab = htc->ab;
@@ -384,7 +384,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (status < 0) {
  		ath11k_warn(ab, "ctl_resp never came in (%d)\n", status);
  		return status;
-@@ -606,7 +608,7 @@ int ath11k_htc_connect_service(struct at
+@@ -606,7 +608,7 @@ int ath11k_htc_connect_service(struct a
  	struct sk_buff *skb;
  	unsigned int max_msg_size = 0;
  	int length, status;
@@ -393,7 +393,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	bool disable_credit_flow_ctrl = false;
  	u16 message_id, service_id, flags = 0;
  	u8 tx_alloc = 0;
-@@ -669,8 +671,10 @@ int ath11k_htc_connect_service(struct at
+@@ -669,8 +671,10 @@ int ath11k_htc_connect_service(struct a
  	}
  
  	/* wait for response */
@@ -406,7 +406,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (!time_left) {
  		ath11k_err(ab, "Service connect timeout\n");
  		return -ETIMEDOUT;
-@@ -839,7 +843,7 @@ int ath11k_htc_init(struct ath11k_base *
+@@ -839,7 +843,7 @@ int ath11k_htc_init(struct ath11k_base 
  		return ret;
  	}
  
@@ -417,7 +417,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  }
 --- a/drivers/net/wireless/ath/ath11k/qmi.c
 +++ b/drivers/net/wireless/ath/ath11k/qmi.c
-@@ -1706,6 +1706,55 @@ static const struct qmi_elem_info qmi_wl
+@@ -1706,6 +1706,55 @@ static const struct qmi_elem_info qmi_w
  	},
  };
  
@@ -473,7 +473,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  /* clang stack usage explodes if this is inlined */
  static noinline_for_stack
  int ath11k_qmi_host_cap_send(struct ath11k_base *ab)
-@@ -1761,12 +1810,12 @@ int ath11k_qmi_host_cap_send(struct ath1
+@@ -1761,12 +1810,12 @@ int ath11k_qmi_host_cap_send(struct ath
  
  	ath11k_dbg(ab, ATH11K_DBG_QMI, "host cap request\n");
  
@@ -488,7 +488,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			       QMI_WLANFW_HOST_CAP_REQ_V01,
  			       QMI_WLANFW_HOST_CAP_REQ_MSG_V01_MAX_LEN,
  			       qmi_wlanfw_host_cap_req_msg_v01_ei, &req);
-@@ -1776,7 +1825,7 @@ int ath11k_qmi_host_cap_send(struct ath1
+@@ -1776,7 +1825,7 @@ int ath11k_qmi_host_cap_send(struct ath
  		goto out;
  	}
  
@@ -497,7 +497,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (ret < 0)
  		goto out;
  
-@@ -1795,7 +1844,7 @@ static int ath11k_qmi_fw_ind_register_se
+@@ -1795,7 +1844,7 @@ static int ath11k_qmi_fw_ind_register_s
  {
  	struct qmi_wlanfw_ind_register_req_msg_v01 *req;
  	struct qmi_wlanfw_ind_register_resp_msg_v01 *resp;
@@ -506,7 +506,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	struct qmi_txn txn;
  	int ret;
  
-@@ -1839,7 +1888,7 @@ static int ath11k_qmi_fw_ind_register_se
+@@ -1839,7 +1888,7 @@ static int ath11k_qmi_fw_ind_register_s
  
  	ath11k_dbg(ab, ATH11K_DBG_QMI, "indication register request\n");
  
@@ -515,7 +515,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			       QMI_WLANFW_IND_REGISTER_REQ_V01,
  			       QMI_WLANFW_IND_REGISTER_REQ_MSG_V01_MAX_LEN,
  			       qmi_wlanfw_ind_register_req_msg_v01_ei, req);
-@@ -1850,7 +1899,7 @@ static int ath11k_qmi_fw_ind_register_se
+@@ -1850,7 +1899,7 @@ static int ath11k_qmi_fw_ind_register_s
  		goto out;
  	}
  
@@ -524,7 +524,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (ret < 0) {
  		ath11k_warn(ab, "failed to register fw indication: %d\n", ret);
  		goto out;
-@@ -1912,7 +1961,7 @@ static int ath11k_qmi_respond_fw_mem_req
+@@ -1912,7 +1961,7 @@ static int ath11k_qmi_respond_fw_mem_re
  		}
  	}
  
@@ -533,7 +533,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			   qmi_wlanfw_respond_mem_resp_msg_v01_ei, &resp);
  	if (ret < 0)
  		goto out;
-@@ -1920,7 +1969,7 @@ static int ath11k_qmi_respond_fw_mem_req
+@@ -1920,7 +1969,7 @@ static int ath11k_qmi_respond_fw_mem_re
  	ath11k_dbg(ab, ATH11K_DBG_QMI, "respond memory request delayed %i\n",
  		   delayed);
  
@@ -542,7 +542,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			       QMI_WLANFW_RESPOND_MEM_REQ_V01,
  			       QMI_WLANFW_RESPOND_MEM_REQ_MSG_V01_MAX_LEN,
  			       qmi_wlanfw_respond_mem_req_msg_v01_ei, req);
-@@ -1931,7 +1980,7 @@ static int ath11k_qmi_respond_fw_mem_req
+@@ -1931,7 +1980,7 @@ static int ath11k_qmi_respond_fw_mem_re
  		goto out;
  	}
  
@@ -551,7 +551,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (ret < 0) {
  		ath11k_warn(ab, "failed to wait qmi memory request: %d\n", ret);
  		goto out;
-@@ -2146,12 +2195,12 @@ static int ath11k_qmi_request_device_inf
+@@ -2146,12 +2195,12 @@ static int ath11k_qmi_request_device_in
  	if (!ab->hw_params.hybrid_bus_type)
  		return 0;
  
@@ -566,7 +566,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			       QMI_WLANFW_DEVICE_INFO_REQ_V01,
  			       QMI_WLANFW_DEVICE_INFO_REQ_MSG_V01_MAX_LEN,
  			       qmi_wlanfw_device_info_req_msg_v01_ei, &req);
-@@ -2162,7 +2211,7 @@ static int ath11k_qmi_request_device_inf
+@@ -2162,7 +2211,7 @@ static int ath11k_qmi_request_device_in
  		goto out;
  	}
  
@@ -575,7 +575,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (ret < 0) {
  		ath11k_warn(ab, "failed to wait qmi target device info request: %d\n",
  			    ret);
-@@ -2226,14 +2275,14 @@ static int ath11k_qmi_request_target_cap
+@@ -2226,14 +2275,14 @@ static int ath11k_qmi_request_target_ca
  	memset(&req, 0, sizeof(req));
  	memset(&resp, 0, sizeof(resp));
  
@@ -592,7 +592,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			       QMI_WLANFW_CAP_REQ_V01,
  			       QMI_WLANFW_CAP_REQ_MSG_V01_MAX_LEN,
  			       qmi_wlanfw_cap_req_msg_v01_ei, &req);
-@@ -2244,7 +2293,7 @@ static int ath11k_qmi_request_target_cap
+@@ -2244,7 +2293,7 @@ static int ath11k_qmi_request_target_ca
  		goto out;
  	}
  
@@ -601,7 +601,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (ret < 0) {
  		ath11k_warn(ab, "failed to wait qmi cap request: %d\n", ret);
  		goto out;
-@@ -2378,7 +2427,7 @@ static int ath11k_qmi_load_file_target_m
+@@ -2378,7 +2427,7 @@ static int ath11k_qmi_load_file_target_
  			memcpy_toio(bdf_addr, temp, len);
  		}
  
@@ -610,7 +610,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  				   qmi_wlanfw_bdf_download_resp_msg_v01_ei,
  				   &resp);
  		if (ret < 0)
-@@ -2387,7 +2436,7 @@ static int ath11k_qmi_load_file_target_m
+@@ -2387,7 +2436,7 @@ static int ath11k_qmi_load_file_target_
  		ath11k_dbg(ab, ATH11K_DBG_QMI, "bdf download req fixed addr type %d\n",
  			   type);
  
@@ -619,7 +619,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  				       QMI_WLANFW_BDF_DOWNLOAD_REQ_V01,
  				       QMI_WLANFW_BDF_DOWNLOAD_REQ_MSG_V01_MAX_LEN,
  				       qmi_wlanfw_bdf_download_req_msg_v01_ei, req);
-@@ -2396,7 +2445,7 @@ static int ath11k_qmi_load_file_target_m
+@@ -2396,7 +2445,7 @@ static int ath11k_qmi_load_file_target_
  			goto err_iounmap;
  		}
  
@@ -628,7 +628,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		if (ret < 0) {
  			ath11k_warn(ab, "failed to wait board file download request: %d\n",
  				    ret);
-@@ -2666,14 +2715,14 @@ int ath11k_qmi_wlanfw_m3_info_send(struc
+@@ -2666,14 +2715,14 @@ int ath11k_qmi_wlanfw_m3_info_send(stru
  		req.size = 0;
  	}
  
@@ -645,7 +645,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			       QMI_WLANFW_M3_INFO_REQ_V01,
  			       QMI_WLANFW_M3_INFO_REQ_MSG_V01_MAX_MSG_LEN,
  			       qmi_wlanfw_m3_info_req_msg_v01_ei, &req);
-@@ -2684,7 +2733,7 @@ int ath11k_qmi_wlanfw_m3_info_send(struc
+@@ -2684,7 +2733,7 @@ int ath11k_qmi_wlanfw_m3_info_send(stru
  		goto out;
  	}
  
@@ -654,7 +654,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (ret < 0) {
  		ath11k_warn(ab, "failed to wait m3 information request: %d\n", ret);
  		goto out;
-@@ -2715,14 +2764,14 @@ static int ath11k_qmi_wlanfw_mode_send(s
+@@ -2715,14 +2764,14 @@ static int ath11k_qmi_wlanfw_mode_send(
  	req.hw_debug_valid = 1;
  	req.hw_debug = 0;
  
@@ -671,7 +671,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			       QMI_WLANFW_WLAN_MODE_REQ_V01,
  			       QMI_WLANFW_WLAN_MODE_REQ_MSG_V01_MAX_LEN,
  			       qmi_wlanfw_wlan_mode_req_msg_v01_ei, &req);
-@@ -2733,7 +2782,7 @@ static int ath11k_qmi_wlanfw_mode_send(s
+@@ -2733,7 +2782,7 @@ static int ath11k_qmi_wlanfw_mode_send(
  		goto out;
  	}
  
@@ -680,7 +680,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (ret < 0) {
  		if (mode == ATH11K_FIRMWARE_MODE_OFF && ret == -ENETRESET) {
  			ath11k_warn(ab, "WLFW service is dis-connected\n");
-@@ -2810,14 +2859,14 @@ static int ath11k_qmi_wlanfw_wlan_cfg_se
+@@ -2810,14 +2859,14 @@ static int ath11k_qmi_wlanfw_wlan_cfg_s
  		req->shadow_reg_v2_valid = 0;
  	}
  
@@ -697,7 +697,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			       QMI_WLANFW_WLAN_CFG_REQ_V01,
  			       QMI_WLANFW_WLAN_CFG_REQ_MSG_V01_MAX_LEN,
  			       qmi_wlanfw_wlan_cfg_req_msg_v01_ei, req);
-@@ -2828,7 +2877,7 @@ static int ath11k_qmi_wlanfw_wlan_cfg_se
+@@ -2828,7 +2877,7 @@ static int ath11k_qmi_wlanfw_wlan_cfg_s
  		goto out;
  	}
  
@@ -706,7 +706,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (ret < 0) {
  		ath11k_warn(ab, "failed to wait wlan config request: %d\n", ret);
  		goto out;
-@@ -2856,12 +2905,12 @@ static int ath11k_qmi_wlanfw_wlan_ini_se
+@@ -2856,12 +2905,12 @@ static int ath11k_qmi_wlanfw_wlan_ini_s
  	req.enablefwlog_valid = true;
  	req.enablefwlog = enable ? 1 : 0;
  
@@ -721,7 +721,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			       QMI_WLANFW_WLAN_INI_REQ_V01,
  			       QMI_WLANFW_WLAN_INI_REQ_MSG_V01_MAX_LEN,
  			       qmi_wlanfw_wlan_ini_req_msg_v01_ei, &req);
-@@ -2872,7 +2921,7 @@ static int ath11k_qmi_wlanfw_wlan_ini_se
+@@ -2872,7 +2921,7 @@ static int ath11k_qmi_wlanfw_wlan_ini_s
  		goto out;
  	}
  
@@ -730,7 +730,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (ret < 0) {
  		ath11k_warn(ab, "qmi failed wlan ini request, err = %d\n", ret);
  		goto out;
-@@ -2894,6 +2943,9 @@ void ath11k_qmi_firmware_stop(struct ath
+@@ -2894,6 +2943,9 @@ void ath11k_qmi_firmware_stop(struct at
  
  	ath11k_dbg(ab, ATH11K_DBG_QMI, "firmware stop\n");
  
@@ -740,7 +740,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	ret = ath11k_qmi_wlanfw_mode_send(ab, ATH11K_FIRMWARE_MODE_OFF);
  	if (ret < 0) {
  		ath11k_warn(ab, "qmi failed to send wlan mode off: %d\n", ret);
-@@ -2908,6 +2960,9 @@ int ath11k_qmi_firmware_start(struct ath
+@@ -2908,6 +2960,9 @@ int ath11k_qmi_firmware_start(struct at
  
  	ath11k_dbg(ab, ATH11K_DBG_QMI, "firmware start\n");
  
@@ -750,7 +750,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (ab->hw_params.fw_wmi_diag_event) {
  		ret = ath11k_qmi_wlanfw_wlan_ini_send(ab, true);
  		if (ret < 0) {
-@@ -2972,7 +3027,8 @@ static int ath11k_qmi_process_coldboot_c
+@@ -2972,7 +3027,8 @@ static int ath11k_qmi_process_coldboot_
  	ath11k_dbg(ab, ATH11K_DBG_QMI, "Coldboot calibration wait started\n");
  
  	time_left = wait_event_timeout(ab->qmi.cold_boot_waitq,
@@ -760,7 +760,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  				       ATH11K_COLD_BOOT_FW_RESET_DELAY);
  	if (time_left <= 0) {
  		ath11k_warn(ab, "coldboot calibration timed out\n");
-@@ -2984,11 +3040,17 @@ static int ath11k_qmi_process_coldboot_c
+@@ -2984,11 +3040,17 @@ static int ath11k_qmi_process_coldboot_
  	return 0;
  }
  
@@ -779,7 +779,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	struct ath11k_qmi_driver_event *event;
  
  	event = kzalloc_obj(*event, GFP_ATOMIC);
-@@ -2999,6 +3061,7 @@ ath11k_qmi_driver_event_post(struct ath1
+@@ -2999,6 +3061,7 @@ ath11k_qmi_driver_event_post(struct ath
  	event->data = data;
  
  	spin_lock(&qmi->event_lock);
@@ -787,7 +787,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	list_add_tail(&event->list, &qmi->event_list);
  	spin_unlock(&qmi->event_lock);
  
-@@ -3086,7 +3149,8 @@ static void ath11k_qmi_msg_mem_request_c
+@@ -3086,7 +3149,8 @@ static void ath11k_qmi_msg_mem_request_
  					  struct qmi_txn *txn,
  					  const void *data)
  {
@@ -797,7 +797,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	struct ath11k_base *ab = qmi->ab;
  	const struct qmi_wlanfw_request_mem_ind_msg_v01 *msg = data;
  	int i, ret;
-@@ -3124,7 +3188,7 @@ static void ath11k_qmi_msg_mem_request_c
+@@ -3124,7 +3188,7 @@ static void ath11k_qmi_msg_mem_request_
  		}
  	}
  
@@ -806,7 +806,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  }
  
  static void ath11k_qmi_msg_mem_ready_cb(struct qmi_handle *qmi_hdl,
-@@ -3132,11 +3196,12 @@ static void ath11k_qmi_msg_mem_ready_cb(
+@@ -3132,11 +3196,12 @@ static void ath11k_qmi_msg_mem_ready_cb
  					struct qmi_txn *txn,
  					const void *decoded)
  {
@@ -821,7 +821,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  }
  
  static void ath11k_qmi_msg_fw_ready_cb(struct qmi_handle *qmi_hdl,
-@@ -3144,7 +3209,8 @@ static void ath11k_qmi_msg_fw_ready_cb(s
+@@ -3144,7 +3209,8 @@ static void ath11k_qmi_msg_fw_ready_cb(
  				       struct qmi_txn *txn,
  				       const void *decoded)
  {
@@ -831,7 +831,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	struct ath11k_base *ab = qmi->ab;
  
  	ath11k_dbg(ab, ATH11K_DBG_QMI, "firmware ready\n");
-@@ -3154,7 +3220,7 @@ static void ath11k_qmi_msg_fw_ready_cb(s
+@@ -3154,7 +3220,7 @@ static void ath11k_qmi_msg_fw_ready_cb(
  		wake_up(&ab->qmi.cold_boot_waitq);
  	}
  
@@ -840,7 +840,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  }
  
  static void ath11k_qmi_msg_cold_boot_cal_done_cb(struct qmi_handle *qmi_hdl,
-@@ -3162,8 +3228,8 @@ static void ath11k_qmi_msg_cold_boot_cal
+@@ -3162,8 +3228,8 @@ static void ath11k_qmi_msg_cold_boot_ca
  						 struct qmi_txn *txn,
  						 const void *decoded)
  {
@@ -851,7 +851,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	struct ath11k_base *ab = qmi->ab;
  
  	ab->qmi.cal_done = 1;
-@@ -3176,11 +3242,11 @@ static void ath11k_qmi_msg_fw_init_done_
+@@ -3176,11 +3242,11 @@ static void ath11k_qmi_msg_fw_init_done
  					   struct qmi_txn *txn,
  					   const void *decoded)
  {
@@ -866,7 +866,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	ath11k_dbg(ab, ATH11K_DBG_QMI, "firmware init done\n");
  }
  
-@@ -3230,7 +3296,8 @@ static const struct qmi_msg_handler ath1
+@@ -3230,7 +3296,8 @@ static const struct qmi_msg_handler ath
  static int ath11k_qmi_ops_new_server(struct qmi_handle *qmi_hdl,
  				     struct qmi_service *service)
  {
@@ -876,7 +876,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	struct ath11k_base *ab = qmi->ab;
  	struct sockaddr_qrtr *sq = &qmi->sq;
  	int ret;
-@@ -3247,7 +3314,7 @@ static int ath11k_qmi_ops_new_server(str
+@@ -3247,7 +3314,7 @@ static int ath11k_qmi_ops_new_server(st
  	}
  
  	ath11k_dbg(ab, ATH11K_DBG_QMI, "wifi fw qmi service connected\n");
@@ -885,7 +885,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  	return ret;
  }
-@@ -3255,11 +3322,12 @@ static int ath11k_qmi_ops_new_server(str
+@@ -3255,11 +3322,12 @@ static int ath11k_qmi_ops_new_server(st
  static void ath11k_qmi_ops_del_server(struct qmi_handle *qmi_hdl,
  				      struct qmi_service *service)
  {
@@ -900,7 +900,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  }
  
  static const struct qmi_ops ath11k_qmi_ops = {
-@@ -3267,12 +3335,42 @@ static const struct qmi_ops ath11k_qmi_o
+@@ -3267,12 +3335,42 @@ static const struct qmi_ops ath11k_qmi_
  	.del_server = ath11k_qmi_ops_del_server,
  };
  
@@ -943,7 +943,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	int ret;
  
  	spin_lock(&qmi->event_lock);
-@@ -3280,6 +3378,7 @@ static void ath11k_qmi_driver_event_work
+@@ -3280,6 +3378,7 @@ static void ath11k_qmi_driver_event_wor
  		event = list_first_entry(&qmi->event_list,
  					 struct ath11k_qmi_driver_event, list);
  		list_del(&event->list);
@@ -951,7 +951,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		spin_unlock(&qmi->event_lock);
  
  		if (test_bit(ATH11K_FLAG_UNREGISTERING, &ab->dev_flags)) {
-@@ -3287,6 +3386,13 @@ static void ath11k_qmi_driver_event_work
+@@ -3287,6 +3386,13 @@ static void ath11k_qmi_driver_event_wor
  			return;
  		}
  
@@ -965,7 +965,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		switch (event->type) {
  		case ATH11K_QMI_EVENT_SERVER_ARRIVE:
  			ret = ath11k_qmi_event_server_arrive(qmi);
-@@ -3372,14 +3478,52 @@ static void ath11k_qmi_driver_event_work
+@@ -3372,14 +3478,52 @@ static void ath11k_qmi_driver_event_wor
  			ath11k_warn(ab, "invalid qmi event type: %d", event->type);
  			break;
  		}
@@ -1018,7 +1018,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	int ret;
  
  	memset(&ab->qmi.target, 0, sizeof(struct target_info));
-@@ -3387,46 +3531,152 @@ int ath11k_qmi_init_service(struct ath11
+@@ -3387,46 +3531,152 @@ int ath11k_qmi_init_service(struct ath1
  	ab->qmi.ab = ab;
  
  	ab->qmi.target_mem_mode = ab->hw_params.fw_mem_mode;
@@ -1261,29 +1261,23 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  void ath11k_qmi_free_resource(struct ath11k_base *ab);
 --- a/drivers/net/wireless/ath/ath11k/wmi.c
 +++ b/drivers/net/wireless/ath/ath11k/wmi.c
-@@ -304,14 +304,16 @@ err_pull:
- }
+@@ -311,9 +311,12 @@ static int ath11k_wmi_cmd_try_send(stru
+ 	/* Pairs with synchronize_rcu() in ath11k_core_reconfigure_on_crash() */
+ 	guard(rcu)();
  
- /*
-- * While the firmware restarts, only the restart work talks to it.
-- * Tested on every try, so that a sender which already waits for a
-- * credit or a CE descriptor when the firmware crashes is held back too.
-+ * While the firmware restarts, only the restart work talks to it, and
-+ * nobody talks to a firmware that is going down. Tested on every try, so
-+ * that a sender which already waits for a credit or a CE descriptor when
-+ * the firmware crashes is held back too.
-  */
- static bool ath11k_wmi_cmd_held_back(struct ath11k_base *ab)
- {
--	return test_bit(ATH11K_FLAG_RECOVERY, &ab->dev_flags) &&
--	       current_work() != &ab->restart_work;
-+	return test_bit(ATH11K_FLAG_FW_DOWN, &ab->dev_flags) ||
-+	       (test_bit(ATH11K_FLAG_RECOVERY, &ab->dev_flags) &&
-+		current_work() != &ab->restart_work);
- }
+-	/* While the firmware restarts, only the restart work talks to it */
+-	if (test_bit(ATH11K_FLAG_RECOVERY, &ab->dev_flags) &&
+-	    current_work() != &ab->restart_work)
++	/* While the firmware restarts, only the restart work talks to it, and
++	 * nobody talks to a firmware that is going down.
++	 */
++	if (test_bit(ATH11K_FLAG_FW_DOWN, &ab->dev_flags) ||
++	    (test_bit(ATH11K_FLAG_RECOVERY, &ab->dev_flags) &&
++	     current_work() != &ab->restart_work))
+ 		return -ESHUTDOWN;
  
- int ath11k_wmi_cmd_send(struct ath11k_pdev_wmi *wmi, struct sk_buff *skb,
-@@ -4426,10 +4428,12 @@ err:
+ 	return ath11k_wmi_cmd_send_nowait(wmi, skb, cmd_id);
+@@ -4428,10 +4431,12 @@ err:
  
  int ath11k_wmi_wait_for_service_ready(struct ath11k_base *ab)
  {
@@ -1299,7 +1293,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (!time_left)
  		return -ETIMEDOUT;
  
-@@ -4438,10 +4442,12 @@ int ath11k_wmi_wait_for_service_ready(st
+@@ -4440,10 +4445,12 @@ int ath11k_wmi_wait_for_service_ready(s
  
  int ath11k_wmi_wait_for_unified_ready(struct ath11k_base *ab)
  {
@@ -1315,7 +1309,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (!time_left)
  		return -ETIMEDOUT;
  
-@@ -9330,8 +9336,8 @@ int ath11k_wmi_attach(struct ath11k_base
+@@ -9336,8 +9343,8 @@ int ath11k_wmi_attach(struct ath11k_bas
  		ab->wmi_ab.preferred_hw_mode = WMI_HOST_HW_MODE_SINGLE;
  
  	/* TODO: Init remaining wmi soc resources required */

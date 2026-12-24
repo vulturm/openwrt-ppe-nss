@@ -40,7 +40,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -5036,9 +5036,7 @@ static int ath11k_station_disassoc(struc
+@@ -5117,9 +5117,7 @@ static int ath11k_station_disassoc(stru
  
  	if (!sta->wme) {
  		arvif->num_legacy_stations--;
@@ -51,7 +51,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	}
  
  	ret = ath11k_clear_peer_keys(arvif, sta->addr);
-@@ -9988,10 +9986,8 @@ static int ath11k_mac_station_remove(str
+@@ -10163,10 +10161,8 @@ static int ath11k_mac_station_remove(st
  	    arvif->is_started &&
  	    arvif->vdev_type != WMI_VDEV_TYPE_AP) {
  		ret = ath11k_mac_stop_vdev_early(ar->hw, vif);
@@ -63,7 +63,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	}
  
  	ath11k_dp_peer_cleanup(ar, arvif->vdev_id, sta->addr);
-@@ -10148,13 +10144,12 @@ static int ath11k_mac_op_sta_state(struc
+@@ -10326,14 +10322,12 @@ static int ath11k_mac_op_sta_state(stru
  				    sta->addr);
  	}
  
@@ -76,7 +76,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	 * adds back only the stations mac80211 still has.
  	 */
 -	if (ret && new_state < old_state &&
--	    test_bit(ATH11K_FLAG_CRASH_FLUSH, &ar->ab->dev_flags))
+-	    (ret == -ESHUTDOWN ||
+-	     test_bit(ATH11K_FLAG_CRASH_FLUSH, &ar->ab->dev_flags)))
 +	if (new_state < old_state)
  		ret = 0;
  

@@ -36,7 +36,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
 --- a/drivers/net/wireless/ath/ath11k/core.h
 +++ b/drivers/net/wireless/ath/ath11k/core.h
-@@ -387,6 +387,11 @@ struct ath11k_vif {
+@@ -389,6 +389,11 @@ struct ath11k_vif {
  
  	/* What the NSS firmware calls this interface, or -1. */
  	int nss_ifnum;
@@ -48,7 +48,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  	struct ath11k *ar;
  	struct ieee80211_vif *vif;
-@@ -610,6 +615,14 @@ struct ath11k_sta {
+@@ -651,6 +656,14 @@ struct ath11k_sta {
  	u8 ptk_clear_keylen;
  	u32 ptk_clear_cipher;
  
@@ -65,7 +65,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	u64 ps_start_time;
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
-@@ -8,6 +8,7 @@
+@@ -10,6 +10,7 @@
  #include <linux/ieee80211.h>
  #include <linux/kernel.h>
  #include <linux/skbuff.h>
@@ -73,7 +73,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  #include "core.h"
  #include "debug.h"
  #include "debugfs_htt_stats.h"
-@@ -2584,6 +2585,183 @@ void ath11k_dp_rx_from_nss(struct ath11k
+@@ -2944,6 +2945,183 @@ void ath11k_dp_rx_from_nss(struct ath11
  	ath11k_dp_rx_deliver_msdu(ar, napi, msdu, &rx_status);
  }
  
@@ -257,7 +257,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  /* The NSS firmware hands up a frame the hardware did not decapsulate, such
   * as a block ack request, on the same path as ethernet. It goes to mac80211
   * as on the host's own receive path.
-@@ -2597,8 +2775,9 @@ bool ath11k_dp_rx_nss_80211(void *priv,
+@@ -2957,8 +3135,9 @@ bool ath11k_dp_rx_nss_80211(void *priv,
  			    struct sk_buff *msdu, struct napi_struct *napi)
  {
  	struct hal_rx_desc *desc = (struct hal_rx_desc *)msdu->head;
@@ -268,7 +268,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  	switch (ath11k_dp_rx_h_msdu_start_decap_type(priv, desc)) {
  	case DP_RX_DECAP_TYPE_RAW:
-@@ -2609,7 +2788,7 @@ bool ath11k_dp_rx_nss_80211(void *priv,
+@@ -2969,7 +3148,7 @@ bool ath11k_dp_rx_nss_80211(void *priv,
  		/* This side's own multicast, echoed back by the access point
  		 * of a 4-address station.
  		 */
@@ -277,7 +277,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		    is_multicast_ether_addr(ehdr->h_dest) &&
  		    ath11k_wds_is_echo(priv, dev, ehdr->h_source)) {
  			dev_kfree_skb_any(msdu);
-@@ -2617,16 +2796,19 @@ bool ath11k_dp_rx_nss_80211(void *priv,
+@@ -2977,16 +3156,19 @@ bool ath11k_dp_rx_nss_80211(void *priv,
  		}
  		if (ehdr->h_proto == cpu_to_be16(ETH_P_PAE))
  			break;
@@ -304,7 +304,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  }
 --- a/drivers/net/wireless/ath/ath11k/hw.c
 +++ b/drivers/net/wireless/ath/ath11k/hw.c
-@@ -251,6 +251,15 @@ static int ath11k_hw_mac_id_to_srng_id_q
+@@ -251,6 +251,15 @@ static int ath11k_hw_mac_id_to_srng_id_
  	return mac_id;
  }
  
@@ -320,7 +320,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static bool ath11k_hw_ipq8074_rx_desc_get_first_msdu(struct hal_rx_desc *desc)
  {
  	return !!FIELD_GET(RX_MSDU_END_INFO2_FIRST_MSDU,
-@@ -363,6 +372,12 @@ static u8 ath11k_hw_ipq8074_rx_desc_get_
+@@ -374,6 +383,12 @@ static u8 ath11k_hw_ipq8074_rx_desc_get
  			 __le32_to_cpu(desc->u.ipq8074.msdu_start.info3));
  }
  
@@ -333,7 +333,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static u8 ath11k_hw_ipq8074_rx_desc_get_mpdu_tid(struct hal_rx_desc *desc)
  {
  	return FIELD_GET(RX_MPDU_START_INFO2_TID,
-@@ -540,6 +555,12 @@ static u8 ath11k_hw_qcn9074_rx_desc_get_
+@@ -562,6 +577,12 @@ static u8 ath11k_hw_qcn9074_rx_desc_get
  			 __le32_to_cpu(desc->u.qcn9074.msdu_start.info3));
  }
  
@@ -346,7 +346,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static u8 ath11k_hw_qcn9074_rx_desc_get_mpdu_tid(struct hal_rx_desc *desc)
  {
  	return FIELD_GET(RX_MPDU_START_INFO9_TID,
-@@ -711,6 +732,12 @@ static u8 ath11k_hw_wcn6855_rx_desc_get_
+@@ -744,6 +765,12 @@ static u8 ath11k_hw_wcn6855_rx_desc_get
  			 __le32_to_cpu(desc->u.wcn6855.msdu_start.info3));
  }
  
@@ -359,7 +359,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  static u8 ath11k_hw_wcn6855_rx_desc_get_mpdu_tid(struct hal_rx_desc *desc)
  {
  	return FIELD_GET(RX_MPDU_START_INFO2_TID_WCN6855,
-@@ -945,6 +972,7 @@ const struct ath11k_hw_ops ipq9574_ops =
+@@ -966,6 +993,7 @@ const struct ath11k_hw_ops ipq9574_ops 
  	.rx_desc_get_msdu_freq = ath11k_hw_ipq8074_rx_desc_get_msdu_freq,
  	.rx_desc_get_msdu_pkt_type = ath11k_hw_ipq8074_rx_desc_get_msdu_pkt_type,
  	.rx_desc_get_msdu_nss = ath11k_hw_ipq8074_rx_desc_get_msdu_nss,
@@ -367,7 +367,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	.rx_desc_get_mpdu_tid = ath11k_hw_ipq8074_rx_desc_get_mpdu_tid,
  	.rx_desc_get_mpdu_peer_id = ath11k_hw_ipq8074_rx_desc_get_mpdu_peer_id,
  	.rx_desc_copy_attn_end_tlv = ath11k_hw_ipq8074_rx_desc_copy_attn_end,
-@@ -985,6 +1013,7 @@ const struct ath11k_hw_ops ipq8074_ops =
+@@ -1008,6 +1036,7 @@ const struct ath11k_hw_ops ipq8074_ops 
  	.rx_desc_get_msdu_freq = ath11k_hw_ipq8074_rx_desc_get_msdu_freq,
  	.rx_desc_get_msdu_pkt_type = ath11k_hw_ipq8074_rx_desc_get_msdu_pkt_type,
  	.rx_desc_get_msdu_nss = ath11k_hw_ipq8074_rx_desc_get_msdu_nss,
@@ -375,7 +375,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	.rx_desc_get_mpdu_tid = ath11k_hw_ipq8074_rx_desc_get_mpdu_tid,
  	.rx_desc_get_mpdu_peer_id = ath11k_hw_ipq8074_rx_desc_get_mpdu_peer_id,
  	.rx_desc_copy_attn_end_tlv = ath11k_hw_ipq8074_rx_desc_copy_attn_end,
-@@ -1025,6 +1054,7 @@ const struct ath11k_hw_ops ipq6018_ops =
+@@ -1050,6 +1079,7 @@ const struct ath11k_hw_ops ipq6018_ops 
  	.rx_desc_get_msdu_freq = ath11k_hw_ipq8074_rx_desc_get_msdu_freq,
  	.rx_desc_get_msdu_pkt_type = ath11k_hw_ipq8074_rx_desc_get_msdu_pkt_type,
  	.rx_desc_get_msdu_nss = ath11k_hw_ipq8074_rx_desc_get_msdu_nss,
@@ -383,7 +383,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	.rx_desc_get_mpdu_tid = ath11k_hw_ipq8074_rx_desc_get_mpdu_tid,
  	.rx_desc_get_mpdu_peer_id = ath11k_hw_ipq8074_rx_desc_get_mpdu_peer_id,
  	.rx_desc_copy_attn_end_tlv = ath11k_hw_ipq8074_rx_desc_copy_attn_end,
-@@ -1065,6 +1095,7 @@ const struct ath11k_hw_ops qca6390_ops =
+@@ -1092,6 +1122,7 @@ const struct ath11k_hw_ops qca6390_ops 
  	.rx_desc_get_msdu_freq = ath11k_hw_ipq8074_rx_desc_get_msdu_freq,
  	.rx_desc_get_msdu_pkt_type = ath11k_hw_ipq8074_rx_desc_get_msdu_pkt_type,
  	.rx_desc_get_msdu_nss = ath11k_hw_ipq8074_rx_desc_get_msdu_nss,
@@ -391,7 +391,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	.rx_desc_get_mpdu_tid = ath11k_hw_ipq8074_rx_desc_get_mpdu_tid,
  	.rx_desc_get_mpdu_peer_id = ath11k_hw_ipq8074_rx_desc_get_mpdu_peer_id,
  	.rx_desc_copy_attn_end_tlv = ath11k_hw_ipq8074_rx_desc_copy_attn_end,
-@@ -1105,6 +1136,7 @@ const struct ath11k_hw_ops qcn9074_ops =
+@@ -1134,6 +1165,7 @@ const struct ath11k_hw_ops qcn9074_ops 
  	.rx_desc_get_msdu_freq = ath11k_hw_qcn9074_rx_desc_get_msdu_freq,
  	.rx_desc_get_msdu_pkt_type = ath11k_hw_qcn9074_rx_desc_get_msdu_pkt_type,
  	.rx_desc_get_msdu_nss = ath11k_hw_qcn9074_rx_desc_get_msdu_nss,
@@ -399,7 +399,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	.rx_desc_get_mpdu_tid = ath11k_hw_qcn9074_rx_desc_get_mpdu_tid,
  	.rx_desc_get_mpdu_peer_id = ath11k_hw_qcn9074_rx_desc_get_mpdu_peer_id,
  	.rx_desc_copy_attn_end_tlv = ath11k_hw_qcn9074_rx_desc_copy_attn_end,
-@@ -1145,6 +1177,7 @@ const struct ath11k_hw_ops wcn6855_ops =
+@@ -1176,6 +1208,7 @@ const struct ath11k_hw_ops wcn6855_ops 
  	.rx_desc_get_msdu_freq = ath11k_hw_wcn6855_rx_desc_get_msdu_freq,
  	.rx_desc_get_msdu_pkt_type = ath11k_hw_wcn6855_rx_desc_get_msdu_pkt_type,
  	.rx_desc_get_msdu_nss = ath11k_hw_wcn6855_rx_desc_get_msdu_nss,
@@ -407,7 +407,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	.rx_desc_get_mpdu_tid = ath11k_hw_wcn6855_rx_desc_get_mpdu_tid,
  	.rx_desc_get_mpdu_peer_id = ath11k_hw_wcn6855_rx_desc_get_mpdu_peer_id,
  	.rx_desc_copy_attn_end_tlv = ath11k_hw_wcn6855_rx_desc_copy_attn_end,
-@@ -1185,6 +1218,7 @@ const struct ath11k_hw_ops wcn6750_ops =
+@@ -1218,6 +1251,7 @@ const struct ath11k_hw_ops wcn6750_ops 
  	.rx_desc_get_msdu_freq = ath11k_hw_qcn9074_rx_desc_get_msdu_freq,
  	.rx_desc_get_msdu_pkt_type = ath11k_hw_qcn9074_rx_desc_get_msdu_pkt_type,
  	.rx_desc_get_msdu_nss = ath11k_hw_qcn9074_rx_desc_get_msdu_nss,
@@ -415,7 +415,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	.rx_desc_get_mpdu_tid = ath11k_hw_qcn9074_rx_desc_get_mpdu_tid,
  	.rx_desc_get_mpdu_peer_id = ath11k_hw_qcn9074_rx_desc_get_mpdu_peer_id,
  	.rx_desc_copy_attn_end_tlv = ath11k_hw_qcn9074_rx_desc_copy_attn_end,
-@@ -1226,6 +1260,7 @@ const struct ath11k_hw_ops ipq5018_ops =
+@@ -1261,6 +1295,7 @@ const struct ath11k_hw_ops ipq5018_ops 
  	.rx_desc_get_msdu_freq = ath11k_hw_qcn9074_rx_desc_get_msdu_freq,
  	.rx_desc_get_msdu_pkt_type = ath11k_hw_qcn9074_rx_desc_get_msdu_pkt_type,
  	.rx_desc_get_msdu_nss = ath11k_hw_qcn9074_rx_desc_get_msdu_nss,
@@ -425,7 +425,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	.rx_desc_copy_attn_end_tlv = ath11k_hw_qcn9074_rx_desc_copy_attn_end,
 --- a/drivers/net/wireless/ath/ath11k/hw.h
 +++ b/drivers/net/wireless/ath/ath11k/hw.h
-@@ -265,6 +265,8 @@ struct ath11k_hw_ops {
+@@ -269,6 +269,8 @@ struct ath11k_hw_ops {
  	u32 (*rx_desc_get_msdu_freq)(struct hal_rx_desc *desc);
  	u8 (*rx_desc_get_msdu_pkt_type)(struct hal_rx_desc *desc);
  	u8 (*rx_desc_get_msdu_nss)(struct hal_rx_desc *desc);
@@ -436,7 +436,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	void (*rx_desc_copy_attn_end_tlv)(struct hal_rx_desc *fdesc,
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -3534,28 +3534,122 @@ static bool ath11k_mac_supports_station_
+@@ -3563,28 +3563,122 @@ static bool ath11k_mac_supports_station
   * isolated is taken off the firmware, which stops its traffic, rather than
   * left forwarding.
   */
@@ -565,7 +565,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  }
  
  static void ath11k_mac_op_bss_info_changed(struct ieee80211_hw *hw,
-@@ -5498,6 +5592,7 @@ static void ath11k_mac_op_sta_set_4addr(
+@@ -5539,6 +5633,7 @@ static void ath11k_mac_op_sta_set_4addr
  	struct ath11k_vif *arvif = ath11k_vif_to_arvif(vif);
  	struct ath11k_sta *arsta = ath11k_sta_to_arsta(sta);
  	struct ath11k_peer *peer;
@@ -573,7 +573,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	int ret;
  
  	mutex_lock(&ar->conf_mutex);
-@@ -5523,6 +5618,13 @@ static void ath11k_mac_op_sta_set_4addr(
+@@ -5564,6 +5659,13 @@ static void ath11k_mac_op_sta_set_4addr
  		if (peer)
  			ath11k_wds_peer_left(ar->ab, peer->peer_id);
  		spin_unlock_bh(&ar->ab->base_lock);
@@ -587,7 +587,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	}
  
  out:
-@@ -6824,6 +6926,31 @@ static bool ath11k_mac_qos_null_over_wmi
+@@ -6865,6 +6967,31 @@ static bool ath11k_mac_qos_null_over_wm
  			ar->ab->wmi_ab.svc_map);
  }
  
@@ -616,10 +616,10 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +	return arvif->nss_ifnum;
 +}
 +
- static void ath11k_mac_op_tx(struct ieee80211_hw *hw,
- 			     struct ieee80211_tx_control *control,
- 			     struct sk_buff *skb)
-@@ -6916,6 +7043,16 @@ static void ath11k_mac_op_tx(struct ieee
+ static int ath11k_mac_tx(struct ieee80211_hw *hw,
+ 			 struct ieee80211_tx_control *control,
+ 			 struct sk_buff *skb)
+@@ -6957,6 +7084,16 @@ static int ath11k_mac_tx(struct ieee802
  	if (ar->ab->nss_offload && !ath11k_nss_host_tx) {
  		struct sk_buff *orig = skb;
  
@@ -630,14 +630,14 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +		if (!(info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP) && !key &&
 +		    ieee80211_has_protected(hdr->frame_control)) {
 +			ieee80211_free_txskb(ar->hw, skb);
-+			return;
++			return 0;
 +		}
 +
  		/* Taken apart as the receiver would. A 4-address frame is
  		 * one only a station-side receiver takes, whichever end
  		 * sends it.
-@@ -6943,7 +7080,8 @@ static void ath11k_mac_op_tx(struct ieee
- 				return;
+@@ -6984,7 +7121,8 @@ static int ath11k_mac_tx(struct ieee802
+ 				return 0;
  		}
  
 -		if (nss_wifi_vdev_tx(arvif->nss_ifnum, skb)) {
@@ -646,7 +646,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			if (skb == orig)
  				ieee80211_free_txskb(ar->hw, skb);
  			else
-@@ -10516,6 +10654,7 @@ static int ath11k_mac_op_sta_state(struc
+@@ -10735,6 +10873,7 @@ static int ath11k_mac_op_sta_state(stru
  		use_4addr = arsta->use_4addr_set;
  		memset(arsta, 0, sizeof(*arsta));
  		arsta->use_4addr_set = use_4addr;
@@ -654,7 +654,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		arsta->arvif = arvif;
  		arsta->peer_ps_state = WMI_PEER_PS_STATE_DISABLED;
  		INIT_WORK(&arsta->update_wk, ath11k_sta_rc_update_wk);
-@@ -10564,6 +10703,10 @@ static int ath11k_mac_op_sta_state(struc
+@@ -10783,6 +10922,10 @@ static int ath11k_mac_op_sta_state(stru
  		spin_unlock_bh(&ar->data_lock);
  	} else if (old_state == IEEE80211_STA_ASSOC &&
  		   new_state == IEEE80211_STA_AUTHORIZED) {
@@ -665,7 +665,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		spin_lock_bh(&ar->ab->base_lock);
  
  		peer = ath11k_peer_find(ar->ab, arvif->vdev_id, sta->addr);
-@@ -10580,6 +10723,7 @@ static int ath11k_mac_op_sta_state(struc
+@@ -10799,6 +10942,7 @@ static int ath11k_mac_op_sta_state(stru
  		 */
  		if (ar->ab->nss_offload && peer_id)
  			nss_wifi_peer_authorize(ar->ab->nss_soc, peer_id, true);
@@ -673,7 +673,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  		if (vif->type == NL80211_IFTYPE_STATION && arvif->is_up) {
  			ret = ath11k_wmi_set_peer_param(ar, sta->addr,
-@@ -10629,6 +10773,7 @@ static int ath11k_mac_op_sta_state(struc
+@@ -10848,6 +10992,7 @@ static int ath11k_mac_op_sta_state(stru
  
  		if (ar->ab->nss_offload && peer_id)
  			nss_wifi_peer_authorize(ar->ab->nss_soc, peer_id, false);
@@ -681,15 +681,15 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	} else if (old_state == IEEE80211_STA_ASSOC &&
  		   new_state == IEEE80211_STA_AUTH &&
  		   (vif->type == NL80211_IFTYPE_AP ||
-@@ -10650,6 +10795,7 @@ static int ath11k_mac_op_sta_state(struc
- 	     test_bit(ATH11K_FLAG_CRASH_FLUSH, &ar->ab->dev_flags)))
- 		ret = 0;
+@@ -10873,6 +11018,7 @@ static int ath11k_mac_op_sta_state(stru
+ 	      new_state == IEEE80211_STA_NONE)))
+ 		ath11k_mac_atf_update(ar);
  
 +out:
  	mutex_unlock(&ar->conf_mutex);
  	return ret;
  }
-@@ -11315,7 +11461,9 @@ static int __ath11k_mac_register(struct
+@@ -11672,7 +11818,9 @@ static int __ath11k_mac_register(struct
  		ieee80211_hw_set(ar->hw, SW_CRYPTO_CONTROL);
  		ieee80211_hw_set(ar->hw, SUPPORT_FAST_XMIT);
  
@@ -700,7 +700,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  			     ab->wmi_ab.svc_map))
  			ieee80211_hw_set(ar->hw, SUPPORTS_AP_VLAN_GTK);
  	}
-@@ -11334,6 +11482,8 @@ static int __ath11k_mac_register(struct
+@@ -11691,6 +11839,8 @@ static int __ath11k_mac_register(struct
  			NL80211_EXT_FEATURE_CONTROL_PORT_OVER_NL80211_TX_STATUS;
  
  		ar->hw->wiphy->ext_features[ft / 8] &= ~BIT(ft % 8);
@@ -711,7 +711,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	ret = ieee80211_register_hw(ar->hw);
 --- a/drivers/net/wireless/ath/ath11k/peer.c
 +++ b/drivers/net/wireless/ath/ath11k/peer.c
-@@ -393,10 +393,9 @@ static bool ath11k_wds_same_net(struct n
+@@ -393,10 +393,9 @@ static bool ath11k_wds_same_net(struct 
   * it there. The peer takes its entries with it when it goes, so base_lock is
   * held from finding it.
   */
@@ -725,7 +725,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  {
  	struct ath11k_wds *e;
  
-@@ -448,6 +447,25 @@ static void ath11k_wds_enter(struct ath1
+@@ -448,6 +447,25 @@ static void ath11k_wds_enter(struct ath
  	ath11k_wds_queue(ab, e);
  }
  
@@ -751,7 +751,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  bool ath11k_wds_learn(void *priv, struct net_device *dev,
  		      const struct nss_wifi_wds_learn *l)
  {
-@@ -458,11 +476,17 @@ bool ath11k_wds_learn(void *priv, struct
+@@ -458,11 +476,17 @@ bool ath11k_wds_learn(void *priv, struc
  	struct ath11k_peer *peer;
  
  	vif = wdev ? wdev_to_ieee80211_vif(wdev) : NULL;
@@ -773,7 +773,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	if (l->kind == NSS_WIFI_WDS_MEC && ether_addr_equal(l->addr, dev->dev_addr))
 --- a/drivers/net/wireless/ath/ath11k/peer.h
 +++ b/drivers/net/wireless/ath/ath11k/peer.h
-@@ -41,6 +41,9 @@ void ath11k_peer_unmap_event(struct ath1
+@@ -41,6 +41,9 @@ void ath11k_peer_unmap_event(struct ath
  struct nss_wifi_wds_learn;
  bool ath11k_wds_learn(void *priv, struct net_device *dev,
  		      const struct nss_wifi_wds_learn *l);
@@ -785,7 +785,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  void ath11k_wds_unmap_event(struct ath11k_base *ab, u16 peer_id, const u8 *addr);
 --- a/drivers/net/wireless/ath/ath11k/wmi.c
 +++ b/drivers/net/wireless/ath/ath11k/wmi.c
-@@ -4614,7 +4614,8 @@ int ath11k_wmi_cmd_init(struct ath11k_ba
+@@ -4714,7 +4714,8 @@ int ath11k_wmi_cmd_init(struct ath11k_b
  		     ab->wmi_ab.svc_map))
  		config.is_reg_cc_ext_event_supported = 1;
  
@@ -794,4 +794,4 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +	    test_bit(WMI_TLV_SERVICE_VDEV_MULTI_GROUP_KEY_SUPPORT,
  		     ab->wmi_ab.svc_map))
  		config.max_num_group_keys = ATH11K_MAX_GROUP_KEYS;
- 
+ 	if (ath11k_atf_enabled(ab)) {

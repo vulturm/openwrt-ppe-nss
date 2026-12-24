@@ -12,17 +12,17 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 ---
 --- a/drivers/net/wireless/ath/ath11k/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
-@@ -10,6 +10,8 @@
- #include <linux/ieee80211.h>
+@@ -11,6 +11,8 @@
  #include <linux/kernel.h>
  #include <linux/skbuff.h>
+ #include <linux/soc/qcom/nss_wifi.h>
 +#include <net/dsfield.h>
 +#include <net/inet_ecn.h>
  #include "core.h"
  #include "debug.h"
  #include "debugfs_htt_stats.h"
-@@ -2959,6 +2961,65 @@ static bool ath11k_dp_rx_nss_vlan(struct
- 	return !!vlan_dev;
+@@ -3125,6 +3127,65 @@ drop:
+ 	return true;
  }
  
 +static bool ath11k_up_dscp;
@@ -87,11 +87,11 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  /* The NSS firmware hands up a frame the hardware did not decapsulate, such
   * as a block ack request, on the same path as ethernet. It goes to mac80211
   * as on the host's own receive path.
-@@ -2991,6 +3052,7 @@ bool ath11k_dp_rx_nss_80211(void *priv,
+@@ -3160,6 +3221,7 @@ bool ath11k_dp_rx_nss_80211(void *priv,
  		}
  		if (ehdr->h_proto == cpu_to_be16(ETH_P_PAE))
  			break;
 +		ath11k_dp_rx_nss_up_dscp(priv, dev, msdu);
- 		return ath11k_dp_rx_nss_vlan(dev, msdu, napi);
- 	default:
- 		return false;
+ 		if (iftype == NL80211_IFTYPE_STATION)
+ 			ath11k_wds_heard_upstream(priv, dev, ehdr->h_source);
+ 		if (iftype == NL80211_IFTYPE_AP ||

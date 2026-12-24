@@ -28,10 +28,10 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  
  #include "core.h"
  #include "peer.h"
-@@ -2800,6 +2801,16 @@ static void ath11k_core_restart(struct w
- 	if (READ_ONCE(ab->nss_stop))
- 		return;
- 
+@@ -2962,6 +2963,15 @@ static void ath11k_core_restart(struct 
+ 	spin_lock_bh(&ab->base_lock);
+ 	down = ab->recovery_fw_down_count;
+ 	spin_unlock_bh(&ab->base_lock);
 +	/* The same for a core that died and will run again: its reset powers
 +	 * the device down under whatever this starts. The fault is read first,
 +	 * because it is cleared only once the reset is queued.
@@ -41,7 +41,6 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 +		ath11k_info(ab, "recovery left to the NSS firmware's reset\n");
 +		return;
 +	}
-+
+ 
  	ret = ath11k_core_reconfigure_on_crash(ab);
  	if (ret) {
- 		ath11k_err(ab, "failed to reconfigure driver on crash recovery\n");

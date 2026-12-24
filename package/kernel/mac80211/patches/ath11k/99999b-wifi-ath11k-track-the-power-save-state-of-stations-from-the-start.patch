@@ -12,8 +12,8 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
 ---
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -6781,6 +6781,10 @@ static int ath11k_mac_restart_failed(str
- 	return -ERESTART;
+@@ -6905,6 +6905,10 @@ void ath11k_mac_sta_report_txrate(struc
+ 	arsta->last_txrate = arsta->txrate;
  }
  
 +static bool ath11k_peer_ps_state = true;
@@ -23,7 +23,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  static int ath11k_mac_op_start(struct ieee80211_hw *hw)
  {
  	struct ath11k *ar = hw->priv;
-@@ -6836,6 +6840,17 @@ static int ath11k_mac_op_start(struct ie
+@@ -6960,6 +6964,17 @@ static int ath11k_mac_op_start(struct i
  				    ret);
  	}
  

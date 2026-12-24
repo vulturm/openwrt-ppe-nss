@@ -40,7 +40,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  module_param_named(frame_mode, ath11k_frame_mode, uint, 0644);
 --- a/drivers/net/wireless/ath/ath11k/core.h
 +++ b/drivers/net/wireless/ath/ath11k/core.h
-@@ -868,6 +868,8 @@ struct ath11k {
+@@ -877,6 +877,8 @@ struct ath11k {
  	/* protected by conf_mutex */
  	bool ps_state_enable;
  	bool ps_timekeeper_enable;
@@ -49,7 +49,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	s8 max_allowed_tx_power;
  
  #ifdef CPTCFG_ATH11K_CFR
-@@ -1435,4 +1437,11 @@ static inline const char *ath11k_bus_str
+@@ -1444,4 +1446,11 @@ static inline const char *ath11k_bus_st
  
  void ath11k_core_pm_notifier_unregister(struct ath11k_base *ab);
  
@@ -71,7 +71,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  #include "peer.h"
  #include "hif.h"
  
-@@ -1362,6 +1363,48 @@ static const struct file_operations fops
+@@ -1362,6 +1363,48 @@ static const struct file_operations fop
  	.llseek = default_llseek,
  };
  
@@ -120,7 +120,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  static void ath11k_reset_peer_ps_duration(void *data,
  					  struct ieee80211_sta *sta)
  {
-@@ -1544,6 +1587,10 @@ int ath11k_debugfs_register(struct ath11
+@@ -1544,6 +1587,10 @@ int ath11k_debugfs_register(struct ath1
  	debugfs_create_file("ps_state_enable", 0600, ar->debug.debugfs_pdev, ar,
  			    &fops_ps_state_enable);
  
@@ -133,7 +133,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  		debugfs_create_file("ps_timekeeper_enable", 0600,
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -6779,6 +6779,15 @@ static int ath11k_mac_op_start(struct ie
+@@ -6931,6 +6931,15 @@ static int ath11k_mac_op_start(struct i
  		goto err;
  	}
  
@@ -149,7 +149,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	if (test_bit(WMI_TLV_SERVICE_SPOOF_MAC_SUPPORT, ar->wmi->wmi_ab->svc_map)) {
  		ret = ath11k_wmi_scan_prob_req_oui(ar, ar->mac_addr);
  		if (ret) {
-@@ -9942,6 +9951,91 @@ exit:
+@@ -10103,6 +10112,91 @@ exit:
  	return ret;
  }
  
@@ -241,7 +241,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  static int ath11k_mac_station_add(struct ath11k *ar,
  				  struct ieee80211_vif *vif,
  				  struct ieee80211_sta *sta)
-@@ -10229,6 +10323,12 @@ static int ath11k_mac_op_sta_state(struc
+@@ -10393,6 +10487,12 @@ static int ath11k_mac_op_sta_state(stru
  	if (new_state < old_state)
  		ret = 0;
  
@@ -256,7 +256,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  }
 --- a/drivers/net/wireless/ath/ath11k/mac.h
 +++ b/drivers/net/wireless/ath/ath11k/mac.h
-@@ -184,6 +184,8 @@ void ath11k_mac_fill_reg_tpc_info(struct
+@@ -184,6 +184,8 @@ void ath11k_mac_fill_reg_tpc_info(struc
  				  struct ieee80211_chanctx_conf *ctx);
  int ath11k_mac_fw_stats_request(struct ath11k *ar,
  				struct stats_request_params *req_param);
@@ -267,7 +267,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
   */
 --- a/drivers/net/wireless/ath/ath11k/wmi.c
 +++ b/drivers/net/wireless/ath/ath11k/wmi.c
-@@ -1389,6 +1389,99 @@ int ath11k_wmi_pdev_set_param(struct ath
+@@ -1389,6 +1389,99 @@ int ath11k_wmi_pdev_set_param(struct at
  	return ret;
  }
  
@@ -367,20 +367,19 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  int ath11k_wmi_pdev_set_ps_mode(struct ath11k *ar, int vdev_id,
  				enum wmi_sta_ps_mode psmode)
  {
-@@ -4504,6 +4597,13 @@ int ath11k_wmi_cmd_init(struct ath11k_ba
+@@ -4510,6 +4603,12 @@ int ath11k_wmi_cmd_init(struct ath11k_b
+ 	if (test_bit(WMI_TLV_SERVICE_VDEV_MULTI_GROUP_KEY_SUPPORT,
  		     ab->wmi_ab.svc_map))
- 		config.is_reg_cc_ext_event_supported = 1;
- 
+ 		config.max_num_group_keys = ATH11K_MAX_GROUP_KEYS;
 +	if (ath11k_atf_enabled(ab)) {
 +		config.flag1 |= WMI_RSRC_CFG_FLAG1_ATF_CONFIG_ENABLE;
 +		ath11k_info(ab, "airtime fairness enabled\n");
 +	} else if (ath11k_atf) {
 +		ath11k_warn(ab, "firmware offers no airtime fairness\n");
 +	}
-+
+ 
  	memcpy(&wmi_ab->wlan_resource_config, &config, sizeof(config));
  
- 	init_param.res_cfg = &wmi_ab->wlan_resource_config;
 --- a/drivers/net/wireless/ath/ath11k/wmi.h
 +++ b/drivers/net/wireless/ath/ath11k/wmi.h
 @@ -212,6 +212,7 @@ enum wmi_cmd_group {
@@ -399,7 +398,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  };
  
  enum wmi_tlv_event_id {
-@@ -1892,6 +1894,8 @@ enum wmi_tlv_tag {
+@@ -1894,6 +1896,8 @@ enum wmi_tlv_tag {
  	WMI_TAG_PEER_CFR_CAPTURE_EVENT = 0x317,
  	WMI_TAG_CFR_CAPTURE_PHASE_PARAM = 0x33b,
  	WMI_TAG_FILS_DISCOVERY_TMPL_CMD = 0x344,
@@ -408,7 +407,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  	WMI_TAG_PDEV_SRG_BSS_COLOR_BITMAP_CMD = 0x37b,
  	WMI_TAG_PDEV_SRG_PARTIAL_BSSID_BITMAP_CMD,
  	WMI_TAG_PDEV_SRG_OBSS_COLOR_ENABLE_BITMAP_CMD = 0x381,
-@@ -2353,6 +2357,7 @@ struct wmi_init_cmd {
+@@ -2355,6 +2359,7 @@ struct wmi_init_cmd {
  } __packed;
  
  #define WMI_RSRC_CFG_FLAG1_BSS_CHANNEL_INFO_64 BIT(5)
@@ -416,7 +415,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  #define WMI_RSRC_CFG_FLAG2_CALC_NEXT_DTIM_COUNT_SET BIT(9)
  #define WMI_RSRC_CFG_FLAG1_ACK_RSSI BIT(18)
  
-@@ -2572,6 +2577,49 @@ struct wmi_mac_addr {
+@@ -2574,6 +2579,49 @@ struct wmi_mac_addr {
  	} __packed;
  } __packed;
  
@@ -466,7 +465,7 @@ Signed-off-by: Mihai Vultur <xanto@egaming.ro>
  struct wmi_dma_ring_capabilities {
  	u32 tlv_header;
  	u32 pdev_id;
-@@ -6450,6 +6498,10 @@ int ath11k_wmi_vdev_start(struct ath11k
+@@ -6454,6 +6502,10 @@ int ath11k_wmi_vdev_start(struct ath11k
  			  bool restart);
  int ath11k_wmi_set_peer_param(struct ath11k *ar, const u8 *peer_addr,
  			      u32 vdev_id, u32 param_id, u32 param_val);

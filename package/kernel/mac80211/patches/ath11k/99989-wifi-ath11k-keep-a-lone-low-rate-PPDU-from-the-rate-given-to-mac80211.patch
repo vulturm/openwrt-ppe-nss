@@ -23,7 +23,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 ---
 --- a/drivers/net/wireless/ath/ath11k/core.h
 +++ b/drivers/net/wireless/ath/ath11k/core.h
-@@ -537,6 +537,8 @@ struct ath11k_per_ppdu_tx_stats {
+@@ -546,6 +546,8 @@ struct ath11k_per_ppdu_tx_stats {
  };
  
  DECLARE_EWMA(avg_rssi, 10, 8)
@@ -32,8 +32,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  struct ath11k_per_peer_cfr_capture {
  	enum ath11k_cfr_capture_method cfr_method;
-@@ -559,7 +561,10 @@ struct ath11k_sta {
- 	struct work_struct set_4addr_wk;
+@@ -567,7 +569,10 @@ struct ath11k_sta {
+ 	struct work_struct update_wk;
  	struct rate_info txrate;
  	u32 peer_nss;
 +	/* the rate given to mac80211, ath11k_mac_sta_report_txrate() */
@@ -56,7 +56,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  	 * So skip peer stats update for mgmt packets.
 --- a/drivers/net/wireless/ath/ath11k/dp_tx.c
 +++ b/drivers/net/wireless/ath/ath11k/dp_tx.c
-@@ -708,7 +708,7 @@ void ath11k_dp_tx_update_txcompl(struct
+@@ -761,7 +761,7 @@ void ath11k_dp_tx_update_txcompl(struct
  	 * mac80211, which estimates airtime from it.
  	 */
  	if (ab->hw_params.single_pdev_only)
@@ -67,7 +67,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  		ath11k_debugfs_sta_add_tx_stats(arsta, peer_stats, rate_idx);
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -6690,6 +6690,43 @@ static int ath11k_mac_config_mon_status_
+@@ -6848,6 +6848,43 @@ static int ath11k_mac_config_mon_status
  	return ret;
  }
  
@@ -121,7 +121,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  
  struct ath11k_generic_iter {
  	struct ath11k *ar;
-@@ -161,6 +162,7 @@ struct ath11k *ath11k_mac_get_ar_by_vdev
+@@ -161,6 +162,7 @@ struct ath11k *ath11k_mac_get_ar_by_vde
  struct ath11k *ath11k_mac_get_ar_by_pdev_id(struct ath11k_base *ab, u32 pdev_id);
  
  void ath11k_mac_drain_tx(struct ath11k *ar);
