@@ -32,6 +32,15 @@ wifi_load_host() {
 start_service() {
 	local dev dir fw i param qcn want
 
+	# Once ath11k_ahb is loaded, the data path is not changed during this
+	# boot. A package upgrade starts this service again on the live system,
+	# which would only mark the bring-up as failed and turn the offload off
+	# for the next boot.
+	[ -d /sys/module/ath11k_ahb ] && {
+		logger -t nss-wifi "the Wi-Fi data path is already chosen for this boot"
+		return 0
+	}
+
 	[ "$(uci -q get nss-wifi.general.offload)" = "1" ] || {
 		wifi_load_host
 		return 0
