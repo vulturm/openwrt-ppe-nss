@@ -55,6 +55,7 @@
 #define NSS_SHAPER_TAG_CODEL		0x100000
 
 #define NSS_SHAPER_MAX			8
+#define NSS_SHAPER_MIN_FLOWS		64
 
 struct nss_shaper_rate_param {
 	u32 rate;		/* bytes per second */
@@ -191,6 +192,7 @@ struct nss_shaper {
 	void *mem;
 	dma_addr_t dma;
 	size_t mem_sz;
+	u32 flows;		/* as many as there was memory for */
 	struct nss_shaper_totals tot;
 	bool assigned, tbl, codel;
 };
@@ -202,7 +204,7 @@ static const struct nss_shaper_cfg nss_shaper_defaults = {
 	.burst = 0,		/* from the rate */
 	.target = 5000,
 	.interval = 100000,
-	.limit = 10240,
+	.limit = 2048,		/* the buffers are Wi-Fi's too */
 	.flows = 1024,
 	.quantum = 1514,
 	.ecn = 1,
@@ -354,10 +356,18 @@ static int nss_shaper_build(struct nss_core *core, struct nss_shaper *s)
 	if (ret)
 		return ret;
 
-	s->mem_sz = (size_t)m.msg.config.msg.node.mem_req * s->cfg.flows;
-	s->mem = dma_alloc_coherent(core->dev, s->mem_sz, &s->dma, GFP_KERNEL);
-	if (!s->mem)
-		return -ENOMEM;
+	/* One contiguous block, which a router that has run for long may not
+	 * have: fewer queues share more, no shaper leaves the radio's queue.
+	 */
+	for (s->flows = s->cfg.flows; ; s->flows /= 2) {
+		s->mem_sz = (size_t)m.msg.config.msg.node.mem_req * s->flows;
+		s->mem = dma_alloc_coherent(core->dev, s->mem_sz, &s->dma,
+					    GFP_KERNEL | __GFP_NOWARN);
+		if (s->mem)
+			break;
+		if (s->flows / 2 < NSS_SHAPER_MIN_FLOWS)
+			return -ENOMEM;
+	}
 
 	memset(&m, 0, sizeof(m));
 	p = &m.msg.config.msg.node.codel;
@@ -365,7 +375,7 @@ static int nss_shaper_build(struct nss_core *core, struct nss_shaper *s)
 	p->target = s->cfg.target / 1000;
 	p->interval = s->cfg.interval / 1000;
 	p->mtu = s->mtu;
-	p->flows = s->cfg.flows;
+	p->flows = s->flows;
 	p->flows_mem = s->dma;
 	p->flows_mem_sz = s->mem_sz;
 	p->quantum = s->cfg.quantum;
@@ -575,7 +585,7 @@ static ssize_t nss_shaper_write(struct file *file, const char __user *ubuf,
 	}
 	dev_info(core->dev, "%s: tbl %u kbit/s over fq_codel on interface %d, shaper %u, target %u us, interval %u us, limit %u, %u flows\n",
 		 s->name, cfg.rate, if_num, s->shaper_id, cfg.target,
-		 cfg.interval, cfg.limit, cfg.flows);
+		 cfg.interval, cfg.limit, s->flows);
 out:
 	dev_put(dev);
 	return ret ?: count;
@@ -597,7 +607,7 @@ static int nss_shaper_show(struct seq_file *sf, void *unused)
 		seq_printf(sf, "%s if=%d rate=%u burst=%u target=%u interval=%u limit=%u flows=%u ecn=%u",
 			   s->name, s->if_num, s->cfg.rate,
 			   nss_shaper_burst(s), s->cfg.target, s->cfg.interval,
-			   s->cfg.limit, s->cfg.flows, s->cfg.ecn);
+			   s->cfg.limit, s->flows, s->cfg.ecn);
 		seq_printf(sf, " enq_bytes=%llu enq_pkts=%llu deq_bytes=%llu deq_pkts=%llu overlimit=%llu codel_drops=%llu ecn_marks=%llu new_flows=%llu",
 			   t->enqueued_bytes, t->enqueued_packets,
 			   t->dequeued_bytes, t->dequeued_packets,
