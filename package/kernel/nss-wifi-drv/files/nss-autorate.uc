@@ -11,6 +11,10 @@
 // tsping. A probe is a sparse flow that fq_codel sends ahead of the bulk, so
 // its delay is the queue below the shaper - the one this exists to empty.
 //
+// What the link brings in queues at the access point instead. A second shaper,
+// "<dev>:in", is kept the narrower of the two in the same way, by the delay of
+// the other direction, so the senders slow down before that queue stands.
+//
 // Every uplink is steered by the delay towards the same reflectors, so with
 // more than one only that on the way to them is measured.
 //
@@ -37,6 +41,11 @@ const DOWN_REFRACTORY_MS = 400;	// a cut needs a round trip to show
 const NARROWEST = 0.9;		// passing this much of its rate, the shaper is the bottleneck
 const LOAD_CUT = 0.3;		// below this the radio's queue is not ours
 const BEHIND = 0.92;		// the radio sends less than the shaper passes it
+const CLOCK_SLACK_MS = 3;	// one way later than the round trip: a clock was set
+const PHY_LOAD = 30000;		// kbit/s received, for its PHY rate to mean something,
+const PHY_SHARE = 0.5;		// or this much of the shaper's rate, when that is less
+const PHY_NEED = 5;		// samples of it, before it is used
+const BOTH_MS = 1000;		// both directions loaded, or not, for this long
 const LOST_MS = 500;		// a probe this late counts as late, answered or not
 const SILENT_MS = 3000;		// no answer at all: the reflector, not the queue
 const NO_REPLY_MS = 15000;	// and after this long there is nothing to go by
@@ -62,9 +71,11 @@ function opt(name, dflt) {
 
 const cfg = {
 	upload_delay_ms: +opt('upload_delay_ms', 8),
+	download_delay_ms: +opt('download_delay_ms', 15),
 	eff_init: +opt('eff_init', 0.7),
 	eff_min: +opt('eff_min', 0.2),
 	eff_max: +opt('eff_max', 0.95),
+	download: +opt('download', 1),
 	state: opt('state', '/tmp/nss-autorate.json'),
 	reflectors: opt('reflector', null),
 };
@@ -155,10 +166,16 @@ if (!sock)
 	die(`raw ICMP socket: ${socket.error()}\n`);
 
 let reflectors = [];		// { addr, base, replies, sent }
-let late = [];			// last BLOAT_OF probes: true = above delay_ms
-let hist = map([ ...HIST_LE, 0 ], () => 0);	// the last is +Inf
-let hist_sum = 0;
-let window = [];		// [t, delta_ms] over WINDOW_S
+function delays(limit) {
+	return {
+		limit,		// ms over the baseline that count as a queue
+		late: [],	// last BLOAT_OF probes: true = above the limit
+		hist: map([ ...HIST_LE, 0 ], () => 0),	// the last is +Inf
+		hist_sum: 0,
+		window: [],	// [t, delta_ms] over WINDOW_S
+	};
+}
+const owd = { up: delays(cfg.upload_delay_ms), down: delays(cfg.download_delay_ms) };
 let last_reply = 0;
 let watched = now();		// since when the reflectors are asked
 let unanswered = false;
@@ -172,22 +189,25 @@ function set_reflectors() {
 	for (let r in reflectors) keep[r.addr] = r;
 	if (length(filter(want, a => !keep[a])))
 		watched = now();
-	reflectors = map(want, a => keep[a] ?? { addr: a, base: null, replies: 0, sent: 0 });
+	reflectors = map(want, a => keep[a] ?? { addr: a, base: {}, replies: 0, sent: 0 });
 }
 
 // Another access point: neither its delays nor its answers so far compare.
 function forget_delays() {
 	for (let r in reflectors)
-		r.base = null;
+		r.base = {};
 	pending = {};
-	late = [];
+	for (let dir, o in owd)
+		o.late = [];
 }
 
 // No uplink to shape (wired, or the station gone): no probes, no stale delays.
 function go_idle() {
 	reflectors = [];
-	late = [];
-	window = [];
+	for (let dir, o in owd) {
+		o.late = [];
+		o.window = [];
+	}
 	pending = {};
 }
 
@@ -222,8 +242,24 @@ function keep(list, v, n) {
 	if (length(list) > n) shift(list);
 }
 
-function mark(is_late) {
-	keep(late, is_late, BLOAT_OF);
+function mark(o, is_late) {
+	keep(o.late, is_late, BLOAT_OF);
+}
+
+// How far a delay is above its baseline, which follows it down fast and up slowly.
+function above(base, dir, ms) {
+	base[dir] = base[dir] == null ? ms :
+		base[dir] + (ms - base[dir]) * (ms < base[dir] ? BASE_FALL : BASE_RISE);
+	return ms - base[dir];
+}
+
+function record(o, t, delta) {
+	mark(o, delta > o.limit);
+	push(o.window, [t, delta]);
+	let b = 0;
+	while (b < length(HIST_LE) && delta > HIST_LE[b]) b++;
+	o.hist[b]++;
+	o.hist_sum += max(0, delta);
 }
 
 // A queue long enough to hold a probe past LOST_MS is the case that matters most,
@@ -236,7 +272,8 @@ function expire(t) {
 			last_lost = +n;
 			if (in_a_row) held_at = t;
 			delete pending[n];
-			mark(in_a_row);
+			mark(owd.up, in_a_row);
+			mark(owd.down, in_a_row);
 		}
 }
 
@@ -255,18 +292,22 @@ function on_reply() {
 		let n = rd16(d, hl + 6);
 		if (pending[n] == null)		// already counted as lost
 			continue;
+		let t = now(), rtt = t - pending[n];
 		delete pending[n];
-		let owd = wrap_ms(rx - rd32(d, hl + 8));
-		r.base = r.base == null ? owd :
-			r.base + (owd - r.base) * (owd < r.base ? BASE_FALL : BASE_RISE);
-		let delta = owd - r.base, t = now();
+		let ms = {
+			up: wrap_ms(rx - rd32(d, hl + 8)),
+			down: wrap_ms(utc_ms() - rd32(d, hl + 16)),
+		};
+		let queued = above(r.base, 'rtt', rtt);
+		for (let dir, o in owd) {
+			let delta = above(r.base, dir, ms[dir]);
+			if (delta > queued + CLOCK_SLACK_MS) {
+				r.base[dir] = ms[dir] - queued;
+				delta = queued;
+			}
+			record(o, t, delta);
+		}
 		r.replies++;
-		mark(delta > cfg.upload_delay_ms);
-		push(window, [t, delta]);
-		let b = 0;
-		while (b < length(HIST_LE) && delta > HIST_LE[b]) b++;
-		hist[b]++;
-		hist_sum += max(0, delta);
 	}
 }
 
@@ -278,13 +319,28 @@ function check_answers(t) {
 	unanswered = silent;
 }
 
-function bloated() {
-	return length(filter(late, x => x)) >= BLOAT_NEED;
+function bloated(o) {
+	return length(filter(o.late, x => x)) >= BLOAT_NEED;
 }
 
 // ---- rate control ----------------------------------------------------------
 
-let devs = {};			// name -> state
+let devs = {};			// name -> { name, ifindex, up, down }
+
+function control(node, dir) {
+	return {
+		node, dir, eff: cfg.eff_init, applied: 0, phy: [], ref: null, bytes: [],
+		achieved: 0, passed: 0, last_cut: 0, cuts: 0, raises: 0, rates: [],
+		refused: false, retry_at: 0, retry_ms: 0, open: false,
+		before: null,		// eff and knee ahead of the cuts, while the delay lasts
+		not_ours: 0,		// until then a delay alone is no reason to cut
+		knee: cfg.eff_init,	// where the queue forms, learned at each cut
+	};
+}
+
+function controls(d) {
+	return d.down ? [d.up, d.down] : [d.up];
+}
 
 function scan() {
 	let seen = {};
@@ -294,12 +350,8 @@ function scan() {
 	for (let name, ifindex in seen)
 		if (devs[name]?.ifindex != ifindex)
 			devs[name] = {
-				name, ifindex, eff: cfg.eff_init, applied: 0, phy: [], bytes: [],
-				achieved: 0, passed: 0, last_cut: 0, cuts: 0, raises: 0, rates: [],
-				refused: false, retry_at: 0, retry_ms: 0, open: false,
-				before: null,		// eff and knee ahead of the cuts, while the delay lasts
-				not_ours: 0,		// until then a delay alone is no reason to cut
-				knee: cfg.eff_init,	// where the queue forms, learned at each cut
+				name, ifindex, up: control(name, 'up'),
+				down: cfg.download ? control(`${name}:in`, 'down') : null,
 			};
 	for (let name in keys(devs))
 		if (!seen[name])
@@ -319,14 +371,14 @@ function set_rate(d, kbit) {
 	let t = now();
 	if (t < d.retry_at)
 		return;
-	if (shaper_write(`${d.name} rate=${kbit}`)) {
+	if (shaper_write(`${d.node} rate=${kbit}`)) {
 		d.applied = kbit;
 		d.open = !kbit;
 		d.refused = false;
 		d.retry_ms = 0;
 	} else {
 		if (!d.refused)
-			warn(`nss-autorate: ${d.name}: the shaper refused rate ${kbit}\n`);
+			warn(`nss-autorate: ${d.node}: the shaper refused rate ${kbit}\n`);
 		d.refused = true;
 		d.retry_ms = min(max(d.retry_ms * 2, RETRY_MS), RETRY_MAX_MS);
 		d.retry_at = t + d.retry_ms;
@@ -359,33 +411,37 @@ function held(d, t) {
 
 let shaper = {};			// the last read, per device
 
-// kbit/s over the last n samples: what the radio sent, what the shaper passed it
+// kbit/s over the last n samples: what the radio sent, or brought in, and what
+// the shaper passed. The shaper's counters start over with its tree.
 function rates(bytes, n) {
 	let a = bytes[max(0, length(bytes) - n)], b = bytes[length(bytes) - 1];
 	let ms = b[0] - a[0];
 	if (ms <= 0)
 		return [0, 0];
-	return [(b[1] - a[1]) * 8 / ms, b[2] >= a[2] ? (b[2] - a[2]) * 8 / ms : 0];
+	return map([1, 2], i => max(0, b[i] - a[i]) * 8 / ms);
 }
 
-function tick_dev(d, t) {
-	let sta = station(d.name), st = sta?.sta_info;
-	if (!st?.tx_bitrate?.bitrate32)
-		return;
-	if (d.bssid && d.bssid != sta.mac)
-		forget_delays();
-	d.bssid = sta.mac;
+function tick_dir(d, t, bitrate, sent, other) {
+	let sh = shaper[d.node];
 
-	keep(d.phy, st.tx_bitrate.bitrate32 * 100, 10);
-	keep(d.bytes, [t, st.tx_bytes64 ?? st.tx_bytes, shaper[d.name]?.deq_bytes ?? 0], 6);
-
-	let phy = median(d.phy);
+	keep(d.bytes, [t, sent ?? sh?.enq_bytes ?? 0, sh?.deq_bytes ?? 0], 6);
 	let second = rates(d.bytes, length(d.bytes)), last = rates(d.bytes, 3);
 	d.achieved = second[0];
 	d.passed = second[1];
 
+	// The last frame received says little on an idle link: a beacon, an ACK.
+	// Until there has been a load, the other direction's PHY rate stands in.
+	// The shaper itself must not keep the load below what counts as one.
+	let loaded = d.applied ? min(PHY_LOAD, d.applied * PHY_SHARE) : PHY_LOAD;
+	if (bitrate && (d.dir == 'up' || last[0] > loaded))
+		keep(d.phy, bitrate * 100, 10);
+	let phy = d.dir == 'up' || length(d.phy) >= PHY_NEED ? median(d.phy) : other;
+	d.ref = phy;
+	if (!phy)
+		return;
+
 	let load = d.applied ? d.passed / d.applied : 0;
-	let alive = t - last_reply < SILENT_MS;
+	let alive = t - last_reply < SILENT_MS, late = bloated(owd[d.dir]);
 
 	// The radio's queue grows while the radio sends less than the shaper
 	// passes it, and stands, with both the same, once the senders' windows
@@ -394,14 +450,14 @@ function tick_dev(d, t) {
 	// is the air being busy (the parent sending, a neighbour), which a lower
 	// rate would not shorten.
 	let narrowest = d.applied && last[1] >= d.applied * NARROWEST;
-	let behind = d.achieved < d.passed * BEHIND;
-	let late_ours = alive && bloated() && load >= LOAD_CUT &&
+	let behind = d.dir == 'up' && d.achieved < d.passed * BEHIND;
+	let late_ours = alive && late && load >= LOAD_CUT &&
 		(!narrowest || behind) && (behind || t >= d.not_ours);
 	// A queue of ours drains once the shaper is the narrowest point. The delay
 	// still there, it is the air's, and the cut only took speed: undo it.
-	if (!bloated())
+	if (!late)
 		d.before = null;
-	else if (d.before && narrowest && !behind && t - d.last_cut >= DRAIN_MS) {
+	else if (d.dir == 'up' && d.before && narrowest && !behind && t - d.last_cut >= DRAIN_MS) {
 		d.eff = d.before[0];
 		d.knee = d.before[1];
 		d.before = null;
@@ -418,7 +474,7 @@ function tick_dev(d, t) {
 			d.last_cut = t;
 			d.cuts++;
 		}
-	} else if (alive && !bloated() && narrowest && d.eff < cfg.eff_max) {
+	} else if (alive && !late && narrowest && d.eff < cfg.eff_max) {
 		let gap = d.knee * KNEE_SHY - d.eff;
 		d.eff = min(cfg.eff_max, d.eff + (gap > 0 ? max(STEP_UP, gap * RECOVER) : STEP_PROBE));
 		d.raises++;
@@ -436,6 +492,42 @@ function tick_dev(d, t) {
 	apply(d, kbit);
 }
 
+// The two directions share the air. Only the upload's queue is seen to grow when
+// both are loaded, and it would do all the yielding: hold the download to the
+// upload's delay meanwhile.
+let both = false, both_changed = 0;
+function share_air(t) {
+	let now_both = false;
+	for (let name, d in devs)
+		if (d.down?.applied && d.up.applied &&
+		    d.up.passed >= d.up.applied * LOAD_CUT && d.down.passed >= d.down.applied * LOAD_CUT)
+			now_both = true;
+	if (now_both == both)
+		both_changed = t;
+	else if (t - both_changed >= BOTH_MS) {
+		both = now_both;
+		owd.down.limit = both ? min(cfg.upload_delay_ms, cfg.download_delay_ms) : cfg.download_delay_ms;
+	}
+}
+
+function tick_dev(d, t) {
+	let sta = station(d.name), st = sta?.sta_info;
+	if (!st)
+		return;
+	if (d.bssid && d.bssid != sta.mac)
+		forget_delays();
+	d.bssid = sta.mac;
+
+	tick_dir(d.up, t, st.tx_bitrate?.bitrate32, st.tx_bytes64 ?? st.tx_bytes);
+	if (d.down)
+		tick_dir(d.down, t, st.rx_bitrate?.bitrate32, null, d.up.ref);
+}
+
+function drop_old(list, t) {
+	while (length(list) && t - list[0][0] > WINDOW_S * 1000)
+		shift(list);
+}
+
 function tick() {
 	if (!length(devs))
 		return;
@@ -445,42 +537,57 @@ function tick() {
 	shaper = shaper_read();
 	for (let name, d in devs)
 		tick_dev(d, t);
-	while (length(window) && t - window[0][0] > WINDOW_S * 1000)
-		shift(window);
+	share_air(t);
+	for (let dir, o in owd)
+		drop_old(o.window, t);
 	for (let name, d in devs)
-		while (length(d.rates) && t - d.rates[0][0] > WINDOW_S * 1000)
-			shift(d.rates);
+		for (let c in controls(d))
+			drop_old(c.rates, t);
 }
 
 // ---- the state file -------------------------------------------------
 
+function owd_hist(o) {
+	let cum = 0;
+	return { le: HIST_LE, counts: map(o.hist, c => (cum += c)), sum_ms: o.hist_sum };
+}
+
+function control_state(d) {
+	let sh = shaper[d.node];
+
+	// A tree the firmware dropped with its interface is rebuilt here.
+	if ((d.applied || d.open) && !sh) {
+		d.applied = 0;
+		d.open = false;
+		if (!unanswered)
+			apply(d, int(d.eff * (d.ref ?? 0)) || 1000);
+	}
+	let applied = map(d.rates, x => x[1]), rq = quantiles(applied);
+	return {
+		state: control_name(d), rate_kbit: d.applied, phy_kbit: d.ref, eff: d.eff,
+		achieved_kbit: int(d.achieved), passed_kbit: int(d.passed),
+		cuts: d.cuts, raises: d.raises,
+		rate_min_kbit: applied[0],
+		rate_p50_kbit: rq?.p50, rate_max_kbit: rq?.max,
+		shaper: sh,
+	};
+}
+
 function write_state() {
-	let sh = shaper, out = { time: time(), window_s: WINDOW_S,
-		delay_ms: cfg.upload_delay_ms, reflectors: [], devices: {} };
+	let out = { time: time(), window_s: WINDOW_S,
+		delay_ms: owd.up.limit, download_delay_ms: owd.down.limit, reflectors: [], devices: {} };
 
 	for (let r in reflectors)
-		push(out.reflectors, { addr: r.addr, base_ms: r.base, sent: r.sent, replies: r.replies });
-	out.owd_delta_ms = quantiles(map(window, x => x[1]));
-	let cum = 0;
-	out.owd_hist = { le: HIST_LE, counts: map(hist, c => (cum += c)), sum_ms: hist_sum };
+		push(out.reflectors, { addr: r.addr, base_ms: r.base.up, sent: r.sent, replies: r.replies });
+	out.owd_delta_ms = quantiles(map(owd.up.window, x => x[1]));
+	out.owd_hist = owd_hist(owd.up);
+	out.owd_down_delta_ms = quantiles(map(owd.down.window, x => x[1]));
+	out.owd_down_hist = owd_hist(owd.down);
 
 	for (let name, d in devs) {
-		// A tree the firmware dropped with its interface is rebuilt here.
-		if ((d.applied || d.open) && !sh[name]) {
-			d.applied = 0;
-			d.open = false;
-			if (!unanswered)
-				apply(d, int(d.eff * (median(d.phy) ?? 0)) || 1000);
-		}
-		let applied = map(d.rates, x => x[1]), rq = quantiles(applied);
-		out.devices[name] = {
-			state: control_name(d), rate_kbit: d.applied, phy_kbit: median(d.phy), eff: d.eff,
-			achieved_kbit: int(d.achieved), passed_kbit: int(d.passed),
-			cuts: d.cuts, raises: d.raises,
-			rate_min_kbit: applied[0],
-			rate_p50_kbit: rq?.p50, rate_max_kbit: rq?.max,
-			shaper: sh[name],
-		};
+		out.devices[name] = control_state(d.up);
+		if (d.down)
+			out.devices[name].download = control_state(d.down);
 	}
 
 	let tmp = cfg.state + '.tmp';
@@ -488,9 +595,21 @@ function write_state() {
 	fs.rename(tmp, cfg.state);
 }
 
+// A reply that comes while the state is put together is read late, and would
+// count as a queue: wait, 200 ms at most, for a moment with no probe on its way.
+function write_state_quietly(tries) {
+	if (tries && length(pending))
+		uloop.timer(10, () => write_state_quietly(tries - 1));
+	else
+		write_state();
+}
+
 function shutdown() {
 	for (let name, d in devs)
-		shaper_write(`${name} off`);
+		for (let c in controls(d))
+			// Nobody is left to adjust a rate that stays.
+			if (!shaper_write(`${c.node} off`))
+				shaper_write(`${c.node} rate=0`);
 	uloop.end();
 }
 
@@ -500,7 +619,7 @@ uloop.handle(sock, on_reply, uloop.ULOOP_READ);
 uloop.interval(PROBE_MS, probe);
 uloop.interval(TICK_MS, tick);
 uloop.interval(SCAN_MS, scan);
-uloop.interval(STATE_MS, write_state);
+uloop.interval(STATE_MS, () => write_state_quietly(20));
 uloop.signal('TERM', shutdown);
 uloop.signal('INT', shutdown);
 uloop.run();
