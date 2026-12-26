@@ -21,7 +21,12 @@
  *	      [limit=<packets>] [flows=<n>] [quantum=<bytes>] [ecn=0|1]
  *		builds the tree, or changes the rate of one already built
  *	<dev> off
- * and a read gives one line per device, its statistics fetched first.
+ *	<dev>:in ...
+ *		the same for what a station interface receives. The queue ahead of
+ *		it is at the access point, out of reach, and stays short only while
+ *		this shaper is the narrower of the two. A tree in place takes a new
+ *		rate or burst; for anything else it has to be taken off first.
+ * and a read gives one line per tree, its statistics fetched first.
  */
 
 #include <linux/debugfs.h>
@@ -186,7 +191,10 @@ struct nss_shaper {
 	int ifindex;
 	char name[IFNAMSIZ];
 	u32 mtu;
-	int if_num;
+	int if_num;		/* that carries the tree */
+	int vdev;
+	bool ingress;
+	bool ready;		/* the ingress node can be handed frames */
 	u32 shaper_id;
 	struct nss_shaper_cfg cfg;
 	void *mem;
@@ -199,6 +207,10 @@ struct nss_shaper {
 
 static struct nss_shaper nss_shapers[NSS_SHAPER_MAX];
 static DEFINE_MUTEX(nss_shaper_lock);
+/* One command at a time. Taken first, then the Wi-Fi tables' lock, then
+ * nss_shaper_lock.
+ */
+static DEFINE_MUTEX(nss_shaper_cmd_lock);
 
 static const struct nss_shaper_cfg nss_shaper_defaults = {
 	.burst = 0,		/* from the rate */
@@ -282,15 +294,52 @@ static void nss_shaper_forget(struct nss_core *core, struct nss_shaper *s)
 	memset(s, 0, sizeof(*s));
 }
 
+/* What a station interface receives passes through a node of its own, which
+ * hands it on to where it was going.
+ */
+static int nss_shaper_ingress_msg(struct nss_core *core, int if_num, u32 type)
+{
+	struct {
+		struct nss_cmn_msg cm;
+		union {
+			struct nss_if_open open;
+			struct nss_if_close close;
+		};
+	} m = {};
+
+	m.cm.interface = if_num;
+	m.cm.type = type;
+	return nss_msg_send(core, &m, sizeof(m.cm) +
+			    (type == NSS_IF_OPEN ? sizeof(m.open) : sizeof(m.close)));
+}
+
+static int nss_shaper_ingress_node(struct nss_core *core)
+{
+	int if_num, ret;
+
+	if_num = nss_flow_dyn_alloc(core, NSS_DYNAMIC_INTERFACE_TYPE_IGS);
+	if (if_num < 0)
+		return if_num;
+
+	ret = nss_shaper_ingress_msg(core, if_num, NSS_IF_OPEN);
+	if (ret) {
+		nss_flow_dyn_free(core, NSS_DYNAMIC_INTERFACE_TYPE_IGS, if_num);
+		return ret;
+	}
+	return if_num;
+}
+
 /* The firmware may still use what it has not let go of: that stays, and the
  * slot with it, until the core halts.
  */
 static void nss_shaper_keep(struct nss_core *core, struct nss_shaper *s)
 {
-	dev_warn(core->dev, "%s: shaper on interface %d kept until the core halts\n",
-		 s->name, s->if_num);
+	dev_warn(core->dev, "%s%s: shaper on interface %d kept until the core halts\n",
+		 s->name, s->ingress ? ":in" : "", s->if_num);
 	s->ifindex = -1;
 	s->if_num = -1;
+	s->vdev = -1;
+	s->ready = false;
 }
 
 static void nss_shaper_free(struct nss_core *core, struct nss_shaper *s)
@@ -313,10 +362,16 @@ static void nss_shaper_free(struct nss_core *core, struct nss_shaper *s)
 			      sizeof(u32), sizeof(m));
 
 	/* A core that does not run is in reset. */
-	if (ret && ret != -ENODEV)
+	if (ret && ret != -ENODEV) {
 		nss_shaper_keep(core, s);
-	else
-		nss_shaper_forget(core, s);
+		return;
+	}
+	if (s->ingress) {
+		nss_shaper_ingress_msg(core, s->if_num, NSS_IF_CLOSE);
+		nss_flow_dyn_free(core, NSS_DYNAMIC_INTERFACE_TYPE_IGS, s->if_num);
+	}
+
+	nss_shaper_forget(core, s);
 }
 
 static int nss_shaper_alloc(struct nss_core *core, int if_num, u32 type,
@@ -514,16 +569,152 @@ static int nss_shaper_parse(char *line, struct nss_shaper_cfg *cfg,
 	return 0;
 }
 
+static struct nss_shaper *nss_shaper_find(int ifindex, bool ingress)
+{
+	int i;
+
+	for (i = 0; i < NSS_SHAPER_MAX; i++)
+		if (nss_shapers[i].ifindex == ifindex &&
+		    nss_shapers[i].ingress == ingress)
+			return &nss_shapers[i];
+	return NULL;
+}
+
+/* Build the tree, or change the one in place. */
+static int nss_shaper_set(struct nss_core *core, struct net_device *dev,
+			  bool ingress, char *line)
+{
+	struct nss_shaper_cfg cfg;
+	struct nss_shaper *s;
+	int vdev, if_num, ret;
+	bool rate_only;
+
+	guard(mutex)(&nss_shaper_lock);
+
+	s = nss_shaper_find(dev->ifindex, ingress);
+	cfg = s ? s->cfg : nss_shaper_defaults;
+	ret = nss_shaper_parse(line, &cfg, &rate_only);
+	if (ret)
+		return ret;
+
+	/* A rate change is one message; anything else rebuilds the tree. */
+	if (s && rate_only) {
+		struct nss_shaper_cfg old = s->cfg;
+
+		s->cfg = cfg;
+		ret = nss_shaper_set_rate(core, s);
+		if (ret)
+			s->cfg = old;
+		return ret;
+	}
+	if (s && ingress)
+		return -EBUSY;
+
+	vdev = nss_wifili_vdev_if_num(dev);
+	if (vdev < 0)
+		return vdev;
+	if (ingress && !nss_wifili_vdev_is_sta(dev))
+		return -EOPNOTSUPP;
+
+	if (s)
+		nss_shaper_free(core, s);
+	s = nss_shaper_find(0, false);
+	if (!s)
+		return -ENOSPC;
+
+	if_num = ingress ? nss_shaper_ingress_node(core) : vdev;
+	if (if_num < 0)
+		return if_num;
+
+	s->ifindex = dev->ifindex;
+	strscpy(s->name, dev->name);
+	s->mtu = dev->mtu + ETH_HLEN;
+	s->if_num = if_num;
+	s->vdev = vdev;
+	s->ingress = ingress;
+	s->cfg = cfg;
+	ret = nss_shaper_build(core, s);
+	/* A device that went while the tree was built took the tree with it. */
+	if (!ret && !nss_wifili_vdev_is(vdev))
+		ret = -ENODEV;
+	if (ret) {
+		nss_shaper_free(core, s);
+		return ret;
+	}
+	dev_info(core->dev, "%s%s: tbl %u kbit/s over fq_codel on interface %d, shaper %u, target %u us, interval %u us, limit %u, %u flows\n",
+		 s->name, ingress ? ":in" : "", cfg.rate, if_num, s->shaper_id,
+		 cfg.target, cfg.interval, cfg.limit, s->flows);
+	return 0;
+}
+
+static int nss_shaper_off(struct nss_core *core, struct net_device *dev,
+			  bool ingress)
+{
+	struct nss_shaper *s;
+	int ret;
+
+	if (ingress) {
+		scoped_guard(mutex, &nss_shaper_lock) {
+			s = nss_shaper_find(dev->ifindex, true);
+			if (!s)
+				return 0;
+			s->ready = false;
+		}
+		/* The peers off the node before the node goes: while one may
+		 * still name it, it stays, and "off" can be tried again.
+		 */
+		ret = nss_wifili_vdev_steer(dev);
+		if (ret && ret != -ENODEV)
+			return ret;
+	}
+
+	guard(mutex)(&nss_shaper_lock);
+	s = nss_shaper_find(dev->ifindex, ingress);
+	if (s)
+		nss_shaper_free(core, s);
+	return 0;
+}
+
+static int nss_shaper_command(struct nss_core *core, struct net_device *dev,
+			      bool ingress, char *line)
+{
+	struct nss_shaper *s;
+	bool steered;
+	int ret;
+
+	guard(mutex)(&nss_shaper_cmd_lock);
+
+	if (!strcmp(line, "off"))
+		return nss_shaper_off(core, dev, ingress);
+
+	scoped_guard(mutex, &nss_shaper_lock) {
+		s = nss_shaper_find(dev->ifindex, ingress);
+		steered = s && s->ready;
+	}
+	ret = nss_shaper_set(core, dev, ingress, line);
+	if (ret || !ingress || steered)
+		return ret;
+
+	scoped_guard(mutex, &nss_shaper_lock) {
+		s = nss_shaper_find(dev->ifindex, true);
+		if (!s)
+			return -ENODEV;
+		s->ready = true;
+	}
+
+	ret = nss_wifili_vdev_steer(dev);
+	if (ret)
+		nss_shaper_off(core, dev, true);
+	return ret;
+}
+
 static ssize_t nss_shaper_write(struct file *file, const char __user *ubuf,
 				size_t count, loff_t *ppos)
 {
 	struct nss_core *core = ((struct seq_file *)file->private_data)->private;
-	struct nss_shaper *s = NULL, *slot = NULL;
-	char buf[256], *line, *name;
-	struct nss_shaper_cfg cfg;
+	char buf[256], *line, *name, *suffix;
 	struct net_device *dev;
-	bool rate_only;
-	int i, if_num, ret;
+	int ret;
 
 	if (count >= sizeof(buf))
 		return -EINVAL;
@@ -532,79 +723,17 @@ static ssize_t nss_shaper_write(struct file *file, const char __user *ubuf,
 	buf[count] = 0;
 	line = strim(buf);
 	name = strsep(&line, " \t");
-	if (!line)
-		line = "";
+	line = line ? strim(line) : "";
+	suffix = strrchr(name, ':');
+	if (suffix && !strcmp(suffix, ":in"))
+		*suffix = 0;
+	else
+		suffix = NULL;
 
 	dev = dev_get_by_name(&init_net, name);
 	if (!dev)
 		return -ENODEV;
-
-	guard(mutex)(&nss_shaper_lock);
-
-	for (i = 0; i < NSS_SHAPER_MAX; i++) {
-		if (nss_shapers[i].ifindex == dev->ifindex)
-			s = &nss_shapers[i];
-		else if (!nss_shapers[i].ifindex && !slot)
-			slot = &nss_shapers[i];
-	}
-
-	if (!strcmp(strim(line), "off")) {
-		if (s)
-			nss_shaper_free(core, s);
-		dev_put(dev);
-		return count;
-	}
-
-	cfg = s ? s->cfg : nss_shaper_defaults;
-	ret = nss_shaper_parse(line, &cfg, &rate_only);
-	if (ret)
-		goto out;
-
-	/* A rate change is one message; anything else rebuilds the tree. */
-	if (s && rate_only) {
-		u32 old = s->cfg.rate;
-
-		s->cfg = cfg;
-		ret = nss_shaper_set_rate(core, s);
-		if (ret)
-			s->cfg.rate = old;
-		goto out;
-	}
-
-	if (s) {
-		nss_shaper_free(core, s);
-		if (!s->ifindex)
-			slot = s;
-	}
-	s = slot;
-	if (!s) {
-		ret = -ENOSPC;
-		goto out;
-	}
-
-	if_num = nss_wifili_vdev_if_num(dev);
-	if (if_num < 0) {
-		ret = if_num;
-		goto out;
-	}
-
-	s->ifindex = dev->ifindex;
-	strscpy(s->name, dev->name);
-	s->mtu = dev->mtu + ETH_HLEN;
-	s->if_num = if_num;
-	s->cfg = cfg;
-	ret = nss_shaper_build(core, s);
-	/* A device that went while the tree was built took the tree with it. */
-	if (!ret && !nss_wifili_vdev_is(if_num))
-		ret = -ENODEV;
-	if (ret) {
-		nss_shaper_free(core, s);
-		goto out;
-	}
-	dev_info(core->dev, "%s: tbl %u kbit/s over fq_codel on interface %d, shaper %u, target %u us, interval %u us, limit %u, %u flows\n",
-		 s->name, cfg.rate, if_num, s->shaper_id, cfg.target,
-		 cfg.interval, cfg.limit, s->flows);
-out:
+	ret = nss_shaper_command(core, dev, suffix, line);
 	dev_put(dev);
 	return ret ?: count;
 }
@@ -622,8 +751,8 @@ static int nss_shaper_show(struct seq_file *sf, void *unused)
 		if (s->ifindex <= 0)
 			continue;
 		nss_shaper_sync(core, s);
-		seq_printf(sf, "%s if=%d rate=%u burst=%u target=%u interval=%u limit=%u flows=%u ecn=%u",
-			   s->name, s->if_num, s->cfg.rate,
+		seq_printf(sf, "%s%s if=%d rate=%u burst=%u target=%u interval=%u limit=%u flows=%u ecn=%u",
+			   s->name, s->ingress ? ":in" : "", s->if_num, s->cfg.rate,
 			   nss_shaper_burst(s), s->cfg.target, s->cfg.interval,
 			   s->cfg.limit, s->flows, s->cfg.ecn);
 		seq_printf(sf, " enq_bytes=%llu enq_pkts=%llu deq_bytes=%llu deq_pkts=%llu overlimit=%llu codel_drops=%llu ecn_marks=%llu new_flows=%llu",
@@ -657,17 +786,52 @@ void nss_shaper_debugfs(struct nss_core *core)
 	debugfs_create_file("shaper", 0600, core->debugfs, core, &nss_shaper_fops);
 }
 
-/* The device's firmware interface is about to be closed: the tree goes first,
- * while the interface still answers.
- */
-void nss_shaper_vdev_gone(struct nss_core *core, int if_num)
+/* The node that what @vdev receives is to be handed to, if it has one. */
+int nss_shaper_ingress(int vdev)
 {
 	int i;
 
 	guard(mutex)(&nss_shaper_lock);
 	for (i = 0; i < NSS_SHAPER_MAX; i++)
-		if (nss_shapers[i].ifindex && nss_shapers[i].if_num == if_num)
-			nss_shaper_free(core, &nss_shapers[i]);
+		if (nss_shapers[i].ifindex && nss_shapers[i].ready &&
+		    nss_shapers[i].vdev == vdev)
+			return nss_shapers[i].if_num;
+	return -ENOENT;
+}
+
+/* Also while its node is not to be handed anything more. */
+bool nss_shaper_has_ingress(int vdev)
+{
+	int i;
+
+	guard(mutex)(&nss_shaper_lock);
+	for (i = 0; i < NSS_SHAPER_MAX; i++)
+		if (nss_shapers[i].ifindex && nss_shapers[i].ingress &&
+		    nss_shapers[i].vdev == vdev)
+			return true;
+	return false;
+}
+
+/* The device's firmware interface is about to be closed: its trees go first,
+ * while the interface still answers. An ingress node that a peer may still
+ * name is only put aside, for as long as the core runs.
+ */
+void nss_shaper_vdev_gone(struct nss_core *core, int if_num, bool steered_off)
+{
+	int i;
+
+	guard(mutex)(&nss_shaper_lock);
+	for (i = 0; i < NSS_SHAPER_MAX; i++) {
+		struct nss_shaper *s = &nss_shapers[i];
+
+		if (!s->ifindex || s->vdev != if_num)
+			continue;
+		if (s->ingress && !steered_off) {
+			nss_shaper_keep(core, s);
+			continue;
+		}
+		nss_shaper_free(core, s);
+	}
 }
 
 /* A halted core took every tree with it; only the host's memory is left. */
