@@ -937,6 +937,7 @@ struct nss_wifili_vdev {
 	u32 vdev_id;
 	u8 radio;
 	bool isolated;
+	bool sta;
 	struct nss_wifili_soc *soc;
 };
 
@@ -1245,6 +1246,7 @@ int nss_wifi_vdev_register(int id, struct net_device *dev, u8 radio,
 		return ret;
 	}
 
+	nss_wifili_vdev_tbl[i].sta = !ap;
 	nss_wifili_vdev_tbl[i].dev = dev;
 	nss_wifili_vdev_tbl[i].if_num = if_num;
 	nss_wifili_vdev_tbl[i].vdev_id = vdev_id;
@@ -1363,6 +1365,7 @@ int nss_wifi_mesh_register(int id, struct net_device *dev, u8 radio,
 	nss_wifili_vdev_tbl[i].vdev_id = vdev_id;
 	nss_wifili_vdev_tbl[i].soc = soc;
 	nss_wifili_vdev_tbl[i].isolated = false;
+	nss_wifili_vdev_tbl[i].sta = false;
 	set_bit(if_num, nss_wifili_vdev_live);
 
 	dev_info(core->dev, "mesh vdev %u on radio %u is interface %d\n",
@@ -1375,6 +1378,7 @@ EXPORT_SYMBOL_GPL(nss_wifi_mesh_register);
 static void nss_wifili_peer_flush(struct nss_core *core,
 				  const struct nss_wifili_soc *soc,
 				  u32 vdev_id);
+static int nss_wifili_peers_steer(struct nss_core *core, int i, u32 hop);
 
 /* An AP_VLAN's node, bound to the AP_VLAN's network device the way a vdev is
  * bound to its own: what arrives under it goes there, and a flow rule can
@@ -1454,12 +1458,16 @@ static int nss_wifili_vlan_alloc(struct nss_core *core, u32 type)
 static void nss_wifili_vdev_release(struct nss_core *core, int i)
 {
 	int if_num = nss_wifili_vdev_tbl[i].if_num;
+	bool steered_off;
 	int v;
 
 	/* First, so that no receive poll holds the device when it goes. */
 	clear_bit(if_num, nss_wifili_vdev_on);
 	clear_bit(if_num, nss_wifili_vdev_live);
-	nss_shaper_vdev_gone(core, if_num);
+	/* No peer may hand its frames to a node that is gone. */
+	steered_off = !nss_shaper_has_ingress(if_num) ||
+		      !nss_wifili_peers_steer(core, i, NSS_INTERFACE_ETH_RX);
+	nss_shaper_vdev_gone(core, if_num, steered_off);
 	nss_wifili_vdev_stats_clear(if_num);
 	nss_iface_release(core, if_num);
 	nss_me_drop(if_num);
@@ -1877,6 +1885,83 @@ static void nss_wifili_peer_flush(struct nss_core *core,
 			nss_wifili_peer_release(core, i);
 }
 
+static int nss_wifili_peer_steer(struct nss_core *core, int if_num,
+				 const struct nss_wifili_peer *p, u32 hop)
+{
+	struct nss_wifi_vdev_set_peer_next_hop_msg m = { .if_num = hop };
+
+	ether_addr_copy(m.peer_mac_addr, p->mac);
+	return nss_wifili_vdev_msg(core, if_num, NSS_WIFI_VDEV_SET_PEER_NEXT_HOP,
+				   &m, sizeof(m));
+}
+
+/* Where the firmware takes what the peers of a virtual device send. */
+static int nss_wifili_peers_steer(struct nss_core *core, int i, u32 hop)
+{
+	const struct nss_wifili_vdev *vd = &nss_wifili_vdev_tbl[i];
+	int j, err, ret = 0;
+
+	for (j = 0; j < ARRAY_SIZE(nss_wifili_peer_tbl); j++) {
+		const struct nss_wifili_peer *p = &nss_wifili_peer_tbl[j];
+
+		if (!p->mem || p->soc != vd->soc || p->vdev_id != vd->vdev_id)
+			continue;
+		err = nss_wifili_peer_steer(core, vd->if_num, p, hop);
+		ret = ret ?: err;
+	}
+	return ret;
+}
+
+/* Lead what a station interface receives through its ingress shaper, or past
+ * it when it has none. A peer that comes later is led there as it is
+ * authorised.
+ */
+int nss_wifili_vdev_steer(const struct net_device *dev)
+{
+	struct nss_core *core;
+	int i, hop;
+
+	guard(mutex)(&nss_wifili_lock);
+
+	core = nss_wifili_core;
+	if (!core || !core->wifili_started)
+		return -ENODEV;
+
+	for (i = 0; i < ARRAY_SIZE(nss_wifili_vdev_tbl); i++)
+		if (nss_wifili_vdev_tbl[i].dev == dev)
+			break;
+	if (i == ARRAY_SIZE(nss_wifili_vdev_tbl))
+		return -ENODEV;
+	if (!nss_wifili_vdev_tbl[i].sta)
+		return -EOPNOTSUPP;
+
+	hop = nss_shaper_ingress(nss_wifili_vdev_tbl[i].if_num);
+	return nss_wifili_peers_steer(core, i, hop < 0 ? NSS_INTERFACE_ETH_RX : hop);
+}
+
+/* A peer the firmware has just been given starts on the plain path. */
+static void nss_wifili_peer_steer_new(struct nss_core *core,
+				      const struct nss_wifili_peer *p)
+{
+	int i, hop, ret;
+
+	for (i = 0; i < ARRAY_SIZE(nss_wifili_vdev_tbl); i++) {
+		const struct nss_wifili_vdev *vd = &nss_wifili_vdev_tbl[i];
+
+		if (!vd->dev || !vd->sta || vd->soc != p->soc ||
+		    vd->vdev_id != p->vdev_id)
+			continue;
+		hop = nss_shaper_ingress(vd->if_num);
+		if (hop < 0)
+			return;
+		ret = nss_wifili_peer_steer(core, vd->if_num, p, hop);
+		if (ret)
+			dev_warn(core->dev, "peer %pM: not led through the ingress shaper: %d\n",
+				 p->mac, ret);
+		return;
+	}
+}
+
 /* What protects a station's frames, told per peer.
  *
  * The virtual device's own cipher decides what a transmit descriptor claims;
@@ -1948,6 +2033,8 @@ int nss_wifi_peer_authorize(int id, u16 peer_id, bool authorized)
 		nss_wifili_peer_tbl[i].authorized = authorized && !ret;
 	if (ret || !authorized)
 		return ret;
+	if (i < ARRAY_SIZE(nss_wifili_peer_tbl))
+		nss_wifili_peer_steer_new(core, &nss_wifili_peer_tbl[i]);
 
 	return nss_wifili_peer_isolate(core, soc, peer_id,
 			i < ARRAY_SIZE(nss_wifili_peer_tbl) &&
@@ -2463,6 +2550,16 @@ int nss_wifili_vdev_if_num(const struct net_device *dev)
 		if (READ_ONCE(nss_wifili_vdev_tbl[i].dev) == dev)
 			return READ_ONCE(nss_wifili_vdev_tbl[i].if_num);
 	return -ENOENT;
+}
+
+bool nss_wifili_vdev_is_sta(const struct net_device *dev)
+{
+	int i;
+
+	for (i = 0; i < NSS_WIFILI_VDEV_MAX; i++)
+		if (READ_ONCE(nss_wifili_vdev_tbl[i].dev) == dev)
+			return READ_ONCE(nss_wifili_vdev_tbl[i].sta);
+	return false;
 }
 
 bool nss_wifili_vdev_is(u32 if_num)
