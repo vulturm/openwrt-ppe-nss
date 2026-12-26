@@ -68,6 +68,7 @@ enum nss_dynamic_interface_type {
 	NSS_DYNAMIC_INTERFACE_TYPE_MAP_T_OUTER = 21,
 	NSS_DYNAMIC_INTERFACE_TYPE_GENERIC_REDIR_N2H = 32,
 	NSS_DYNAMIC_INTERFACE_TYPE_GENERIC_REDIR_H2N = 33,
+	NSS_DYNAMIC_INTERFACE_TYPE_IGS = 53,
 	NSS_DYNAMIC_INTERFACE_TYPE_WIFILI_EXTERNAL0 = 61,
 	NSS_DYNAMIC_INTERFACE_TYPE_WIFILI_EXTERNAL1 = 62,
 	NSS_DYNAMIC_INTERFACE_TYPE_WIFI_EXT_VDEV_WDS = 66,
@@ -837,6 +838,7 @@ struct nss_wifili_msg {
 #define NSS_WIFI_VDEV_SNOOPLIST_GRP_MEMBER_REMOVE_MSG	10007
 #define NSS_WIFI_VDEV_STATS_MSG				10021
 #define NSS_WIFI_VDEV_SET_NEXT_HOP			10022
+#define NSS_WIFI_VDEV_SET_PEER_NEXT_HOP			10029
 
 #define NSS_WIFI_VDEV_ENCAP_TYPE_CMD		1
 #define NSS_WIFI_VDEV_DECAP_TYPE_CMD		2
@@ -921,6 +923,12 @@ struct nss_wifi_vdev_cmd_msg {
 
 struct nss_wifi_vdev_set_next_hop_msg {
 	u32 ifnumber;
+};
+
+struct nss_wifi_vdev_set_peer_next_hop_msg {
+	u8 peer_mac_addr[ETH_ALEN];
+	u16 reserved;
+	u32 if_num;
 };
 
 /* Group addresses are in network order. */
