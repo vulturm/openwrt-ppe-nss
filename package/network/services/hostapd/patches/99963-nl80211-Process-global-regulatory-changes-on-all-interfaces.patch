@@ -1,0 +1,47 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sat, 26 Dec 2026 17:02:06 +0200
+Subject: [PATCH] nl80211: Process global regulatory changes on all interfaces
+
+NL80211_CMD_REG_CHANGE indicates a change in the global regulatory
+domain, but the event was processed only by the interfaces of a single
+wiphy if the message included NL80211_ATTR_WIPHY. That attribute
+identifies the origin of the request, e.g., for a Country element based
+hint, and cfg80211 ends up including it with wiphy index 0 also when
+restoring the world regulatory domain after all interfaces have been
+disconnected.
+
+This left the other interfaces with outdated channel information. For
+example, a channel that had been enabled based on a beacon hint remained
+in the P2P channel list after cfg80211 had already cleared that hint. An
+autonomous GO could then select that channel and fail to start since the
+channel was not allowed for AP mode anymore. This was seen with the
+following hwsim test case sequence:
+eht_5ghz_80mhz_2 nan_usd_match_p2p
+
+Ignore the wiphy index in NL80211_CMD_REG_CHANGE when selecting the
+interfaces that process the event. Changes that are specific to a wiphy
+are indicated with NL80211_CMD_WIPHY_REG_CHANGE and there is no change
+to the processing of that event.
+
+Fixes: 725a953aea6e ("nl80211: Filter global events based on wiphy")
+
+Upstream commit 998b95824.
+
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/drivers/driver_nl80211_event.c
++++ b/src/drivers/driver_nl80211_event.c
+@@ -5847,7 +5847,12 @@ int process_global_event(struct nl_msg *msg, void *arg)
+ 	else if (tb[NL80211_ATTR_WDEV]) {
+ 		wdev_id = nla_get_u64(tb[NL80211_ATTR_WDEV]);
+ 		wdev_id_set = 1;
+-	} else if (tb[NL80211_ATTR_WIPHY]) {
++	} else if (tb[NL80211_ATTR_WIPHY] &&
++		   gnlh->cmd != NL80211_CMD_REG_CHANGE) {
++		/* NL80211_CMD_REG_CHANGE indicates a change in the global
++		 * regulatory domain. The wiphy index in it, if included, is
++		 * only for the origin of the request, so do not use that to
++		 * filter out the event from other interfaces. */
+ 		wiphy_idx_rx = nla_get_u32(tb[NL80211_ATTR_WIPHY]);
+ 		wiphy_idx_set = 1;
+ 	}
