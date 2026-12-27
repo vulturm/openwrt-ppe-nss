@@ -1,0 +1,50 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:46:51 +0200
+Subject: [PATCH] WNM: Ignore WNM Action frames from STAs that are not authorized
+
+WNM Action frames were processed on the AP as soon as the STA was
+associated (or, for drivers that take care of AP MLME, as soon as there
+was a STA entry). This allowed a STA that had not completed
+authentication or 4-way handshake to enter WNM Sleep Mode, to report BSS
+color collisions which can trigger a BSS color change for all STAs, and
+to generate control interface events. In addition, the WNM Sleep Mode
+Response frame for exiting WNM Sleep Mode includes the current
+GTK/IGTK/BIGTK when PMF was negotiated and hostapd depended completely on
+the driver for not receiving or sending those frames without protection.
+
+There is no need for any of the WNM operations before the STA has been
+authorized, so ignore these frames before that.
+
+Fixes: d32d94dbf47a ("WNM: Add WNM-Sleep Mode implementation for AP")
+
+Upstream commit 48a550f87.
+
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/wnm_ap.c
++++ b/src/ap/wnm_ap.c
+@@ -958,10 +958,24 @@ int ieee802_11_rx_wnm_action_ap(struct hostapd_data *hapd,
+ 	u8 action;
+ 	const u8 *payload;
+ 	size_t plen;
++	struct sta_info *sta;
+ 
+ 	if (len < IEEE80211_HDRLEN + 2)
+ 		return -1;
+ 
++	/*
++	 * WNM Action frames can be used to request the current group keys and
++	 * to change the state of the BSS, so do not process them before the STA
++	 * has been authorized.
++	 */
++	sta = ap_get_sta(hapd, mgmt->sa);
++	if (!sta || !(sta->flags & WLAN_STA_ASSOC) ||
++	    !(sta->flags & WLAN_STA_AUTHORIZED)) {
++		wpa_printf(MSG_DEBUG,
++			   "WNM: Ignore WNM Action frame from not authorized STA "
++			   MACSTR, MAC2STR(mgmt->sa));
++		return -1;
++	}
+ 	payload = ((const u8 *) mgmt) + IEEE80211_HDRLEN + 1;
+ 	action = *payload++;
+ 	plen = len - IEEE80211_HDRLEN - 2;
