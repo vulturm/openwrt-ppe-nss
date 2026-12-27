@@ -1,0 +1,38 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Wed, 23 Dec 2026 21:19:43 +0200
+Subject: [PATCH] FILS: Use the group keys of the assigned VLAN
+
+The group keys are sent to the STA in the (Re)Association Response frame
+with FILS, but the STA was moved to use the group state machine of the
+VLAN only after that frame had been acknowledged. This resulted in the
+STA getting the group keys of the main BSS interface and not being able
+to receive group-addressed frames in its VLAN. Select the group when
+completing FILS authentication.
+
+[here the function gets a pointer to the status code]
+
+Upstream commit bbbedead1.
+
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -4712,6 +4712,18 @@ prepare_auth_resp_fils(struct hostapd_data *hapd,
+ 		goto fail;
+ 	}
+ 
++	/* The group keys are delivered in the (Re)Association Response frame,
++	 * i.e., before the STA gets bound to the VLAN, so select the correct
++	 * group now. */
++	if (wpa_auth_sta_set_vlan(sta->wpa_sm, hapd->wpa_auth,
++				  sta->vlan_id) < 0) {
++		wpa_printf(MSG_INFO, "FILS: Failed to set VLAN");
++		*resp = WLAN_STATUS_UNSPECIFIED_FAILURE;
++		wpabuf_free(data);
++		data = NULL;
++		goto fail;
++	}
++
+ 	if (fils_auth_pmk_to_ptk(sta->wpa_sm, pmk, pmk_len,
+ 				 sta->fils_snonce, fils_nonce,
+ 				 sta->fils_dh_ss ?
