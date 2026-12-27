@@ -1,0 +1,41 @@
+From: David Lang <david@lang.hm>
+Date: Wed, 2 Dec 2026 09:38:41 -0700
+Subject: [PATCH] RNR: Skip own BSS by BSSID, not by short SSID
+
+hostapd_eid_nr_db_len() and hostapd_eid_nr_db() skip every neighbor
+database entry whose short SSID matches the reporting BSS, meaning to
+skip only the BSS's own entry (added by
+hostapd_neighbor_set_own_report()). That also drops every same-ESS
+neighbor AP from the Reduced Neighbor Report in Beacon frames, which are
+the entries that matter for roaming. Skip only the entry whose BSSID
+equals hapd->own_addr. This is the same check that is done for the
+Neighbor Report.
+
+Fixes: a7c152d6b806 ("RNR: Add data from neighbor database")
+
+Upstream commit 5d9b1fb7e.
+
+Signed-off-by: David Lang <david@lang.hm>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -12473,7 +12473,8 @@ static size_t hostapd_eid_nr_db_len(struct hostapd_data *hapd,
+ 		if (!nr->nr || wpabuf_len(nr->nr) < 12)
+ 			continue;
+ 
+-		if (nr->short_ssid == hapd->conf->ssid.short_ssid)
++		/* Skip the reporting BSS's own entry */
++		if (ether_addr_equal(hapd->own_addr, nr->bssid))
+ 			continue;
+ 
+ 		/* Start a new element */
+@@ -12973,7 +12974,8 @@ static u8 * hostapd_eid_nr_db(struct hostapd_data *hapd, u8 *eid,
+ 		if (!nr->nr || wpabuf_len(nr->nr) < 12)
+ 			continue;
+ 
+-		if (nr->short_ssid == hapd->conf->ssid.short_ssid)
++		/* Skip the reporting BSS's own entry */
++		if (ether_addr_equal(hapd->own_addr, nr->bssid))
+ 			continue;
+ 
+ 		/* Start a new element */
