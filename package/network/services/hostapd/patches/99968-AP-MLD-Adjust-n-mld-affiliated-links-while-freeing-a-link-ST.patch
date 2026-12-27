@@ -1,0 +1,40 @@
+From: Pooventhiran G <pooventhiran.g@oss.qualcomm.com>
+Date: Fri, 18 Dec 2026 00:08:22 +0530
+Subject: [PATCH] AP MLD: Adjust n_mld_affiliated_links while freeing a link STA
+
+While freeing a link STA, the RSNA state machine marks that link as
+invalid properly but leaves the n_mld_affiliated_links unchanged. This
+creates an inconsistency within the state machine and may give rise to
+undesirable problems if n_mld_affiliated_links is used after a link STA
+free (especiallly during EHT Link Reconfiguration).
+
+Adjust n_mld_affiliated_links while freeing a link STA to keep the state
+machine consistent.
+
+Fixes: ea7af69a2369 ("AP MLD: Process TX status for Link Reconfiguration Response frame")
+
+Upstream commit cd8b45561.
+
+Signed-off-by: Pooventhiran G <pooventhiran.g@oss.qualcomm.com>
+---
+--- a/src/ap/wpa_auth.c
++++ b/src/ap/wpa_auth.c
+@@ -148,6 +148,8 @@ void wpa_release_link_auth_ref(struct wpa_state_machine *sm, u8 link_id,
+ 			link->wpa_auth = NULL;
+ 			wpa_group_put_vlan(wpa_auth, sm->group->vlan_id);
+ 		}
++		if (!rejected)
++			sm->n_mld_affiliated_links--;
+ 	}
+ }
+ 
+@@ -8325,6 +8327,9 @@ void wpa_auth_set_ml_info(struct wpa_state_machine *sm,
+ 				   MAC2STR(sm->wpa_auth->mld_addr),
+ 				   link_id);
+ 	}
++
++	wpa_printf(MSG_DEBUG, "WPA_AUTH: MLD: n_mld_affiliated_links=%u",
++		   sm->n_mld_affiliated_links);
+ #endif /* CONFIG_IEEE80211BE */
+ }
+ 
