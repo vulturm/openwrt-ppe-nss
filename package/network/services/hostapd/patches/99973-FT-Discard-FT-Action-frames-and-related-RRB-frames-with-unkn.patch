@@ -1,0 +1,166 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Fri, 18 Dec 2026 12:39:23 +0200
+Subject: [PATCH] FT: Discard FT Action frames and related RRB frames with unknown R0KH/R1KH
+
+Do not forward a received FT Action frame to the Target AP if that
+Target AP is not a known R0KH/R1KH. If not all R0KHs/R1KHs are
+configured, rrb_filter_known=0 can be used to disable this filtering.
+
+[adapted: no filtering where no R0KH and no R1KH is configured, as with
+ft_psk_generate_local; includes commit c451df3c37cb ("FT: Discard received
+RRB frame is FT-over-DS is disabled")]
+
+Upstream commit c73199a56.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/hostapd/config_file.c
++++ b/hostapd/config_file.c
+@@ -3426,6 +3426,8 @@ static int hostapd_config_fill(struct hostapd_config *conf,
+ 		bss->pmk_r1_push = atoi(pos);
+ 	} else if (os_strcmp(buf, "ft_over_ds") == 0) {
+ 		bss->ft_over_ds = atoi(pos);
++	} else if (os_strcmp(buf, "rrb_filter_known") == 0) {
++		bss->rrb_filter_known = atoi(pos);
+ 	} else if (os_strcmp(buf, "ft_psk_generate_local") == 0) {
+ 		bss->ft_psk_generate_local = atoi(pos);
+ #endif /* CONFIG_IEEE80211R_AP */
+--- a/hostapd/hostapd.conf
++++ b/hostapd/hostapd.conf
+@@ -2828,6 +2828,13 @@ own_ip_addr=127.0.0.1
+ # using the RELOAD_RXKHS command.
+ #rxkh_file=<path>
+ 
++# By default, FT over-the-DS messages are allowed only to and from the
++# configured R0KHs and R1KHs. If the local AP is not configured with the
++# full list (or a wildcard entry) of all possible R1KHs, this filtering
++# can be disabled with the following line. There is no filtering where no R0KH
++# and no R1KH is configured, as with ft_psk_generate_local=1.
++#rrb_filter_known=0
++
+ # Timeout (seconds) for newly discovered R0KH/R1KH (see wildcard entries above)
+ # Special values: 0 -> do not expire
+ # Warning: do not cache implies no sequence number validation with wildcards
+--- a/src/ap/ap_config.c
++++ b/src/ap/ap_config.c
+@@ -130,6 +130,7 @@ void hostapd_config_defaults_bss(struct hostapd_bss_config *bss)
+ 	bss->rkh_pull_timeout = 1000;
+ 	bss->rkh_pull_retries = 4;
+ 	bss->r0_key_lifetime = 1209600;
++	bss->rrb_filter_known = true;
+ #endif /* CONFIG_IEEE80211R_AP */
+ 
+ 	bss->radius_das_time_window = 300;
+--- a/src/ap/ap_config.h
++++ b/src/ap/ap_config.h
+@@ -437,6 +437,7 @@ struct hostapd_bss_config {
+ 	struct ft_remote_r1kh *r1kh_list;
+ 	int pmk_r1_push;
+ 	int ft_over_ds;
++	bool rrb_filter_known;
+ 	int ft_psk_generate_local;
+ 	int r1_max_key_lifetime;
+ 	char *rxkh_file;
+--- a/src/ap/wpa_auth.h
++++ b/src/ap/wpa_auth.h
+@@ -222,6 +222,7 @@ struct wpa_auth_config {
+ 	struct ft_remote_r1kh **r1kh_list;
+ 	int pmk_r1_push;
+ 	int ft_over_ds;
++	bool rrb_filter_known;
+ 	int ft_psk_generate_local;
+ #endif /* CONFIG_IEEE80211R_AP */
+ 	int disable_gtk;
+--- a/src/ap/wpa_auth_ft.c
++++ b/src/ap/wpa_auth_ft.c
+@@ -2101,6 +2101,40 @@ static int wpa_ft_rrb_init_r0kh_seq(struct ft_remote_r0kh *r0kh)
+ }
+ 
+ 
++static bool wpa_ft_rrb_known_ap(struct wpa_authenticator *wpa_auth,
++				const u8 *addr)
++{
++	struct ft_remote_r0kh *r0kh = NULL;
++	struct ft_remote_r1kh *r1kh = NULL;
++
++	if (!wpa_auth->conf.rrb_filter_known)
++		return true;
++
++	if (wpa_auth->conf.r0kh_list)
++		r0kh = *wpa_auth->conf.r0kh_list;
++	if (wpa_auth->conf.r1kh_list)
++		r1kh = *wpa_auth->conf.r1kh_list;
++
++	/* FT-PSK with locally generated keys needs no list */
++	if (!r0kh && !r1kh)
++		return true;
++
++	for (; r0kh; r0kh = r0kh->next) {
++		if (is_broadcast_ether_addr(r0kh->addr) ||
++		    ether_addr_equal(r0kh->addr, addr))
++			return true;
++	}
++
++	for (; r1kh; r1kh = r1kh->next) {
++		if (is_zero_ether_addr(r1kh->addr) ||
++		    ether_addr_equal(r1kh->addr, addr))
++			return true;
++	}
++
++	return false;
++}
++
++
+ static void wpa_ft_rrb_lookup_r0kh(struct wpa_authenticator *wpa_auth,
+ 				   const u8 *f_r0kh_id, size_t f_r0kh_id_len,
+ 				   struct ft_remote_r0kh **r0kh_out,
+@@ -4704,8 +4738,7 @@ int wpa_ft_action_rx(struct wpa_state_machine *sm, const u8 *data, size_t len)
+ 
+ 	/*
+ 	 * Do some validity checking on the target AP address (not own and not
+-	 * broadcast. This could be extended to filter based on a list of known
+-	 * APs in the MD (if such a list were configured).
++	 * broadcast.
+ 	 */
+ 	if ((target_ap[0] & 0x01) ||
+ 	    ether_addr_equal(target_ap, sm->wpa_auth->addr) ||
+@@ -4715,6 +4748,12 @@ int wpa_ft_action_rx(struct wpa_state_machine *sm, const u8 *data, size_t len)
+ 		return -1;
+ 	}
+ 
++	if (!wpa_ft_rrb_known_ap(sm->wpa_auth, target_ap)) {
++		wpa_printf(MSG_DEBUG,
++			   "FT: Unknown Target AP in FT Action frame");
++		return -1;
++	}
++
+ 	wpa_hexdump(MSG_MSGDUMP, "FT: Action frame body", ies, ies_len);
+ 
+ 	if (!sm->wpa_auth->conf.ft_over_ds) {
+@@ -5883,6 +5922,16 @@ int wpa_ft_rrb_rx(struct wpa_authenticator *wpa_auth, const u8 *src_addr,
+ 		return -1;
+ 	}
+ 
++	if (!wpa_auth->conf.ft_over_ds) {
++		wpa_printf(MSG_DEBUG, "FT: Over-DS option disabled - discard");
++		return -1;
++	}
++
++	if (!wpa_ft_rrb_known_ap(wpa_auth, src_addr)) {
++		wpa_printf(MSG_DEBUG, "FT: RRB frame from unknown R0KH/R1KH");
++		return -1;
++	}
++
+ 	if (alen > data_len - sizeof(*frame)) {
+ 		wpa_printf(MSG_DEBUG, "FT: RRB frame too short for action "
+ 			   "frame");
+--- a/src/ap/wpa_auth_glue.c
++++ b/src/ap/wpa_auth_glue.c
+@@ -191,6 +191,7 @@ static void hostapd_wpa_auth_conf(struct hostapd_iface *iface,
+ 	wconf->r1kh_list = &conf->r1kh_list;
+ 	wconf->pmk_r1_push = conf->pmk_r1_push;
+ 	wconf->ft_over_ds = conf->ft_over_ds;
++	wconf->rrb_filter_known = conf->rrb_filter_known;
+ 	wconf->ft_psk_generate_local = conf->ft_psk_generate_local;
+ #endif /* CONFIG_IEEE80211R_AP */
+ #ifdef CONFIG_HS20
