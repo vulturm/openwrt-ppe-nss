@@ -1,0 +1,53 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:46:51 +0200
+Subject: [PATCH] WNM: Clear WNM Sleep Mode in authenticator state on new association
+
+The WLAN_STA_WNM_SLEEP_MODE flag was cleared when a STA (re)associated,
+but the matching information in the RSN authenticator state machine was
+not. If a STA that was in WNM Sleep Mode reassociated with the same AP
+without first having exited WNM Sleep Mode, it was skipped in all the
+following group key updates and it ended up not being able to receive any
+group-addressed frames after the next GTK rekeying.
+
+Clear the RSN authenticator state at the same time as the STA flag.
+
+Fixes: d32d94dbf47a ("WNM: Add WNM-Sleep Mode implementation for AP")
+
+Upstream commit 7a40717bc.
+
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/drv_callbacks.c
++++ b/src/ap/drv_callbacks.c
+@@ -1004,6 +1004,9 @@ skip_wpa_check:
+ 	new_assoc = (sta->flags & WLAN_STA_ASSOC) == 0;
+ 	sta->flags |= WLAN_STA_AUTH | WLAN_STA_ASSOC;
+ 	sta->flags &= ~WLAN_STA_WNM_SLEEP_MODE;
++#ifdef CONFIG_WNM_AP
++	wpa_set_wnmsleep(sta->wpa_sm, 0);
++#endif /* CONFIG_WNM_AP */
+ 
+ 	hostapd_set_sta_flags(hapd, sta);
+ 
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -11229,6 +11229,9 @@ static void ieee80211_ml_link_sta_assoc_cb(struct hostapd_data *hapd,
+ 
+ 	sta->flags |= WLAN_STA_ASSOC;
+ 	sta->flags &= ~WLAN_STA_WNM_SLEEP_MODE;
++#ifdef CONFIG_WNM_AP
++	wpa_set_wnmsleep(sta->wpa_sm, 0);
++#endif /* CONFIG_WNM_AP */
+ 
+ 	if (!hapd->conf->ieee802_1x && !hapd->conf->wpa)
+ 		updated = ap_sta_set_authorized_flag(hapd, sta, 1);
+@@ -11392,6 +11395,9 @@ static void handle_assoc_cb(struct hostapd_data *hapd,
+ 		new_assoc = 0;
+ 	sta->flags |= WLAN_STA_ASSOC;
+ 	sta->flags &= ~WLAN_STA_WNM_SLEEP_MODE;
++#ifdef CONFIG_WNM_AP
++	wpa_set_wnmsleep(sta->wpa_sm, 0);
++#endif /* CONFIG_WNM_AP */
+ 	if ((!hapd->conf->ieee802_1x && !hapd->conf->wpa) ||
+ 	    sta->auth_alg == WLAN_AUTH_FILS_SK ||
+ 	    sta->auth_alg == WLAN_AUTH_FILS_SK_PFS ||
