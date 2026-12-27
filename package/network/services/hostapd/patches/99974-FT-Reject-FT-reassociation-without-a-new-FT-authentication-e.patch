@@ -1,0 +1,64 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Fri, 18 Dec 2026 14:27:25 +0200
+Subject: [PATCH] FT: Reject FT reassociation without a new FT authentication exchange
+
+The special FT protocol back to the same AP sequence should go through a
+new FT authentication exchange to derive a new PTK for the new
+association. Previously, the case of FT Reassociation Request frame
+without new FT authentication was rejected when the driver refused to
+add a new STA entry for the same STA. Make this more explicit by
+rejecting the attempt even before trying to validate the contents of the
+frame or adding a STA entry.
+
+[adapted: the exchange is used up when the association completes, not when
+the request is validated, so that a STA that got no response can repeat it]
+
+Upstream commit 503463bf2.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/ap/wpa_auth.c
++++ b/src/ap/wpa_auth.c
+@@ -2650,6 +2650,9 @@ int wpa_auth_sm_event(struct wpa_state_machine *sm, enum wpa_event event)
+ 
+ 		/* Using FT protocol, not WPA auth state machine */
+ 		sm->ft_completed = 1;
++		/* A STA that got no response repeats the Reassociation Request
++		 * frame, so the exchange is used up only here. */
++		sm->ft_pending_auth = 0;
+ 		wpa_auth_set_ptk_rekey_timer(sm);
+ 		return 0;
+ #else /* CONFIG_IEEE80211R_AP */
+--- a/src/ap/wpa_auth_ft.c
++++ b/src/ap/wpa_auth_ft.c
+@@ -4330,6 +4330,7 @@ pmk_r1_derived:
+ 
+ 	*resp_ies_len = pos - *resp_ies;
+ 
++	sm->ft_pending_auth = 1;
+ 	retval = WLAN_STATUS_SUCCESS;
+ 	goto out;
+ fail:
+@@ -4459,6 +4460,12 @@ int wpa_ft_validate_reassoc(struct wpa_state_machine *sm, const u8 *ies,
+ 
+ 	wpa_hexdump(MSG_DEBUG, "FT: Reassoc Req IEs", ies, ies_len);
+ 
++	if (!sm->ft_pending_auth) {
++		wpa_printf(MSG_DEBUG,
++			   "FT: No pending FT authentication waiting for FT reassociation");
++		return WLAN_STATUS_UNSPECIFIED_FAILURE;
++	}
++
+ 	if (wpa_ft_parse_ies(ies, ies_len, &parse, sm->wpa_key_mgmt,
+ 			     false) < 0) {
+ 		wpa_printf(MSG_DEBUG, "FT: Failed to parse FT IEs");
+--- a/src/ap/wpa_auth_i.h
++++ b/src/ap/wpa_auth_i.h
+@@ -96,6 +96,7 @@ struct wpa_state_machine {
+ 	unsigned int waiting_radius_psk:1;
+ #ifdef CONFIG_IEEE80211R_AP
+ 	unsigned int ft_completed:1;
++	unsigned int ft_pending_auth:1;
+ 	unsigned int pmk_r1_name_valid:1;
+ #endif /* CONFIG_IEEE80211R_AP */
+ 	unsigned int is_wnmsleep:1;
