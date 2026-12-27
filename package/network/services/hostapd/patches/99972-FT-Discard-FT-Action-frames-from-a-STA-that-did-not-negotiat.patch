@@ -1,0 +1,23 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Tue, 8 Dec 2026 16:26:16 +0200
+Subject: [PATCH] FT: Discard FT Action frames from a STA that did not negotiate FT
+
+There is no point in trying to process an FT Action frame from an
+associated STA that does not use FT, so discard the frame at the
+beginning of wpa_ft_action_rx() in such cases.
+
+Upstream commit e1e5146ae.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/ap/wpa_auth_ft.c
++++ b/src/ap/wpa_auth_ft.c
+@@ -4671,7 +4671,7 @@ int wpa_ft_action_rx(struct wpa_state_machine *sm, const u8 *data, size_t len)
+ 	u8 action;
+ 	struct ft_rrb_frame *frame;
+ 
+-	if (sm == NULL)
++	if (!sm || !wpa_key_mgmt_ft(sm->wpa_key_mgmt))
+ 		return -1;
+ 
+ 	/*
