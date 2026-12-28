@@ -70,7 +70,7 @@ function opt(name, dflt) {
 }
 
 const cfg = {
-	upload_delay_ms: +opt('upload_delay_ms', 8),
+	upload_delay_ms: +opt('upload_delay_ms', 25),
 	download_delay_ms: +opt('download_delay_ms', 15),
 	eff_init: +opt('eff_init', 0.7),
 	eff_min: +opt('eff_min', 0.2),
