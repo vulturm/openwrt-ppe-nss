@@ -57,8 +57,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
 @@ -3614,6 +3614,14 @@ static void ath11k_mac_op_bss_info_chan
- 					    ret);
- 		}
+ 
+ 		ath11k_mac_csa_beacon_set(arvif);
  
 +		/* The firmware forwards the mesh, so it is told how. */
 +		if (vif->type == NL80211_IFTYPE_MESH_POINT &&
