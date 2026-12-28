@@ -11,6 +11,10 @@
 // tsping. A probe is a sparse flow that fq_codel sends ahead of the bulk, so
 // its delay is the queue below the shaper - the one this exists to empty.
 //
+// The radio's own queue is read instead where the WLAN firmware reports it
+// (ath11k's peer statistics): the upload's rate then holds that queue at
+// upload_queue_ms, and no probe decides about it.
+//
 // What the link brings in queues at the access point instead. A second shaper,
 // "<dev>:in", is kept the narrower of the two in the same way, by the delay of
 // the other direction, so the senders slow down before that queue stands.
@@ -54,6 +58,10 @@ const STEP_PROBE = 0.005;	// and past it
 const RECOVER = 0.2;		// of the way back to the knee, per tick
 const KNEE_SHY = 0.97;
 const CUT = 0.9;
+const HTT_PEER_INFO = 11;	// ath11k's number for the statistics with the queue depth
+const QUEUE_MS = 100;		// between two reads of it
+const QUEUE_OF = 3;		// the median of so many reads counts
+const QUEUE_DRAIN_MS = 400;	// a cut takes the excess off in this time
 const HELD = 0.25;		// the radio sends less than this of what it is passed: nothing gets out
 const DRAIN_MS = 1500;		// what a queue below the shaper takes to drain, at most
 const NOT_OURS_MS = 5000;
@@ -71,6 +79,7 @@ function opt(name, dflt) {
 
 const cfg = {
 	upload_delay_ms: +opt('upload_delay_ms', 25),
+	upload_queue_ms: +opt('upload_queue_ms', 6),
 	download_delay_ms: +opt('download_delay_ms', 15),
 	eff_init: +opt('eff_init', 0.7),
 	eff_min: +opt('eff_min', 0.2),
@@ -335,6 +344,9 @@ function control(node, dir) {
 		before: null,		// eff and knee ahead of the cuts, while the delay lasts
 		not_ours: 0,		// until then a delay alone is no reason to cut
 		knee: cfg.eff_init,	// where the queue forms, learned at each cut
+		depth: [],		// packets in the radio's queue, the last QUEUE_OF reads
+		queue_ms: null,		// how long they take to send; null when not known
+		queued: [],		// [t, queue_ms] over WINDOW_S
 	};
 }
 
@@ -409,6 +421,45 @@ function held(d, t) {
 	return false;
 }
 
+// ---- the radio's queue -----------------------------------------------------
+
+// The statistics of one kind are read at a time, chosen per radio.
+function queue_file(d, bssid) {
+	let phy = trim(fs.readfile(`/sys/class/net/${d.name}/phy80211/name`) ?? '');
+	let dir = `/sys/kernel/debug/ieee80211/${phy}`, kind = `${dir}/ath11k/htt_stats_type`;
+	if (+trim(fs.readfile(kind) ?? '') != HTT_PEER_INFO && !fs.writefile(kind, `${HTT_PEER_INFO}\n`))
+		return null;
+	return `${dir}/netdev:${d.name}/stations/${bssid}/htt_peer_stats`;
+}
+
+function read_queues() {
+	for (let name, d in devs) {
+		if (!d.queue_file)
+			continue;
+		let found = match(fs.readfile(d.queue_file) ?? '', /\nqdepth_num_msdu = ([0-9]+)/g);
+		if (length(found)) {
+			let sum = 0;
+			for (let m in found) sum += +m[1];
+			keep(d.up.depth, sum, QUEUE_OF);
+		} else {
+			d.up.depth = [];
+		}
+	}
+}
+
+// How long the packets waiting take at the rate the radio sends: null when
+// their number is not known.
+function queue_ms(d) {
+	let depth = median(d.depth);
+	if (depth == null || length(d.bytes) < 2)
+		return null;
+	let a = d.bytes[max(0, length(d.bytes) - 3)], b = d.bytes[length(d.bytes) - 1];
+	let sent = b[1] - a[1], passed = b[2] - a[2], pkts = b[3] - a[3];
+	if (!depth || passed <= 0 || pkts <= 0)
+		return 0;
+	return sent > 0 ? min(LOST_MS, depth * (1.0 * passed / pkts) * (b[0] - a[0]) / sent) : LOST_MS;
+}
+
 let shaper = {};			// the last read, per device
 
 // kbit/s over the last n samples: what the radio sent, or brought in, and what
@@ -421,10 +472,31 @@ function rates(bytes, n) {
 	return map([1, 2], i => max(0, b[i] - a[i]) * 8 / ms);
 }
 
+// Holds the radio's queue at upload_queue_ms: above it, the rate is what the
+// radio sends less what takes the excess off; below it, up, slower when closer.
+function steer_by_queue(d, t, phy, load, narrowest, sending) {
+	let over = d.queue_ms - cfg.upload_queue_ms;
+	if (over > 0 && load >= LOAD_CUT) {
+		let at = min(d.eff, sending / phy), to = d.eff * CUT;
+		if (!held(d, t)) {
+			d.knee = (d.knee + max(cfg.eff_min, at)) / 2;
+			to = at * (1 - min(0.5, over / QUEUE_DRAIN_MS));
+		}
+		d.eff = max(cfg.eff_min, min(d.eff, to));
+		d.last_cut = t;
+		d.cuts++;
+	} else if (over <= 0 && narrowest && d.eff < cfg.eff_max) {
+		let gap = d.knee * KNEE_SHY - d.eff;
+		let step = gap > 0 ? max(STEP_UP, gap * RECOVER) : STEP_UP;
+		d.eff = min(cfg.eff_max, d.eff - step * over / cfg.upload_queue_ms);
+		d.raises++;
+	}
+}
+
 function tick_dir(d, t, bitrate, sent, other) {
 	let sh = shaper[d.node];
 
-	keep(d.bytes, [t, sent ?? sh?.enq_bytes ?? 0, sh?.deq_bytes ?? 0], 6);
+	keep(d.bytes, [t, sent ?? sh?.enq_bytes ?? 0, sh?.deq_bytes ?? 0, sh?.deq_pkts ?? 0], 6);
 	let second = rates(d.bytes, length(d.bytes)), last = rates(d.bytes, 3);
 	d.achieved = second[0];
 	d.passed = second[1];
@@ -450,12 +522,15 @@ function tick_dir(d, t, bitrate, sent, other) {
 	// is the air being busy (the parent sending, a neighbour), which a lower
 	// rate would not shorten.
 	let narrowest = d.applied && last[1] >= d.applied * NARROWEST;
+	d.queue_ms = d.dir == 'up' ? queue_ms(d) : null;
+	if (d.queue_ms != null)
+		push(d.queued, [t, d.queue_ms]);
 	let behind = d.dir == 'up' && d.achieved < d.passed * BEHIND;
 	let late_ours = alive && late && load >= LOAD_CUT &&
 		(!narrowest || behind) && (behind || t >= d.not_ours);
 	// A queue of ours drains once the shaper is the narrowest point. The delay
 	// still there, it is the air's, and the cut only took speed: undo it.
-	if (!late)
+	if (!late || d.queue_ms != null)
 		d.before = null;
 	else if (d.dir == 'up' && d.before && narrowest && !behind && t - d.last_cut >= DRAIN_MS) {
 		d.eff = d.before[0];
@@ -463,7 +538,9 @@ function tick_dir(d, t, bitrate, sent, other) {
 		d.before = null;
 		d.not_ours = t + NOT_OURS_MS;
 	}
-	if (late_ours) {
+	if (d.queue_ms != null) {
+		steer_by_queue(d, t, phy, load, narrowest, max(last[0], d.achieved));
+	} else if (late_ours) {
 		if (t - d.last_cut >= DOWN_REFRACTORY_MS) {
 			// The newer rate as traffic starts, the older as it ends.
 			let at = min(d.eff, max(last[0], d.achieved) / phy);
@@ -481,7 +558,7 @@ function tick_dir(d, t, bitrate, sent, other) {
 	}
 
 	// A limit nothing can judge would only cost speed.
-	if (unanswered) {
+	if (unanswered && d.queue_ms == null) {
 		if (!d.open)
 			set_rate(d, 0);
 		return;
@@ -516,6 +593,8 @@ function tick_dev(d, t) {
 		return;
 	if (d.bssid && d.bssid != sta.mac)
 		forget_delays();
+	if (cfg.upload_queue_ms && (d.bssid != sta.mac || !length(d.up.depth)))
+		d.queue_file = queue_file(d, sta.mac);
 	d.bssid = sta.mac;
 
 	tick_dir(d.up, t, st.tx_bitrate?.bitrate32, st.tx_bytes64 ?? st.tx_bytes);
@@ -541,8 +620,10 @@ function tick() {
 	for (let dir, o in owd)
 		drop_old(o.window, t);
 	for (let name, d in devs)
-		for (let c in controls(d))
+		for (let c in controls(d)) {
 			drop_old(c.rates, t);
+			drop_old(c.queued, t);
+		}
 }
 
 // ---- the state file -------------------------------------------------
@@ -567,6 +648,7 @@ function control_state(d) {
 		state: control_name(d), rate_kbit: d.applied, phy_kbit: d.ref, eff: d.eff,
 		achieved_kbit: int(d.achieved), passed_kbit: int(d.passed),
 		cuts: d.cuts, raises: d.raises,
+		queue_ms: quantiles(map(d.queued, x => x[1])),
 		rate_min_kbit: applied[0],
 		rate_p50_kbit: rq?.p50, rate_max_kbit: rq?.max,
 		shaper: sh,
@@ -618,6 +700,8 @@ scan();
 uloop.handle(sock, on_reply, uloop.ULOOP_READ);
 uloop.interval(PROBE_MS, probe);
 uloop.interval(TICK_MS, tick);
+if (cfg.upload_queue_ms)
+	uloop.interval(QUEUE_MS, read_queues);
 uloop.interval(SCAN_MS, scan);
 uloop.interval(STATE_MS, () => write_state_quietly(20));
 uloop.signal('TERM', shutdown);
