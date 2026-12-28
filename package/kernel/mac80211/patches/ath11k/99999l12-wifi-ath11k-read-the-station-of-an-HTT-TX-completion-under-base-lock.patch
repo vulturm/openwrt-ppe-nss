@@ -1,0 +1,28 @@
+From: Julius Bairaktaris <julius@bairaktaris.de>
+Date: Wed, 23 Dec 2026 14:26:24 +0100
+Subject: [PATCH] wifi: ath11k: read the station of an HTT TX completion under base_lock
+
+ath11k_dp_tx_htt_tx_complete_buf() looks up the peer of the frame under
+base_lock and reads peer->sta after it dropped the lock. The peer is
+freed under that lock: a peer unmap event on another CPU in between
+frees it, and the completion reads the station from freed memory.
+
+Read it before the unlock, as ath11k_dp_tx_complete_msdu() does.
+
+Fixes: 6257c702264c ("wifi: ath11k: fix tx status reporting in encap offload mode")
+Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+Link: https://lore.kernel.org/r/0b9de5356548857ce1d8104c3e8418c885473351.1798032364.git.julius@bairaktaris.de
+---
+--- a/drivers/net/wireless/ath/ath11k/dp_tx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_tx.c
+@@ -585,9 +585,9 @@ ath11k_dp_tx_htt_tx_complete_buf(struct ath11k_base *ab,
+ 		ieee80211_free_txskb(ar->hw, msdu);
+ 		return;
+ 	}
++	status.sta = peer->sta;
+ 	spin_unlock_bh(&ab->base_lock);
+ 
+-	status.sta = peer->sta;
+ 	status.info = info;
+ 	status.skb = msdu;
+ 

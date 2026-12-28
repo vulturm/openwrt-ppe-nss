@@ -1,0 +1,119 @@
+From: Julius Bairaktaris <julius@bairaktaris.de>
+Date: Wed, 23 Dec 2026 14:26:21 +0100
+Subject: [PATCH] wifi: ath11k: take the radio of a TX completion from the frame
+
+The software cookie of a TX descriptor carries the pdev index of its
+radio in DP_TX_DESC_ID_MAC_ID, a 2-bit field.
+ath11k_dp_tx_completion_handler() reads it back from the WBM release
+entry the device writes and uses it unchecked as an index into
+ab->pdevs[], which has MAX_RADIOS (3) entries: for a release by the TQM
+directly, and for a release by the firmware through
+ath11k_dp_tx_free_txbuf(). A MAC id of 3 reads past ab->pdevs[] and
+takes what follows as the radio; a MAC id for which no radio exists
+gives a NULL radio. Either is dereferenced.
+
+The frame names its radio itself: ath11k_dp_tx() stores it in the
+frame's control block before it queues the frame, and
+ath11k_dp_tx_htt_tx_complete_buf() already takes it from there. Take it
+from there on the other two paths too, and stop reading the MAC id on
+the completion path.
+
+Fixes: d5c65159f289 ("ath11k: driver for Qualcomm IEEE 802.11ax devices")
+Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+Link: https://lore.kernel.org/r/0297be9a65baed002f2b58220e9a5501267af7da.1798032364.git.julius@bairaktaris.de
+
+[Adapted to the airtime and AP_VLAN patches of this tree]
+---
+--- a/drivers/net/wireless/ath/ath11k/dp_tx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_tx.c
+@@ -444,8 +444,7 @@ fail_pull:
+ 	return ret;
+ }
+ 
+-static void ath11k_dp_tx_free_txbuf(struct ath11k_base *ab, u8 mac_id,
+-				    int msdu_id,
++static void ath11k_dp_tx_free_txbuf(struct ath11k_base *ab, int msdu_id,
+ 				    struct dp_tx_ring *tx_ring,
+ 				    unsigned long *push)
+ {
+@@ -464,14 +463,14 @@ static void ath11k_dp_tx_free_txbuf(struct ath11k_base *ab, u8 mac_id,
+ 	}
+ 
+ 	skb_cb = ATH11K_SKB_CB(msdu);
++	ar = skb_cb->ar;
+ 
+ 	dma_unmap_single(ab->dev, skb_cb->paddr, msdu->len, DMA_TO_DEVICE);
+ 	/* mac80211 reads the frame from its header on */
+ 	if (skb_cb->pkt_offset)
+ 		skb_pull(msdu, skb_cb->pkt_offset);
+ 
+-	ar = ab->pdevs[mac_id].ar;
+-	__set_bit(mac_id * IEEE80211_NUM_ACS + skb_get_queue_mapping(msdu),
++	__set_bit(ar->pdev_idx * IEEE80211_NUM_ACS + skb_get_queue_mapping(msdu),
+ 		  push);
+ 	ath11k_dp_tx_drop(ar, msdu);
+ 
+@@ -597,8 +596,8 @@ ath11k_dp_tx_htt_tx_complete_buf(struct ath11k_base *ab,
+ 
+ static void
+ ath11k_dp_tx_process_htt_tx_complete(struct ath11k_base *ab,
+-				     void *desc, u8 mac_id,
+-				     u32 msdu_id, struct dp_tx_ring *tx_ring,
++				     void *desc, u32 msdu_id,
++				     struct dp_tx_ring *tx_ring,
+ 				     unsigned long *push)
+ {
+ 	struct htt_tx_wbm_completion *status_desc;
+@@ -629,7 +628,7 @@ ath11k_dp_tx_process_htt_tx_complete(struct ath11k_base *ab,
+ 		break;
+ 	case HAL_WBM_REL_HTT_TX_COMP_STATUS_REINJ:
+ 	case HAL_WBM_REL_HTT_TX_COMP_STATUS_INSPECT:
+-		ath11k_dp_tx_free_txbuf(ab, mac_id, msdu_id, tx_ring, push);
++		ath11k_dp_tx_free_txbuf(ab, msdu_id, tx_ring, push);
+ 		break;
+ 	case HAL_WBM_REL_HTT_TX_COMP_STATUS_MEC_NOTIFY:
+ 		/* This event is to be handled only when the driver decides to
+@@ -919,7 +918,7 @@ int ath11k_dp_tx_completion_handler(struct ath11k_base *ab, int ring_id,
+ 	int done = 0;
+ 	u32 *desc;
+ 	u32 msdu_id;
+-	u8 mac_id, i;
++	u8 i;
+ 
+ 	spin_lock_bh(&status_ring->lock);
+ 
+@@ -959,20 +958,12 @@ int ath11k_dp_tx_completion_handler(struct ath11k_base *ab, int ring_id,
+ 
+ 		desc_id = FIELD_GET(BUFFER_ADDR_INFO1_SW_COOKIE,
+ 				    tx_status->buf_addr_info.info1);
+-		mac_id = FIELD_GET(DP_TX_DESC_ID_MAC_ID, desc_id);
+ 		msdu_id = FIELD_GET(DP_TX_DESC_ID_MSDU_ID, desc_id);
+ 
+-		if (unlikely(mac_id >= ab->num_radios)) {
+-			ath11k_warn(ab, "tx completion with invalid mac id %u\n",
+-				    mac_id);
+-			continue;
+-		}
+-
+ 		if (unlikely(ts.buf_rel_source == HAL_WBM_REL_SRC_MODULE_FW)) {
+ 			ath11k_dp_tx_process_htt_tx_complete(ab,
+ 							     (void *)tx_status,
+-							     mac_id, msdu_id,
+-							     tx_ring, &push);
++							     msdu_id, tx_ring, &push);
+ 			continue;
+ 		}
+ 
+@@ -987,9 +978,9 @@ int ath11k_dp_tx_completion_handler(struct ath11k_base *ab, int ring_id,
+ 
+ 		spin_unlock(&tx_ring->tx_idr_lock);
+ 
+-		ar = ab->pdevs[mac_id].ar;
+-		__set_bit(mac_id * IEEE80211_NUM_ACS + skb_get_queue_mapping(msdu),
+-			  &push);
++		ar = ATH11K_SKB_CB(msdu)->ar;
++		__set_bit(ar->pdev_idx * IEEE80211_NUM_ACS +
++			  skb_get_queue_mapping(msdu), &push);
+ 
+ 		if (atomic_dec_and_test(&ar->dp.num_tx_pending))
+ 			wake_up(&ar->dp.tx_empty_waitq);

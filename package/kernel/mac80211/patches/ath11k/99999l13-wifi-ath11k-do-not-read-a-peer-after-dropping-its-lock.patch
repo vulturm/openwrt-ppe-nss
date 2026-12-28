@@ -1,0 +1,40 @@
+From: Julius Bairaktaris <julius@bairaktaris.de>
+Date: Wed, 23 Dec 2026 14:26:25 +0100
+Subject: [PATCH] wifi: ath11k: do not read a peer after dropping its lock
+
+ath11k_peer_unmap_event() frees a peer under base_lock, without a grace
+period. The events for a peer kickout and for a change of its power save
+state drop that lock before they print the vdev id of the peer in the
+warning about a vdev without a radio. They read freed memory when an
+unmap on another CPU comes in between.
+
+Print the copy of the vdev id taken under the lock in the first, and
+warn before the unlock in the second.
+
+Fixes: 4c375743c5fe ("ath11k: avoid unnecessary BH disable lock in STA kickout event")
+Fixes: 710a95f95586 ("wifi: ath11k: Add support to get power save duration for each client")
+Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+Link: https://lore.kernel.org/r/598f53df9d2acdd9b6a2d52fdb0ea06fb57cce4f.1798032364.git.julius@bairaktaris.de
+---
+--- a/drivers/net/wireless/ath/ath11k/wmi.c
++++ b/drivers/net/wireless/ath/ath11k/wmi.c
+@@ -7675,9 +7675,9 @@ static void ath11k_wmi_event_peer_sta_ps_state_chg(struct ath11k_base *ab,
+ 	ar = ath11k_mac_get_ar_by_vdev_id(ab, peer->vdev_id);
+ 
+ 	if (!ar) {
+-		spin_unlock_bh(&ab->base_lock);
+ 		ath11k_warn(ab, "invalid vdev id in peer sta ps state change ev %d",
+ 			    peer->vdev_id);
++		spin_unlock_bh(&ab->base_lock);
+ 
+ 		goto exit;
+ 	}
+@@ -8035,7 +8035,7 @@ static void ath11k_peer_sta_kickout_event(struct ath11k_base *ab, struct sk_buff
+ 	ar = ath11k_mac_get_ar_by_vdev_id(ab, vdev_id);
+ 	if (!ar) {
+ 		ath11k_warn(ab, "invalid vdev id in peer sta kickout ev %d",
+-			    peer->vdev_id);
++			    vdev_id);
+ 		goto exit;
+ 	}
+ 

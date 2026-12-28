@@ -72,8 +72,8 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +#include <linux/debugfs.h>
 +#include <linux/seq_file.h>
  
- static struct ath11k_peer *ath11k_peer_find_list_by_id(struct ath11k_base *ab,
- 						       int peer_id)
+ static struct ath11k_peer *ath11k_peer_find_unused_by_id(struct ath11k_base *ab,
+ 							 int peer_id)
 @@ -192,6 +194,7 @@ static int ath11k_wds_tell_nss(struct at
  {
  	u16 ast_idx = e->nss.ast_idx;

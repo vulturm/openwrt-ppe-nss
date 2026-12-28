@@ -1,0 +1,54 @@
+From: Julius Bairaktaris <julius@bairaktaris.de>
+Date: Wed, 23 Dec 2026 14:26:22 +0100
+Subject: [PATCH] wifi: ath11k: skip a TX completion entry the TQM or firmware did not release
+
+ath11k_dp_tx_completion_handler() takes the software cookie of every
+entry on a TX completion ring and removes the frame it names from the
+TX IDR. Only the TQM and the firmware release TX frames, and
+ath11k_dp_tx_status_parse() fills the status for these two only; for an
+entry from any other module ath11k_dp_tx_complete_msdu() warns and
+returns.
+
+The WBM also reports its internal errors, such as a NULL buffer address
+on one of its input rings, on a fixed WBM2SW ring that is also used as a
+TX completion ring. It marks such an entry with its internal error bit,
+while the release source still names the module that asked for the
+release, which can be the TQM or the firmware.
+
+The cookie of either kind of entry was not written by ath11k_dp_tx().
+When it matches a frame that is still queued to the hardware, ath11k
+takes that frame out of the IDR, unmaps and frees it or leaves it
+mapped, and the real completion of the frame then finds no frame.
+Qualcomm's open source host driver for this hardware generation (the
+WLAN host common tree on CodeLinaro, dp_tx_comp_handler()) skips such
+entries before it looks up a descriptor.
+
+Skip them before the cookie is used.
+
+No firmware is known to put such an entry on an ath11k TX completion
+ring.
+
+Fixes: d5c65159f289 ("ath11k: driver for Qualcomm IEEE 802.11ax devices")
+Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+Link: https://lore.kernel.org/r/63567bba4ffec7c83378dbac82abf8572093e271.1798032364.git.julius@bairaktaris.de
+
+[Adapted to the airtime and AP_VLAN patches of this tree]
+---
+--- a/drivers/net/wireless/ath/ath11k/dp_tx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_tx.c
+@@ -956,6 +956,15 @@ int ath11k_dp_tx_completion_handler(struct ath11k_base *ab, int ring_id,
+ 		tx_status = &tx_ring->tx_status[tx_ring->tx_status_tail];
+ 		ath11k_dp_tx_status_parse(ab, tx_status, &ts);
+ 
++		if (unlikely((ts.buf_rel_source != HAL_WBM_REL_SRC_MODULE_FW &&
++			      ts.buf_rel_source != HAL_WBM_REL_SRC_MODULE_TQM) ||
++			     (tx_status->info0 &
++			      HAL_WBM_RELEASE_INFO0_WBM_INTERNAL_ERROR))) {
++			ath11k_warn(ab, "unexpected tx completion ring entry, info0 0x%x\n",
++				    tx_status->info0);
++			continue;
++		}
++
+ 		desc_id = FIELD_GET(BUFFER_ADDR_INFO1_SW_COOKIE,
+ 				    tx_status->buf_addr_info.info1);
+ 		msdu_id = FIELD_GET(DP_TX_DESC_ID_MSDU_ID, desc_id);

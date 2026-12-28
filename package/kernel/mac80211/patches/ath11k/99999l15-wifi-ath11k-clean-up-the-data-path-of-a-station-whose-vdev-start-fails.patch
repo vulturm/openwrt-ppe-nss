@@ -1,0 +1,39 @@
+From: Julius Bairaktaris <julius@bairaktaris.de>
+Date: Wed, 23 Dec 2026 14:26:27 +0100
+Subject: [PATCH] wifi: ath11k: clean up the data path of a station whose vdev start fails
+
+On chips with hw_params.vdev_start_delay (QCA6390, WCN6855, WCN6750,
+QCA2066, QCA6698AQ), ath11k_mac_station_add() starts the vdev of a
+non-AP interface after ath11k_dp_peer_setup(). When that start fails it
+jumps to free_tx_stats and deletes the peer, but never calls
+ath11k_dp_peer_cleanup(). The REO queue of every TID that
+ath11k_dp_peer_setup() set up stays allocated and DMA mapped, and its
+fragment timers stay set up, after ath11k_peer_unmap_event() has freed
+the peer that holds them.
+
+Clean up the data path before the peer is deleted on that path, as
+ath11k_mac_station_remove() does.
+
+Fixes: e7495035286a ("ath11k: delay vdev_start for QCA6390")
+Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+Link: https://lore.kernel.org/r/c38440d5d594d203cd7b7ab35a363e41840df1b5.1798032364.git.julius@bairaktaris.de
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -10543,13 +10543,15 @@ static int ath11k_mac_station_add(struct ath11k *ar,
+ 		ret = ath11k_mac_start_vdev_delay(ar->hw, vif);
+ 		if (ret) {
+ 			ath11k_warn(ab, "failed to delay vdev start: %d\n", ret);
+-			goto free_tx_stats;
++			goto free_dp_peer;
+ 		}
+ 	}
+ 
+ 	ewma_avg_rssi_init(&arsta->avg_rssi);
+ 	return 0;
+ 
++free_dp_peer:
++	ath11k_dp_peer_cleanup(ar, arvif->vdev_id, sta->addr);
+ free_tx_stats:
+ 	kfree(arsta->tx_stats);
+ 	arsta->tx_stats = NULL;

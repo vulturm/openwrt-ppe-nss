@@ -1,0 +1,42 @@
+From: Julius Bairaktaris <julius@bairaktaris.de>
+Date: Wed, 23 Dec 2026 14:26:23 +0100
+Subject: [PATCH] wifi: ath11k: free the TX buffer of an unknown HTT completion status
+
+ath11k_dp_tx_process_htt_tx_complete() warns about a completion status
+it does not know and leaves the frame in the TX IDR. Nothing completes
+it later: the frame stays DMA mapped, keeps its IDR slot and its count
+in num_tx_pending until the IDR is torn down, so
+ath11k_mac_flush_tx_complete() waits for it until its timeout.
+
+The firmware releases the buffer with such a status as it does with
+REINJ and INSPECT. Qualcomm's open source host driver for this
+hardware generation (the WLAN host common tree on CodeLinaro,
+dp_tx_process_htt_completion_li()) frees the descriptor for every
+status other than the ones it handles, and treats MEC_NOTIFY alone as a
+notification that does not release the buffer.
+Free the buffer as for REINJ and INSPECT, and say on MEC_NOTIFY why it
+is left alone.
+
+Fixes: d5c65159f289 ("ath11k: driver for Qualcomm IEEE 802.11ax devices")
+Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+Link: https://lore.kernel.org/r/aa9160a41d9f6d883a60f98e79b7bafe868c7e6f.1798032364.git.julius@bairaktaris.de
+
+[Adapted to the airtime and AP_VLAN patches of this tree]
+---
+--- a/drivers/net/wireless/ath/ath11k/dp_tx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_tx.c
+@@ -632,11 +632,13 @@ ath11k_dp_tx_process_htt_tx_complete(struct ath11k_base *ab,
+ 		break;
+ 	case HAL_WBM_REL_HTT_TX_COMP_STATUS_MEC_NOTIFY:
+ 		/* This event is to be handled only when the driver decides to
+-		 * use WDS offload functionality.
++		 * use WDS offload functionality. It does not release the
++		 * buffer; the frame completes through the TQM.
+ 		 */
+ 		break;
+ 	default:
+ 		ath11k_warn(ab, "Unknown htt tx status %d\n", wbm_status);
++		ath11k_dp_tx_free_txbuf(ab, msdu_id, tx_ring, push);
+ 		break;
+ 	}
+ }
