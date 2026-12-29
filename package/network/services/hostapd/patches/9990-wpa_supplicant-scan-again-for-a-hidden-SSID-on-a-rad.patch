@@ -1,0 +1,103 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wpa_supplicant: scan again for a hidden SSID on a radar channel
+
+A radar channel is scanned passively, so the SSID of a hidden AP there stays
+unknown and the station connects only when it happens to overhear a Probe
+Response. After a scan without a match, scan the radar channels that have a
+hidden AP once more: the driver may send a Probe Request where it has just
+heard an AP.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/wpa_supplicant/events.c
++++ b/wpa_supplicant/events.c
+@@ -2227,6 +2227,69 @@ static bool ml_link_missing_scan(struct
+ }
+ 
+ 
++static bool wpas_is_radar_freq(struct wpa_supplicant *wpa_s, int freq)
++{
++	int i, j;
++
++	for (i = 0; i < wpa_s->hw.num_modes; i++) {
++		struct hostapd_hw_modes *mode = &wpa_s->hw.modes[i];
++
++		for (j = 0; j < mode->num_channels; j++) {
++			if (mode->channels[j].freq == freq)
++				return mode->channels[j].flag &
++					HOSTAPD_CHAN_RADAR;
++		}
++	}
++
++	return false;
++}
++
++
++/*
++ * A radar channel is scanned passively, so an AP with a hidden SSID is seen
++ * there without its SSID. The driver may send a Probe Request where it has just
++ * heard an AP: scan only those channels again, once after each other scan.
++ */
++static bool wpas_scan_hidden_on_radar_freqs(struct wpa_supplicant *wpa_s)
++{
++	struct wpa_ssid *ssid;
++	size_t i, j;
++
++	if (wpa_s->hidden_radar_scan) {
++		wpa_s->hidden_radar_scan = 0;
++		return false;
++	}
++
++	for (ssid = wpa_s->conf->ssid; ssid; ssid = ssid->next) {
++		if (ssid->scan_ssid && !wpas_network_disabled(wpa_s, ssid))
++			break;
++	}
++	if (!ssid)
++		return false;
++
++	os_free(wpa_s->next_scan_freqs);
++	wpa_s->next_scan_freqs = NULL;
++
++	for (i = 0; i < wpa_s->last_scan_res_used; i++) {
++		struct wpa_bss *bss = wpa_s->last_scan_res[i];
++
++		for (j = 0; j < bss->ssid_len && !bss->ssid[j]; j++)
++			;
++		if (j == bss->ssid_len && wpas_is_radar_freq(wpa_s, bss->freq))
++			int_array_add_unique(&wpa_s->next_scan_freqs,
++					     bss->freq);
++	}
++	if (!wpa_s->next_scan_freqs)
++		return false;
++
++	wpa_dbg(wpa_s, MSG_DEBUG,
++		"Scan the radar channels with a hidden SSID again");
++	wpa_s->hidden_radar_scan = 1;
++	wpa_supplicant_req_new_scan(wpa_s, 0, 0);
++	return true;
++}
++
++
+ static bool ml_link_probe_scan(struct wpa_supplicant *wpa_s)
+ {
+ 	if (!wpa_s->ml_connect_probe_ssid || !wpa_s->ml_connect_probe_bss)
+@@ -3204,6 +3267,9 @@ static int wpas_select_network_from_last
+ 				return 0;
+ 			}
+ #endif /* CONFIG_OWE */
++			if (wpas_scan_hidden_on_radar_freqs(wpa_s))
++				return 0;
++
+ 			if (wpa_supplicant_req_sched_scan(wpa_s))
+ 				wpa_supplicant_req_new_scan(wpa_s, timeout_sec,
+ 							    timeout_usec);
+--- a/wpa_supplicant/wpa_supplicant_i.h
++++ b/wpa_supplicant/wpa_supplicant_i.h
+@@ -1018,6 +1018,7 @@ struct wpa_supplicant {
+ 	unsigned int own_scan_requested:1;
+ 	unsigned int own_scan_running:1;
+ 	unsigned int own_scan_abort:1;
++	unsigned int hidden_radar_scan:1;
+ 	unsigned int clear_driver_scan_cache:1;
+ 	unsigned int manual_non_coloc_6ghz:1;
+ 	unsigned int manual_scan_id;
