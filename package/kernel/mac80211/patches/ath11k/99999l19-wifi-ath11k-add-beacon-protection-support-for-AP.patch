@@ -1,0 +1,181 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Date: Tue, 29 Dec 2026 03:10:00 +0200
+Subject: [PATCH] wifi: ath11k: add beacon protection support for AP
+
+The firmware sends the beacons from a template, so mac80211 cannot number
+and sign each of them. Give the BIGTK to the firmware and tell it in the
+beacon template command to protect the beacons, as ath12k does.
+
+Only announce the feature when the firmware does, as WLAN.HK.2.12-01460 on
+IPQ8074 does. The IGTK and the beacons that a station receives stay with
+mac80211.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -428,6 +428,7 @@ struct ath11k_vif {
+ 	int txpower;
+ 	bool rsnie_present;
+ 	bool wpaie_present;
++	bool beacon_prot;
+ 	bool bcca_zero_sent;
+ 	bool do_not_send_tmpl;
+ 	struct ath11k_arp_ns_offload arp_ns_offload;
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -1396,6 +1396,16 @@ static void ath11k_mac_setup_nontx_vif_rsnie(struct ath11k_vif *arvif,
+ 	}
+ }
+ 
++static bool ath11k_mac_ies_beacon_prot(const u8 *ies, int len)
++{
++	const struct element *elem;
++
++	elem = cfg80211_find_elem(WLAN_EID_EXT_CAPABILITY, ies, len);
++
++	return elem && elem->datalen >= 11 &&
++	       (elem->data[10] & WLAN_EXT_CAPA11_BCN_PROTECT);
++}
++
+ static bool ath11k_mac_set_nontx_vif_params(struct ath11k_vif *tx_arvif,
+ 					    struct ath11k_vif *arvif,
+ 					    struct sk_buff *bcn)
+@@ -1438,6 +1448,8 @@ static bool ath11k_mac_set_nontx_vif_params(struct ath11k_vif *tx_arvif,
+ 								 tx_arvif->rsnie_present,
+ 								 profile,
+ 								 profile_len);
++				if (ath11k_mac_ies_beacon_prot(profile, profile_len))
++					tx_arvif->beacon_prot = true;
+ 				return true;
+ 			}
+ 			profile = next_profile;
+@@ -1528,6 +1540,9 @@ static int ath11k_mac_set_vif_params(struct ath11k_vif *arvif,
+ 	else
+ 		arvif->wpaie_present = false;
+ 
++	if (ath11k_mac_ies_beacon_prot(ies, skb_tail_pointer(bcn) - ies))
++		arvif->beacon_prot = true;
++
+ 	if (arvif->vdev_subtype != WMI_VDEV_SUBTYPE_P2P_GO)
+ 		return ret;
+ 
+@@ -1768,6 +1783,7 @@ static void ath11k_control_beaconing(struct ath11k_vif *arvif,
+ 	lockdep_assert_held(&arvif->ar->conf_mutex);
+ 
+ 	if (!info->enable_beacon) {
++		arvif->beacon_prot = false;
+ 		ret = ath11k_wmi_vdev_down(ar, arvif->vdev_id);
+ 		if (ret)
+ 			ath11k_warn(ar->ab, "failed to down vdev_id %i: %d\n",
+@@ -4559,6 +4575,14 @@ static int ath11k_install_key(struct ath11k_vif *arvif,
+ 		arg.key_cipher = WMI_CIPHER_AES_GCM;
+ 		key->flags |= IEEE80211_KEY_FLAG_GENERATE_IV_MGMT;
+ 		break;
++	case WLAN_CIPHER_SUITE_AES_CMAC:
++	case WLAN_CIPHER_SUITE_BIP_CMAC_256:
++		arg.key_cipher = WMI_CIPHER_AES_CMAC;
++		break;
++	case WLAN_CIPHER_SUITE_BIP_GMAC_128:
++	case WLAN_CIPHER_SUITE_BIP_GMAC_256:
++		arg.key_cipher = WMI_CIPHER_AES_GMAC;
++		break;
+ 	default:
+ 		ath11k_warn(ar->ab, "cipher %d is not supported\n", key->cipher);
+ 		return -EOPNOTSUPP;
+@@ -4757,6 +4781,34 @@ static void ath11k_mac_enable_group_keys(struct ath11k_vif *arvif)
+ 		kfifo_put(&arvif->group_key_ids, id);
+ }
+ 
++/* The firmware sends the beacons from a template, so it has to number and sign
++ * each of them with the BIGTK.
++ */
++static int ath11k_mac_set_bigtk(struct ath11k_vif *arvif, enum set_key_cmd cmd,
++				struct ieee80211_key_conf *key)
++{
++	struct ath11k *ar = arvif->ar;
++	int ret = 0;
++
++	mutex_lock(&ar->conf_mutex);
++
++	key->hw_key_idx = key->keyidx;
++
++	/* Like a GTK, a key in use is only overwritten, see
++	 * ath11k_mac_op_set_key()
++	 */
++	if (cmd == SET_KEY || !arvif->num_stations)
++		ret = ath11k_install_key(arvif, key, cmd, arvif->vif->addr,
++					 WMI_KEY_GROUP);
++	if (ret)
++		ath11k_warn(ar->ab, "failed to %s beacon key %d on vdev %d: %d\n",
++			    cmd == SET_KEY ? "set" : "clear", key->keyidx,
++			    arvif->vdev_id, ret);
++
++	mutex_unlock(&ar->conf_mutex);
++	return ret;
++}
++
+ static int ath11k_mac_op_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 				 struct ieee80211_vif *vif, struct ieee80211_sta *sta,
+ 				 struct ieee80211_key_conf *key)
+@@ -4778,8 +4830,16 @@ static int ath11k_mac_op_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 	if (key->cipher == WLAN_CIPHER_SUITE_AES_CMAC ||
+ 	    key->cipher == WLAN_CIPHER_SUITE_BIP_GMAC_128 ||
+ 	    key->cipher == WLAN_CIPHER_SUITE_BIP_GMAC_256 ||
+-	    key->cipher == WLAN_CIPHER_SUITE_BIP_CMAC_256)
++	    key->cipher == WLAN_CIPHER_SUITE_BIP_CMAC_256) {
++		/* except for the beacons of an AP, which the firmware sends */
++		if ((key->keyidx == 6 || key->keyidx == 7) &&
++		    vif->type == NL80211_IFTYPE_AP &&
++		    wiphy_ext_feature_isset(hw->wiphy,
++					    NL80211_EXT_FEATURE_BEACON_PROTECTION))
++			return ath11k_mac_set_bigtk(arvif, cmd, key);
++
+ 		return 1;
++	}
+ 
+ 	if (test_bit(ATH11K_FLAG_HW_CRYPTO_DISABLED, &ar->ab->dev_flags))
+ 		return 1;
+@@ -11450,6 +11510,12 @@ static int __ath11k_mac_register(struct ath11k *ar)
+ 		ieee80211_hw_set(ar->hw, DETECTS_COLOR_COLLISION);
+ 	}
+ 
++	if (test_bit(WMI_TLV_SERVICE_BEACON_PROTECTION_SUPPORT,
++		     ar->ab->wmi_ab.svc_map) &&
++	    !test_bit(ATH11K_FLAG_HW_CRYPTO_DISABLED, &ab->dev_flags))
++		wiphy_ext_feature_set(ar->hw->wiphy,
++				      NL80211_EXT_FEATURE_BEACON_PROTECTION);
++
+ 	ar->hw->wiphy->cipher_suites = cipher_suites;
+ 	ar->hw->wiphy->n_cipher_suites = ARRAY_SIZE(cipher_suites);
+ 
+--- a/drivers/net/wireless/ath/ath11k/wmi.c
++++ b/drivers/net/wireless/ath/ath11k/wmi.c
+@@ -1923,6 +1923,8 @@ int ath11k_wmi_bcn_tmpl(struct ath11k *ar, u32 vdev_id,
+ 	cmd->buf_len = bcn->len;
+ 	cmd->mbssid_ie_offset = offs->mbssid_off;
+ 	cmd->ema_params = ema_params;
++	cmd->feature_enable_bitmap = FIELD_PREP(WMI_BEACON_PROTECTION_EN_BIT,
++						arvif->beacon_prot);
+ 
+ 	ptr = skb->data + sizeof(*cmd);
+ 
+--- a/drivers/net/wireless/ath/ath11k/wmi.h
++++ b/drivers/net/wireless/ath/ath11k/wmi.h
+@@ -2134,6 +2134,7 @@ enum wmi_tlv_service {
+ 	WMI_TLV_SERVICE_PER_PEER_HTT_STATS_RESET = 213,
+ 	WMI_TLV_SERVICE_FREQINFO_IN_METADATA = 219,
+ 	WMI_TLV_SERVICE_EXT2_MSG = 220,
++	WMI_TLV_SERVICE_BEACON_PROTECTION_SUPPORT = 244,
+ 	WMI_TLV_SERVICE_PEER_POWER_SAVE_DURATION_SUPPORT = 246,
+ 	WMI_TLV_SERVICE_SRG_SRP_SPATIAL_REUSE_SUPPORT = 249,
+ 	WMI_TLV_SERVICE_MBSS_PARAM_IN_VDEV_START_SUPPORT = 253,
+@@ -3678,6 +3679,8 @@ struct ath11k_wmi_p2p_noa_info {
+ #define WMI_EMA_FIRST_TMPL_SHIFT          16
+ #define WMI_EMA_LAST_TMPL_SHIFT           24
+ 
++#define WMI_BEACON_PROTECTION_EN_BIT	BIT(0)
++
+ struct wmi_bcn_tmpl_cmd {
+ 	u32 tlv_header;
+ 	u32 vdev_id;
