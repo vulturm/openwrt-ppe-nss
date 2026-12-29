@@ -1,0 +1,100 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] wifi: ath11k: find a hidden SSID on a radar channel
+
+The firmware scans a radar channel passively, also after it heard an AP
+there, so a station never learns the SSID of a hidden AP on it. Let a scan
+send probe requests there if an AP was heard on each of its radar channels
+within the last 5 s. Give mac80211 the time a beacon arrived for that.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -4496,6 +4496,65 @@ static int ath11k_mac_op_get_txpower(str
+ 	return ret;
+ }
+ 
++/* how long a beacon on a radar channel permits a probe request there */
++#define ATH11K_SCAN_RADAR_BEACON_AGE_NS	(5ULL * NSEC_PER_SEC)
++
++struct ath11k_mac_radar_chan_iter {
++	struct ieee80211_channel *chan;
++	u64 oldest;
++	bool heard;
++};
++
++static void ath11k_mac_radar_chan_bss_iter(struct wiphy *wiphy,
++					   struct cfg80211_bss *bss, void *data)
++{
++	struct ath11k_mac_radar_chan_iter *iter = data;
++
++	if (bss->channel == iter->chan && bss->ts_boottime &&
++	    bss->ts_boottime >= iter->oldest)
++		iter->heard = true;
++}
++
++/* The firmware never sends a probe request on a radar channel by itself, so a
++ * scan does not find a hidden SSID there. A client may send one where an AP
++ * operates: allow it if one was just heard on each radar channel of the scan.
++ */
++static bool ath11k_mac_scan_may_probe_radar_chans(struct ath11k *ar,
++						  struct cfg80211_scan_request *req)
++{
++	struct ath11k_mac_radar_chan_iter iter = {};
++	u64 now = ktime_get_boottime_ns();
++	bool radar = false;
++	int i;
++
++	for (i = 0; i < req->n_ssids; i++)
++		if (req->ssids[i].ssid_len)
++			break;
++	if (i == req->n_ssids)
++		return false;
++
++	if (now > ATH11K_SCAN_RADAR_BEACON_AGE_NS)
++		iter.oldest = now - ATH11K_SCAN_RADAR_BEACON_AGE_NS;
++
++	for (i = 0; i < req->n_channels; i++) {
++		if (!(req->channels[i]->flags & IEEE80211_CHAN_RADAR))
++			continue;
++
++		if (req->channels[i]->dfs_state == NL80211_DFS_UNAVAILABLE)
++			return false;
++
++		radar = true;
++		iter.chan = req->channels[i];
++		iter.heard = false;
++		cfg80211_bss_iter(ar->hw->wiphy, NULL,
++				  ath11k_mac_radar_chan_bss_iter, &iter);
++		if (!iter.heard)
++			return false;
++	}
++
++	return radar;
++}
++
+ static int ath11k_mac_op_hw_scan(struct ieee80211_hw *hw,
+ 				 struct ieee80211_vif *vif,
+ 				 struct ieee80211_scan_request *hw_req)
+@@ -4574,6 +4633,8 @@ static int ath11k_mac_op_hw_scan(struct
+ 			memcpy(&arg->ssid[i].ssid, req->ssids[i].ssid,
+ 			       req->ssids[i].ssid_len);
+ 		}
++		arg->scan_f_force_active_dfs_chn =
++			ath11k_mac_scan_may_probe_radar_chans(ar, req);
+ 	} else {
+ 		arg->scan_f_passive = 1;
+ 	}
+--- a/drivers/net/wireless/ath/ath11k/wmi.c
++++ b/drivers/net/wireless/ath/ath11k/wmi.c
+@@ -8000,6 +8000,10 @@ static void ath11k_mgmt_rx_event(struct
+ 	if (ieee80211_is_beacon(hdr->frame_control))
+ 		ath11k_mac_handle_beacon(ar, skb);
+ 
++	if (ieee80211_is_beacon(hdr->frame_control) ||
++	    ieee80211_is_probe_resp(hdr->frame_control))
++		status->boottime_ns = ktime_get_boottime_ns();
++
+ 	ath11k_dbg(ab, ATH11K_DBG_MGMT,
+ 		   "event mgmt rx skb %p len %d ftype %02x stype %02x\n",
+ 		   skb, skb->len,
