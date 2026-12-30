@@ -1,0 +1,97 @@
+From: Luyao Bai <bailuyao1997@gmail.com>
+Date: Tue, 22 Dec 2026 21:52:04 +0000
+Subject: [PATCH] wifi: ath11k: update unsupported bandwidth flags in reg rules
+
+The firmware regulatory event reports the maximum bandwidth allowed in
+each band for the current country, and ath11k_reg_build_regd() puts
+min(rule max_bw, band max_bw) into the rule's max_bandwidth. But the 5
+GHz and 6 GHz rules are marked NL80211_RRF_AUTO_BW, and for such rules
+cfg80211 (reg_get_max_bandwidth()) recomputes the bandwidth from the
+span of contiguous rules and only limits it by the bandwidth flags of
+the rule. ath11k sets those flags only from the flags of the individual
+firmware rule (ath11k_map_fw_reg_flags()), never from the per-band
+maximum, so that limit is lost for the AUTO_BW rules. The ath12k commit
+below describes the effect for the Central African Republic (CF), where
+the band maximum is 40 MHz but an interface could still use wider
+channels; ath11k builds its rules the same way.
+
+Map the band maximum to the matching unsupported bandwidth flags and
+add them to the 2.4 GHz, 5 GHz and 6 GHz rules.
+
+This is the ath11k counterpart of commit 2109e98503bc ("wifi: ath12k:
+update unsupported bandwidth flags in reg rules").
+
+This was found with a static analysis script. The hit was then checked
+by an AI code review agent, and I confirmed it by reading the code.
+
+Tested in QEMU with a test module that registers a self-managed wiphy
+and passes the driver a regulatory event with a band maximum of 40 MHz.
+Without this patch cfg80211 allows 80 MHz on all 25 and 160 MHz on 20 of
+the 5 GHz channels. With this patch it allows neither. The 6 GHz rules
+were not exercised.
+
+Also build-tested: x86_64 allmodconfig with W=1 and sparse (C=1), no new
+warnings.
+
+Fixes: d5c65159f289 ("ath11k: driver for Qualcomm IEEE 802.11ax devices")
+Signed-off-by: Luyao Bai <bailuyao1997@gmail.com>
+Link: https://patchwork.kernel.org/project/linux-wireless/patch/15120647/
+---
+--- a/drivers/net/wireless/ath/ath11k/reg.c
++++ b/drivers/net/wireless/ath/ath11k/reg.c
+@@ -316,6 +316,29 @@ ath11k_map_fw_dfs_region(enum ath11k_dfs_region dfs_region)
+ 	}
+ }
+ 
++static u32 ath11k_get_bw_reg_flags(u16 max_bw)
++{
++	switch (max_bw) {
++	case 20:
++		return NL80211_RRF_NO_HT40 |
++			NL80211_RRF_NO_80MHZ |
++			NL80211_RRF_NO_160MHZ |
++			NL80211_RRF_NO_320MHZ;
++	case 40:
++		return NL80211_RRF_NO_80MHZ |
++			NL80211_RRF_NO_160MHZ |
++			NL80211_RRF_NO_320MHZ;
++	case 80:
++		return NL80211_RRF_NO_160MHZ |
++			NL80211_RRF_NO_320MHZ;
++	case 160:
++		return NL80211_RRF_NO_320MHZ;
++	case 320:
++	default:
++		return 0;
++	}
++}
++
+ static u32 ath11k_map_fw_reg_flags(u16 reg_flags)
+ {
+ 	u32 flags = 0;
+@@ -581,7 +604,7 @@ ath11k_reg_build_regd(struct ath11k_base *ab,
+ 			reg_rule = reg_info->reg_rules_2ghz_ptr + i;
+ 			max_bw = min_t(u16, reg_rule->max_bw,
+ 				       reg_info->max_bw_2ghz);
+-			flags = 0;
++			flags = ath11k_get_bw_reg_flags(reg_info->max_bw_2ghz);
+ 		} else if (reg_info->num_5ghz_reg_rules &&
+ 			   (j < reg_info->num_5ghz_reg_rules)) {
+ 			reg_rule = reg_info->reg_rules_5ghz_ptr + j++;
+@@ -594,12 +617,14 @@ ath11k_reg_build_regd(struct ath11k_base *ab,
+ 			 * BW correction if required and applies flags as
+ 			 * per other BW rule flags we pass from here
+ 			 */
+-			flags = NL80211_RRF_AUTO_BW;
++			flags = NL80211_RRF_AUTO_BW |
++				ath11k_get_bw_reg_flags(reg_info->max_bw_5ghz);
+ 		} else if (reg_info->is_ext_reg_event && reg_6ghz_number &&
+ 			   k < reg_6ghz_number) {
+ 			reg_rule = reg_rule_6ghz + k++;
+ 			max_bw = min_t(u16, reg_rule->max_bw, max_bw_6ghz);
+-			flags = NL80211_RRF_AUTO_BW;
++			flags = NL80211_RRF_AUTO_BW |
++				ath11k_get_bw_reg_flags(max_bw_6ghz);
+ 			if (reg_rule->psd_flag)
+ 				flags |= NL80211_RRF_PSD;
+ 		} else {
