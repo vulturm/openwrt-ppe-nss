@@ -1,0 +1,49 @@
+From: Laurenz Kruty <oss-security@proofnet.de>
+Date: Tue, 15 Dec 2026 10:04:27 +0000
+Subject: [PATCH] RSN: Reject EAPOL-Key frames if no Key MIC length can be determined
+
+wpa_verify_key_mic() determines the Key MIC length on its own with
+wpa_mic_len() and then compares that many octets. For AKMs that use
+rsn_mic_len_hash() (SAE-EXT-KEY, FT-SAE-EXT-KEY, OWE, DPP, and the PQC
+802.1X AKMs), the length is half of the PMK length when the PTK does not
+have a hash algorithm that determines it. On the target AP of FT
+protocol, the PMK length is 0 since only a PMK-R1 is available (unless
+the STA entry still has a PMK from an earlier association). If the PTK
+was derived without such a hash algorithm, the length is 0,
+os_memcmp_const() of zero octets succeeds, and an EAPOL-Key frame with
+any Key MIC value was accepted.
+
+The callers use their own Key MIC length to decide whether to call this
+function, so this happens only when the two lengths differ. For AKMs
+that use AEAD (FILS), the callers get length 0 as well and use AEAD
+decryption instead of this function, so there is no case where a Key MIC
+length of 0 is valid here. Reject the frame in that case instead of
+treating it as a match.
+
+With "FT: Set EAPOL-Key hash algorithm in the PTK for FT-SAE-EXT-KEY",
+no sequence is known that reaches this case for FT-SAE-EXT-KEY.
+FT-PQC-8021X uses the same length function and its PTK does not get a
+hash algorithm in wpa_pmk_r1_to_ptk() either. If FT protocol can be
+completed with that AKM (not tested), EAPOL-Key frames from the STA are
+now rejected after it instead of being accepted without verification.
+
+Upstream commit b05d548f0.
+
+Assisted-by: Claude:claude-mythos-5-2
+Signed-off-by: Laurenz Kruty <oss-security@proofnet.de>
+---
+--- a/src/ap/wpa_auth.c
++++ b/src/ap/wpa_auth.c
+@@ -2522,6 +2522,12 @@ static int wpa_verify_key_mic(int akmp, size_t pmk_len, struct wpa_ptk *PTK,
+ 	u8 mic[WPA_EAPOL_KEY_MIC_MAX_LEN], *mic_pos;
+ 	size_t mic_len = wpa_mic_len(akmp, pmk_len, PTK->hash_alg, pasn_group);
+ 
++	if (!mic_len) {
++		wpa_printf(MSG_DEBUG,
++			   "WPA: No Key MIC length for EAPOL-Key verification - reject");
++		return -1;
++	}
++
+ 	if (mic_len > sizeof(mic) ||
+ 	    data_len < sizeof(*hdr) + sizeof(*key) + mic_len)
+ 		return -1;

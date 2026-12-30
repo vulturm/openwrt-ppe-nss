@@ -1,0 +1,27 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:47:54 +0200
+Subject: [PATCH] MBO: Skip unknown attributes in BSS TM Request
+
+An unknown attribute in the MBO element stopped processing of the whole
+element. This resulted in the already parsed attributes, including the
+association retry delay, being ignored. Skip the unknown attributes to
+allow the known ones to be used even if the AP includes attributes that
+are defined in the future.
+
+Upstream commit 1a2b1f7e3.
+
+Fixes: dd5999084e3f ("MBO: Parse MBO IE in BSS Transition Management Request frames")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/wpa_supplicant/mbo.c
++++ b/wpa_supplicant/mbo.c
+@@ -568,7 +568,7 @@ void wpas_mbo_ie_trans_req(struct wpa_supplicant *wpa_s, const u8 *mbo_ie,
+ 		default:
+ 			wpa_printf(MSG_DEBUG, "MBO: Unknown attribute id %u",
+ 				   id);
+-			return;
++			break;
+ 		}
+ 
+ 		pos += elen;

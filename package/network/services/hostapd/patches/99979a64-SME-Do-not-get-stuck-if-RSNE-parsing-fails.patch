@@ -1,0 +1,46 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Wed, 30 Dec 2026 02:43:45 +0200
+Subject: [PATCH] SME: Do not get stuck if RSNE parsing fails
+
+sme_send_authentication() returned without completing the sme-connect
+radio work if the RSNE of the selected BSS could not be parsed. This
+prevented all other radio work from being started, i.e., a single AP
+with an unsupported RSNE version and a WPA element could be used to
+prevent the station from connecting to any AP.
+
+Restore the previous behavior of skipping SAE (and now also EPPKE)
+selection in this case and allowing the connection to continue based on
+the WPA element.
+
+Upstream commit 09dc18bb5.
+
+Fixes: 5f3a47346be5 ("EPPKE: EPPKE authentication for SME-in-wpa_supplicant case")
+Fixes: f42333afbf9b ("EPPKE: Add STA-side support for unauthenticated EPPKE (no base AKM)")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/wpa_supplicant/sme.c
++++ b/wpa_supplicant/sme.c
+@@ -2245,8 +2245,9 @@ static void sme_send_authentication(struct wpa_supplicant *wpa_s,
+ 			wpa_dbg(wpa_s, MSG_DEBUG,
+ 				"SAE enabled, but target BSS does not advertise RSN");
+ 		} else if (wpa_parse_wpa_ie(rsn, 2 + rsn[1], &ied)) {
+-			wpa_printf(MSG_DEBUG, "SME: Failed parsing RSNE data");
+-			return;
++			/* The BSS can still be used based on the WPA element */
++			wpa_dbg(wpa_s, MSG_DEBUG,
++				"SAE enabled, but failed to parse RSNE from the target BSS");
+ #ifdef CONFIG_DPP
+ 		} else if ((ssid->key_mgmt & WPA_KEY_MGMT_DPP) &&
+ 			   (ied.key_mgmt & WPA_KEY_MGMT_DPP)) {
+@@ -2336,8 +2337,8 @@ static void sme_send_authentication(struct wpa_supplicant *wpa_s,
+ 			wpa_dbg(wpa_s, MSG_DEBUG,
+ 				"EPPKE: Target BSS does not advertise RSN");
+ 		} else if (wpa_parse_wpa_ie(rsn, 2 + rsn[1], &ied)) {
+-			wpa_printf(MSG_DEBUG, "SME: Failed parsing RSNE data");
+-			return;
++			wpa_dbg(wpa_s, MSG_DEBUG,
++				"EPPKE: Failed to parse RSNE from the target BSS");
+ 		} else if (ied.key_mgmt & WPA_KEY_MGMT_EPPKE &&
+ 			   wpas_eppke_ap_capable(wpa_s, bss, true)) {
+ 			wpa_dbg(wpa_s, MSG_DEBUG, "Using EPPKE auth_alg");

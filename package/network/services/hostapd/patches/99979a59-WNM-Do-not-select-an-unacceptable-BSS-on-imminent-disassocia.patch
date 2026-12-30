@@ -1,0 +1,40 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:47:54 +0200
+Subject: [PATCH] WNM: Do not select an unacceptable BSS on imminent disassociation
+
+If no acceptable transition candidate was found for a BSS Transition
+Management Request with the MBO transition reason and imminent
+disassociation, the candidates rejected by the driver are reconsidered
+if their signal strength is good enough. However, the loop going through
+the candidates used the same variable that is used for the selected BSS.
+If none of the candidates were above the RSSI threshold, the BSS entry
+of the last neighbor was left there and used as the target for the
+transition even though it had been rejected, without checking whether
+it matches the network configuration at all (e.g., SSID and security
+parameters).
+
+Use a separate variable for the loop, so that no candidate is selected
+in this case.
+
+Upstream commit 82f85e659.
+
+Fixes: 1f4a2e825eda ("WNM: Use standard BSS selection and enable abridged bit handling")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/wpa_supplicant/wnm_sta.c
++++ b/wpa_supplicant/wnm_sta.c
+@@ -1245,10 +1245,11 @@ int wnm_scan_process(struct wpa_supplicant *wpa_s, bool pre_scan_check)
+ 		 */
+ 		for (i = 0; i < wpa_s->wnm_num_neighbor_report; i++) {
+ 			struct neighbor_report *nei;
++			struct wpa_bss *nei_bss;
+ 
+ 			nei = &wpa_s->wnm_neighbor_report_elements[i];
+-			bss = wpa_bss_get_bssid(wpa_s, nei->bssid);
+-			if (bss && bss->level >
++			nei_bss = wpa_bss_get_bssid(wpa_s, nei->bssid);
++			if (nei_bss && nei_bss->level >
+ 			    wpa_s->conf->disassoc_imminent_rssi_threshold) {
+ 				nei->drv_mbo_reject = 0;
+ 				changed = true;
