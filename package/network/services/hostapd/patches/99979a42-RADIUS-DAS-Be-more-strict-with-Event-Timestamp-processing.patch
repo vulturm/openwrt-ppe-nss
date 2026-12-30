@@ -1,0 +1,26 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 12:46:17 +0200
+Subject: [PATCH] RADIUS DAS: Be more strict with Event-Timestamp processing
+
+Drop a request that includes an Event-Timestamp attribute with an invalid
+length instead of processing it as if the attribute were not included.
+
+Upstream commit ab956b05e.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/radius/radius_das.c
++++ b/src/radius/radius_das.c
+@@ -436,8 +436,9 @@ radius_das_receive_msg(struct radius_das_data *das, struct radius_msg *msg,
+ 				   abuf, from_port);
+ 			goto fail;
+ 		}
+-	} else if (das->require_event_timestamp) {
+-		wpa_printf(MSG_DEBUG, "DAS: Missing Event-Timestamp in packet "
++	} else if (res >= 0 || das->require_event_timestamp) {
++		wpa_printf(MSG_DEBUG,
++			   "DAS: Missing or invalid Event-Timestamp in packet "
+ 			   "from %s:%d - drop", abuf, from_port);
+ 		goto fail;
+ 	}

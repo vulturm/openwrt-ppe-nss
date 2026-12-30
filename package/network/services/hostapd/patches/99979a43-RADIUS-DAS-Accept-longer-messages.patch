@@ -1,0 +1,24 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 12:46:17 +0200
+Subject: [PATCH] RADIUS DAS: Accept longer messages
+
+Increase the receive buffer to cover the maximum length of a RADIUS
+message (4096 octets). A longer than 1500 octet message was truncated
+and dropped.
+
+Upstream commit b54e7cd6f. Adapted to this tree.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/radius/radius_das.c
++++ b/src/radius/radius_das.c
+@@ -495,7 +495,7 @@ static void radius_das_receive(int sock, void *eloop_ctx, void *sock_ctx)
+ {
+ 	struct radius_das_port *p = eloop_ctx;
+ 	struct radius_das_data *das;
+-	u8 buf[1500];
++	u8 buf[RADIUS_MAX_MSG_LEN];
+ 	union {
+ 		struct sockaddr_storage ss;
+ 		struct sockaddr_in sin;

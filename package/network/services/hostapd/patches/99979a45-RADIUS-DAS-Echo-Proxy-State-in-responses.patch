@@ -1,0 +1,62 @@
+From: Seb Adamski <seb@bionic.network>
+Date: Mon, 19 Oct 2026 07:38:09 +0100
+Subject: [PATCH] RADIUS DAS: Echo Proxy-State in responses
+
+A Disconnect-Request or CoA-Request that carries Proxy-State was NAKed
+with Error-Cause 401 (Unsupported Attribute), since Proxy-State was not
+in the list of allowed attributes, and Proxy-State was not copied into
+any response.
+
+RFC 5176, Section 3.1 requires the Dynamic Authorization Server to
+include the Proxy-State attributes of the request in its response, and
+RFC 8559, Section 4.3.2 states that the NAS must not treat Proxy-State
+as mandatory and must ignore it. A request forwarded by a proxy commonly
+carries Proxy-State, so these requests could not be served through such
+a proxy.
+
+Accept Proxy-State in both request types and copy all instances, in
+order, into the ACK or NAK before the response authenticators are
+calculated.
+
+Add a hwsim test case with two Proxy-State attributes, checking both a
+NAK (unknown session) and an ACK. The test dictionary did not include
+Proxy-State, so add it.
+
+Upstream commit a0d1595cd.
+
+Signed-off-by: Seb Adamski <seb@bionic.network>
+---
+--- a/src/radius/radius_das.c
++++ b/src/radius/radius_das.c
+@@ -61,6 +61,7 @@ static struct radius_msg * radius_das_disconnect(struct radius_das_data *das,
+ 		RADIUS_ATTR_EVENT_TIMESTAMP,
+ 		RADIUS_ATTR_MESSAGE_AUTHENTICATOR,
+ 		RADIUS_ATTR_CHARGEABLE_USER_IDENTITY,
++		RADIUS_ATTR_PROXY_STATE,
+ #ifdef CONFIG_IPV6
+ 		RADIUS_ATTR_NAS_IPV6_ADDRESS,
+ #endif /* CONFIG_IPV6 */
+@@ -223,6 +224,7 @@ static struct radius_msg * radius_das_coa(struct radius_das_data *das,
+ 		RADIUS_ATTR_EVENT_TIMESTAMP,
+ 		RADIUS_ATTR_MESSAGE_AUTHENTICATOR,
+ 		RADIUS_ATTR_CHARGEABLE_USER_IDENTITY,
++		RADIUS_ATTR_PROXY_STATE,
+ #ifdef CONFIG_HS20
+ 		RADIUS_ATTR_VENDOR_SPECIFIC,
+ #endif /* CONFIG_HS20 */
+@@ -461,6 +463,15 @@ radius_das_receive_msg(struct radius_das_data *das, struct radius_msg *msg,
+ 	if (reply) {
+ 		wpa_printf(MSG_DEBUG, "DAS: Reply to %s:%d", abuf, from_port);
+ 
++		/* RFC 5176, 3.1: Proxy-State attributes are copied unmodified
++		 * and in order from the request to the response. */
++		if (radius_msg_copy_attr(reply, msg,
++					 RADIUS_ATTR_PROXY_STATE) < 0) {
++			wpa_printf(MSG_INFO,
++				   "DAS: Failed to copy Proxy-State attributes - drop");
++			goto fail;
++		}
++
+ 		if (!radius_msg_add_attr_int32(reply,
+ 					       RADIUS_ATTR_EVENT_TIMESTAMP,
+ 					       now.sec)) {
