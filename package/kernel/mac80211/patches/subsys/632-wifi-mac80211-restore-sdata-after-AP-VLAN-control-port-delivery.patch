@@ -1,0 +1,49 @@
+From: Luis Di Vittorio <divittorioluis@gmail.com>
+Date: Sun, 27 Dec 2026 23:45:22 +0100
+Subject: [PATCH] wifi: mac80211: restore sdata after AP_VLAN control-port delivery
+
+ieee80211_rx_h_data() switches rx->sdata from the AP_VLAN interface to
+the AP master for control-port frames so the frame is delivered to the
+parent device. The RX handler loop reuses the same rx structure for
+subsequent frames in the same reorder batch, so the mutated sdata
+persists and later VLAN data frames are delivered to the AP master
+instead.
+
+Save the original sdata and restore it after delivering the control-port
+frame.
+
+The issue was found and this fix was developed with AI coding assistant
+assistance.
+
+Fixes: 4114fa21465e ("mac80211: receive EAP frames from a station in an AP VLAN on the main AP")
+Signed-off-by: Luis Di Vittorio <divittorioluis@gmail.com>
+Link: https://patchwork.kernel.org/project/linux-wireless/patch/15129225/
+---
+--- a/net/mac80211/rx.c
++++ b/net/mac80211/rx.c
+@@ -3434,6 +3434,8 @@ ieee80211_rx_h_data(struct ieee80211_rx_data *rx)
+ 	__le16 fc = hdr->frame_control;
+ 	ieee80211_rx_result res;
+ 	bool port_control;
++	struct ieee80211_sub_if_data *orig_sdata = sdata;
++	bool restore_sdata = false;
+ 
+ 	if (unlikely(!ieee80211_is_data(hdr->frame_control)))
+ 		return RX_CONTINUE;
+@@ -3487,6 +3489,7 @@ ieee80211_rx_h_data(struct ieee80211_rx_data *rx)
+ 				     u.ap);
+ 		dev = sdata->dev;
+ 		rx->sdata = sdata;
++		restore_sdata = true;
+ 	}
+ 
+ 	rx->skb->dev = dev;
+@@ -3501,6 +3504,8 @@ ieee80211_rx_h_data(struct ieee80211_rx_data *rx)
+ 			  msecs_to_jiffies(local->hw.conf.dynamic_ps_timeout));
+ 
+ 	ieee80211_deliver_skb(rx);
++	if (restore_sdata)
++		rx->sdata = orig_sdata;
+ 
+ 	return RX_QUEUED;
+ }
