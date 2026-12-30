@@ -1,0 +1,49 @@
+From: Mike Witkowski <mike@srsheavyindustries.com>
+Date: Wed, 30 Dec 2026 10:14:48 -0700
+Subject: [PATCH] wifi: mac80211: read the next beacon after a public action CSA
+
+Anyone in radio range can stop a client from sending data with one forged
+frame. The client still shows as connected, and the block has no time
+limit. Networks with management frame protection are affected too.
+
+An unprotected public action frame with a channel switch announcement is
+not trusted. If it asks for quiet, the queues are blocked anyway, until
+the next beacon confirms or refutes the switch.
+
+A beacon that has not changed never gets that far. Its CRC matches the
+stored one and ieee80211_rx_mgmt_beacon() returns before it handles the
+channel switch, so the queues stay blocked. The connection remains up
+because beacons still arrive, but no data is sent until some element of
+the beacon changes.
+
+Invalidate the stored beacon CRC when the queues are blocked, so that the
+next beacon is always parsed.
+
+Tested on mainline (2026-12-28) with mac80211_hwsim, and on 6.18 with
+mt7916 radios. In the radio test, a third radio outside the network sent
+the frame to a WPA2 client that uses management frame protection.
+
+Without this change, the client stopped sending data and had not recovered
+when the test was ended after 38 seconds. With it, no data was lost. Both
+results were the same in two runs.
+
+The bug was found by OpenAI Codex (gpt-6.3-astra) while it reviewed a
+related change. Claude Code (Claude Opus 5.6) wrote the fix, the test and
+this changelog, and ran the tests on hardware provided by the submitter.
+
+Fixes: 414e090bc41d ("wifi: mac80211: restrict public action ECSA frame handling")
+Cc: stable@vger.kernel.org
+Signed-off-by: Mike Witkowski <mike@srsheavyindustries.com>
+Link: https://patchwork.kernel.org/project/linux-wireless/patch/15136387/
+---
+--- a/net/mac80211/mlme.c
++++ b/net/mac80211/mlme.c
+@@ -3779,6 +3779,8 @@ ieee80211_sta_process_chanswitch(struct ieee80211_link_data *link,
+ 		if (csa_ie.mode) {
+ 			link->u.mgd.csa.blocked_tx = true;
+ 			ieee80211_vif_block_queues_csa(sdata);
++			/* even an unchanged beacon must be parsed to end this */
++			link->u.mgd.beacon_crc_valid = false;
+ 		}
+ 		return;
+ 	}
