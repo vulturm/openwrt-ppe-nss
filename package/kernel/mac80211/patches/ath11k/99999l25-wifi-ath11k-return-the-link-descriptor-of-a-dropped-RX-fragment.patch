@@ -1,0 +1,99 @@
+From: Julius Bairaktaris <julius@bairaktaris.de>
+Date: Wed, 23 Dec 2026 04:00:43 +0100
+Subject: [PATCH] wifi: ath11k: return the link descriptor of a dropped RX fragment
+
+ath11k_dp_process_rx_err() returns the link descriptor of an entry it
+drops, and leaves that of a single fragment to
+ath11k_dp_process_rx_err_buf(). That returns it only when
+ath11k_dp_rx_frag_h_mpdu() fails. When the buffer id is unknown, the
+radio is down or in CAC, or the MSDU length does not fit the buffer, it
+drops the fragment and keeps the descriptor, which is then missing from
+the WBM idle list until the rings are set up again.
+
+Return the descriptor wherever a fragment is dropped. A fragment entry
+whose link descriptor names no buffer does not get that far; drop it
+like one that names several.
+
+[Adapted: also return the descriptor of a fragment with an invalid pdev id.]
+
+Fixes: 243874c64c81 ("ath11k: handle RX fragments")
+Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+Link: https://patchwork.kernel.org/project/linux-wireless/patch/15121084/
+---
+--- a/drivers/net/wireless/ath/ath11k/dp_rx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
+@@ -4144,6 +4144,9 @@ ath11k_dp_process_rx_err_buf(struct ath11k *ar, u32 *ring_desc, int buf_id, bool
+ 		ath11k_warn(ar->ab, "rx err buf with invalid buf_id %d\n",
+ 			    buf_id);
+ 		spin_unlock_bh(&rx_ring->idr_lock);
++		if (!drop)
++			ath11k_dp_rx_link_desc_return(ar->ab, ring_desc,
++						      HAL_WBM_REL_BM_ACT_PUT_IN_IDLE);
+ 		return -EINVAL;
+ 	}
+ 
+@@ -4158,15 +4161,11 @@ ath11k_dp_process_rx_err_buf(struct ath11k *ar, u32 *ring_desc, int buf_id, bool
+ 	}
+ 
+ 	rcu_read_lock();
+-	if (!rcu_dereference(ar->ab->pdevs_active[ar->pdev_idx])) {
+-		dev_kfree_skb_any(msdu);
+-		goto exit;
+-	}
++	if (!rcu_dereference(ar->ab->pdevs_active[ar->pdev_idx]))
++		goto drop_frag;
+ 
+-	if (test_bit(ATH11K_CAC_RUNNING, &ar->dev_flags)) {
+-		dev_kfree_skb_any(msdu);
+-		goto exit;
+-	}
++	if (test_bit(ATH11K_CAC_RUNNING, &ar->dev_flags))
++		goto drop_frag;
+ 
+ 	rx_desc = (struct hal_rx_desc *)msdu->data;
+ 	msdu_len = ath11k_dp_rx_h_msdu_start_msdu_len(ar->ab, rx_desc);
+@@ -4177,17 +4176,18 @@ ath11k_dp_process_rx_err_buf(struct ath11k *ar, u32 *ring_desc, int buf_id, bool
+ 				sizeof(struct ieee80211_hdr));
+ 		ath11k_dbg_dump(ar->ab, ATH11K_DBG_DATA, NULL, "", rx_desc,
+ 				sizeof(struct hal_rx_desc));
+-		dev_kfree_skb_any(msdu);
+-		goto exit;
++		goto drop_frag;
+ 	}
+ 
+ 	skb_put(msdu, hal_rx_desc_sz + msdu_len);
+ 
+-	if (ath11k_dp_rx_frag_h_mpdu(ar, msdu, ring_desc)) {
+-		dev_kfree_skb_any(msdu);
+-		ath11k_dp_rx_link_desc_return(ar->ab, ring_desc,
+-					      HAL_WBM_REL_BM_ACT_PUT_IN_IDLE);
+-	}
++	if (!ath11k_dp_rx_frag_h_mpdu(ar, msdu, ring_desc))
++		goto exit;
++
++drop_frag:
++	dev_kfree_skb_any(msdu);
++	ath11k_dp_rx_link_desc_return(ar->ab, ring_desc,
++				      HAL_WBM_REL_BM_ACT_PUT_IN_IDLE);
+ exit:
+ 	rcu_read_unlock();
+ 	return 0;
+@@ -4258,7 +4258,7 @@ int ath11k_dp_process_rx_err(struct ath11k_base *ab, struct napi_struct *napi,
+ 		/* Process only rx fragments with one msdu per link desc below, and drop
+ 		 * msdu's indicated due to error reasons.
+ 		 */
+-		drop = !is_frag || num_msdus > 1;
++		drop = !is_frag || num_msdus != 1;
+ 		if (drop) {
+ 			/* Return the link desc back to wbm idle list */
+ 			ath11k_dp_rx_link_desc_return(ab, desc,
+@@ -4275,6 +4275,9 @@ int ath11k_dp_process_rx_err(struct ath11k_base *ab, struct napi_struct *napi,
+ 			if (unlikely(mac_id >= ab->num_radios)) {
+ 				ath11k_warn(ab, "rx err buf with invalid pdev %d\n",
+ 					    mac_id);
++				if (!drop)
++					ath11k_dp_rx_link_desc_return(ab, desc,
++								      HAL_WBM_REL_BM_ACT_PUT_IN_IDLE);
+ 				continue;
+ 			}
+ 
