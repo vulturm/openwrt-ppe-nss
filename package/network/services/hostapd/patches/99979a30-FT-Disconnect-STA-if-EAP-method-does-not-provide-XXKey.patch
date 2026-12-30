@@ -1,0 +1,36 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 23:22:03 +0200
+Subject: [PATCH] FT: Disconnect STA if EAP method does not provide XXKey
+
+XXKey for FT-EAP is the second 256 bits of the MSK (or the first 384 bits
+for FT-EAP-SHA384). EAP methods like EAP-MSCHAPv2 (when used without a
+tunnel) and some RADIUS servers might provide only a 256-bit MSK. The
+authenticator accepted this since it was sufficient for the PMK and left
+sm->xxkey_len to 0. The 4-way handshake was then started even though it
+could not be completed: PTK derivation failed for each received EAPOL-Key
+msg 2/4 and the STA was disconnected only once the retry limit was reached.
+
+Reject the connection explicitly before starting the 4-way handshake if
+there is no XXKey for an FT AKM.
+
+Upstream commit 50187a9c0.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/wpa_auth.c
++++ b/src/ap/wpa_auth.c
+@@ -3001,6 +3001,13 @@ SM_STATE(WPA_PTK, INITPMK)
+ 				os_memcpy(sm->xxkey, msk + PMK_LEN, PMK_LEN);
+ 				sm->xxkey_len = PMK_LEN;
+ 			}
++		} else if (wpa_key_mgmt_ft(sm->wpa_key_mgmt)) {
++			wpa_printf(MSG_DEBUG,
++				   "FT: MSK not long enough (%zu) to create XXKey",
++				   len);
++			forced_memzero(msk, sizeof(msk));
++			sm->Disconnect = true;
++			return;
+ 		}
+ #endif /* CONFIG_IEEE80211R_AP */
+ 	} else {

@@ -1,0 +1,38 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 23:25:01 +0200
+Subject: [PATCH] FT: Do not add PMKSA cache entry without XXKey (authenticator)
+
+The PMKSA cache entry for FT-EAP is supposed to contain the XXKey, i.e.,
+the second half of the MSK. If the MSK was too short for that, the
+beginning of the MSK, i.e., the PMK, was stored instead. This could happen
+when an associated STA completed EAP reauthentication with an EAP method
+that does not export long enough MSK. The cached value would then have been
+used as the XXKey if the STA were to use PMKSA caching in the following FT
+initial mobility domain association, i.e., the check for the XXKey being
+available from the MSK would have been bypassed.
+
+Do not add a PMKSA cache entry for an FT AKM if there is no XXKey.
+
+Upstream commit 98846d7e0.
+
+Fixes: 64f48093717a ("FT: Store XXKey/MPMK in PMKSA cache instead of MSK (authenticator)")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/wpa_auth.c
++++ b/src/ap/wpa_auth.c
+@@ -7081,6 +7081,14 @@ int wpa_auth_pmksa_add(struct wpa_state_machine *sm, const u8 *pmk,
+ 	pmksa = sm->wpa_auth->pmksa;
+ 
+ #ifdef CONFIG_IEEE80211R_AP
++	if (pmk_len < 2 * PMK_LEN && wpa_key_mgmt_ft(sm->wpa_key_mgmt) &&
++	    wpa_key_mgmt_wpa_ieee8021x(sm->wpa_key_mgmt)) {
++		wpa_printf(MSG_DEBUG,
++			   "FT: MSK not long enough (%u) to create XXKey - do not add PMKSA cache entry",
++			   pmk_len);
++		return -1;
++	}
++
+ 	if (pmk_len >= 2 * PMK_LEN && wpa_key_mgmt_ft(sm->wpa_key_mgmt) &&
+ 	    wpa_key_mgmt_wpa_ieee8021x(sm->wpa_key_mgmt) &&
+ 	    !wpa_key_mgmt_sha384(sm->wpa_key_mgmt)) {
