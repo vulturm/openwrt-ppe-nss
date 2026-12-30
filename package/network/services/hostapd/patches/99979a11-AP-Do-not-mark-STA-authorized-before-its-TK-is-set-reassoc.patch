@@ -1,0 +1,39 @@
+From: Zefir Kurtisi <zefir.kurtisi@westermo.com>
+Date: Wed, 28 Oct 2026 10:47:15 +0100
+Subject: [PATCH] AP: Do not mark STA authorized before its TK is set (reassoc)
+
+mac80211 transmits Data frames to a STA in AUTHORIZED state without
+encryption if no pairwise key is configured for it, unless a key had
+been configured for that STA entry before (WLAN_STA_USES_ENCRYPTION).
+hostapd could mark the STA authorized in the driver before its TK was
+configured, which could result in unprotected Data frames being sent to
+the STA during (re)association.
+
+(Re)association of a STA that is still authorized without a preceding
+Authentication frame (e.g., reassociation to the same BSS, FT-over-DS
+back to the same AP, or a (Re)Association Request frame replayed by an
+attacker with the address of an associated STA when PMF is not used):
+add_associated_sta() removes the driver STA entry including its keys,
+but the new entry inherits the stale WLAN_STA_AUTHORIZED flag, so it is
+authorized right away and stays so until the new keys are configured
+(for non-FT, the full 4-way handshake, or until the 4-way handshake
+times out). Clear the authorization when removing the driver STA
+entry. Such a reassociation now reports AP-STA-DISCONNECTED followed by
+AP-STA-CONNECTED once the STA is authorized again.
+
+Upstream commit 5326edf02. Adapted to this tree.
+
+Signed-off-by: Zefir Kurtisi <zefir.kurtisi@gmail.com>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -8833,6 +8833,9 @@ static int add_associated_sta(struct hostapd_data *hapd,
+ 	     (!wpa_auth_sta_ft_tk_already_set(sta->wpa_sm) &&
+ 	      !wpa_auth_sta_fils_tk_already_set(sta->wpa_sm)) ||
+ 	     (!reassoc && (sta->flags & WLAN_STA_AUTHORIZED)))) {
++		/* The driver STA entry and its keys are gone; do not carry over
++		 * the authorization from the previous association. */
++		ap_sta_set_authorized(hapd, sta, 0);
+ 		hostapd_drv_sta_remove(hapd, sta->addr);
+ 		wpa_auth_sm_event(sta->wpa_sm, WPA_DRV_STA_REMOVED);
+ 		set = 0;

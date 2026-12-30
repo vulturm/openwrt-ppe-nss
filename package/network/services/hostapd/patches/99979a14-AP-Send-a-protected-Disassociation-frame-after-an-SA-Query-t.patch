@@ -1,0 +1,68 @@
+From: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Date: Fri Dec 25 07:07:14 PST 2026
+Subject: [PATCH] AP: Send a protected Disassociation frame after an SA Query timeout
+
+When a STA with PMF does not answer the SA Query procedure that a
+(Re)Association Request frame started, the next such frame is accepted
+and the AP is to send a Disassociation frame with reason code
+INVALID_AUTHENTICATION within the old association (IEEE Std 802.11-2024,
+11.3.5.3 k and 11.3.5.5 j). hostapd had a TODO comment for this. A STA
+that did not send the request (it was forged, and the SA Query frames did
+not get through) was left with an association and keys the AP no longer
+had, until it noticed on its own.
+
+Send the frame before the old association ends, which is when the driver
+still has the old PTK to protect it with. A STA that did send the request
+has deleted that PTK and discards the frame. Do not send it when there is
+no PTK or when the authentication (EPPKE, IEEE 802.1X) has already
+replaced it, since the frame would then reach the new association.
+
+Do not send it again either when the request is repeated before the STA
+has acknowledged the response: the driver STA entry has been replaced by
+then, so the frame would go out unprotected and end the new association.
+
+Clear WLAN_STA_PENDING_DISASSOC_CB first. It can be left from a
+disassociation after which the STA came back (e.g., when it roamed to
+another BSS of the same hostapd process and back with FT), and the TX
+status of this frame would then remove the entry of the new association
+from the driver.
+
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Link: https://lists.infradead.org/pipermail/hostap/2026-December/046652.html
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -10244,12 +10244,26 @@ static void handle_assoc(struct hostapd_data *hapd,
+ #endif /* CONFIG_TESTING_OPTIONS */
+ 		wpa_printf(MSG_DEBUG, "Allowing %sassociation after timed out "
+ 			   "SA Query procedure", reassoc ? "re" : "");
+-		/* TODO: Send a protected Disassociate frame to the STA using
+-		 * the old key and Reason Code "Previous Authentication no
+-		 * longer valid". Make sure this is only sent protected since
+-		 * unprotected frame would be received by the STA that is now
+-		 * trying to associate.
+-		 */
++		/* Tell a STA that still has the old PTK, i.e., one that did not
++		 * send this request or did not answer the SA Query, that the
++		 * association has ended (IEEE Std 802.11-2024, 11.3.5.3 k and
++		 * 11.3.5.5 j). An unprotected frame would be received by the
++		 * STA that is now trying to associate, so send this only while
++		 * the driver has that PTK: not again for a repeated request,
++		 * for which WLAN_STA_ASSOC has been cleared below, and not
++		 * after an authentication that has already replaced the PTK. */
++		if ((sta->flags & WLAN_STA_ASSOC) &&
++		    wpa_auth_pairwise_set(sta->wpa_sm) &&
++		    sta->auth_alg != WLAN_AUTH_EPPKE &&
++		    sta->auth_alg != WLAN_AUTH_802_1X) {
++			/* The TX status of this frame must not remove the STA:
++			 * the flag may be left from a disassociation before
++			 * the STA came back. */
++			sta->flags &= ~WLAN_STA_PENDING_DISASSOC_CB;
++			hostapd_drv_sta_disassoc(
++				hapd, sta->addr,
++				WLAN_REASON_PREV_AUTH_NOT_VALID);
++		}
+ 
+ 		/* The STA no longer has the previous association, so end it
+ 		 * here: this association then gets a new driver STA entry and

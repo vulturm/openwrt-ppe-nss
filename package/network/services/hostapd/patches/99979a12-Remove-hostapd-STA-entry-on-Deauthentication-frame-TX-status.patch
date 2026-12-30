@@ -1,0 +1,26 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Wed, 23 Dec 2026 14:49:15 +0200
+Subject: [PATCH] Remove hostapd STA entry on Deauthentication frame TX status and timeout
+
+There is no need to maintain the STA entry after a STA has been
+deauthenticated and the Deauthentication frame (which could have been
+encrypted, i.e., needed the TK) has been delivered, so remove the
+hostapd STA entry at that point.
+
+Upstream commit 2f3bd6c7c. Adapted to this tree.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/ap/sta_info.c
++++ b/src/ap/sta_info.c
+@@ -1386,6 +1386,10 @@ static void ap_sta_deauth_cb_timeout(void *eloop_ctx, void *timeout_ctx)
+ 	sta->flags &= ~WLAN_STA_PENDING_DEAUTH_CB;
+ 	ap_sta_remove(hapd, sta);
+ 	mlme_deauthenticate_indication(hapd, sta, sta->deauth_reason);
++	if (!(sta->flags & WLAN_STA_AUTH)) {
++		hostapd_ubus_notify_sta(hapd, "local-deauth", sta);
++		ap_free_sta_all_links(hapd, sta);
++	}
+ }
+ 
+ 
