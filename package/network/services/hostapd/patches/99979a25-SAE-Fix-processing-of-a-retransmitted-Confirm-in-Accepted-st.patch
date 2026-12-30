@@ -1,0 +1,151 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 23:05:55 +0200
+Subject: [PATCH] SAE: Fix processing of a retransmitted Confirm in Accepted state
+
+A valid Confirm message with an incremented send-confirm value is
+supposed to be replied to with a new Confirm message in Accepted state.
+This is needed if the previous Confirm message to the peer was lost.
+However, peer_commit_scalar is moved to peer_commit_scalar_accepted when
+entering Accepted state and that made both the verification of the
+received Confirm message and generation of the reply fail. As such, a
+mesh STA that did not receive the Confirm message from the peer could not
+complete the exchange by retransmitting its own Confirm message.
+
+Use peer_commit_scalar_accepted for processing the Confirm messages in
+Accepted state when a newer peer-commit-scalar has not been received.
+
+In addition, do not clear the temporary SAE data after having replied to
+such a Confirm message. That was not reached before since the processing
+failed before it. Without the temporary data, only a single retransmitted
+Confirm message could be processed and all following Commit messages using
+the same group would be rejected until the STA entry is removed. The number
+of replies is already limited by dot11RSNASAESync.
+
+Upstream commit b54cef8e8. Adapted to this tree.
+
+Fixes: 8f8473cebbeb ("SAE: Fix peer-commit-scalar reuse check")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -2298,7 +2298,6 @@ static int sae_sm_step(struct hostapd_data *hapd, struct sta_info *sta,
+ 			sta->sae->sync++;
+ 
+ 			ret = auth_sae_send_confirm(hapd, sta);
+-			sae_clear_temp_data(sta->sae);
+ 			if (ret)
+ 				return ret;
+ 		}
+--- a/src/common/sae.c
++++ b/src/common/sae.c
+@@ -2360,14 +2360,29 @@ static int sae_cn_confirm_ffc(struct sae_data *sae, const u8 *sc,
+ }
+ 
+ 
++const struct crypto_bignum *
++sae_get_peer_commit_scalar(const struct sae_data *sae)
++{
++	/* The AP moves the value when the SAE exchange is accepted. It is still
++	 * needed for processing a retransmitted Confirm message. */
++	if (sae->state == SAE_ACCEPTED && !sae->peer_commit_scalar)
++		return sae->peer_commit_scalar_accepted;
++	return sae->peer_commit_scalar;
++}
++
++
+ int sae_write_confirm(struct sae_data *sae, struct wpabuf *buf)
+ {
++	const struct crypto_bignum *peer_scalar;
+ 	const u8 *sc;
+ 	size_t hash_len;
+ 	int res;
+ 
+-	if (!sae->tmp || !sae->tmp->own_commit_scalar ||
+-	    !sae->peer_commit_scalar) {
++	if (!sae->tmp)
++		return -1;
++
++	peer_scalar = sae_get_peer_commit_scalar(sae);
++	if (!sae->tmp->own_commit_scalar || !peer_scalar) {
+ 		wpa_printf(MSG_INFO, "%s: No own/peer scalar available",
+ 			   __func__);
+ 		return -1;
+@@ -2384,13 +2399,13 @@ int sae_write_confirm(struct sae_data *sae, struct wpabuf *buf)
+ 	if (sae->tmp->ec)
+ 		res = sae_cn_confirm_ecc(sae, sc, sae->tmp->own_commit_scalar,
+ 					 sae->tmp->own_commit_element_ecc,
+-					 sae->peer_commit_scalar,
++					 peer_scalar,
+ 					 sae->tmp->peer_commit_element_ecc,
+ 					 wpabuf_put(buf, hash_len));
+ 	else
+ 		res = sae_cn_confirm_ffc(sae, sc, sae->tmp->own_commit_scalar,
+ 					 sae->tmp->own_commit_element_ffc,
+-					 sae->peer_commit_scalar,
++					 peer_scalar,
+ 					 sae->tmp->peer_commit_element_ffc,
+ 					 wpabuf_put(buf, hash_len));
+ 	if (res)
+@@ -2408,6 +2423,7 @@ int sae_write_confirm(struct sae_data *sae, struct wpabuf *buf)
+ int sae_check_confirm(struct sae_data *sae, const u8 *data, size_t len,
+ 		      int *ie_offset)
+ {
++	const struct crypto_bignum *peer_scalar;
+ 	u8 verifier[SAE_MAX_HASH_LEN];
+ 	size_t hash_len;
+ 
+@@ -2422,7 +2438,8 @@ int sae_check_confirm(struct sae_data *sae, const u8 *data, size_t len,
+ 
+ 	wpa_printf(MSG_DEBUG, "SAE: peer-send-confirm %u", WPA_GET_LE16(data));
+ 
+-	if (!sae->peer_commit_scalar || !sae->tmp->own_commit_scalar) {
++	peer_scalar = sae_get_peer_commit_scalar(sae);
++	if (!peer_scalar || !sae->tmp->own_commit_scalar) {
+ 		wpa_printf(MSG_DEBUG, "SAE: Temporary data not yet available");
+ 		return -1;
+ 	}
+@@ -2430,7 +2447,7 @@ int sae_check_confirm(struct sae_data *sae, const u8 *data, size_t len,
+ 	if (sae->tmp->ec) {
+ 		if (!sae->tmp->peer_commit_element_ecc ||
+ 		    !sae->tmp->own_commit_element_ecc ||
+-		    sae_cn_confirm_ecc(sae, data, sae->peer_commit_scalar,
++		    sae_cn_confirm_ecc(sae, data, peer_scalar,
+ 				       sae->tmp->peer_commit_element_ecc,
+ 				       sae->tmp->own_commit_scalar,
+ 				       sae->tmp->own_commit_element_ecc,
+@@ -2439,7 +2456,7 @@ int sae_check_confirm(struct sae_data *sae, const u8 *data, size_t len,
+ 	} else {
+ 		if (!sae->tmp->peer_commit_element_ffc ||
+ 		    !sae->tmp->own_commit_element_ffc ||
+-		    sae_cn_confirm_ffc(sae, data, sae->peer_commit_scalar,
++		    sae_cn_confirm_ffc(sae, data, peer_scalar,
+ 				       sae->tmp->peer_commit_element_ffc,
+ 				       sae->tmp->own_commit_scalar,
+ 				       sae->tmp->own_commit_element_ffc,
+--- a/src/common/sae.h
++++ b/src/common/sae.h
+@@ -151,6 +151,8 @@ int sae_write_commit(struct sae_data *sae, struct wpabuf *buf,
+ u16 sae_parse_commit(struct sae_data *sae, const u8 *data, size_t len,
+ 		     const u8 **token, size_t *token_len, int *allowed_groups,
+ 		     int h2e, int *ie_offset);
++const struct crypto_bignum *
++sae_get_peer_commit_scalar(const struct sae_data *sae);
+ int sae_write_confirm(struct sae_data *sae, struct wpabuf *buf);
+ int sae_check_confirm(struct sae_data *sae, const u8 *data, size_t len,
+ 		      int *ie_offset);
+--- a/src/common/sae_pk.c
++++ b/src/common/sae_pk.c
+@@ -574,10 +574,10 @@ static int sae_pk_hash_sig_data(struct sae_data *sae, size_t hash_len,
+ 				   pos, pos + tmp->prime_len) < 0)
+ 		goto fail;
+ 	if (crypto_bignum_to_bin(ap ? tmp->own_commit_scalar :
+-				 sae->peer_commit_scalar,
++				 sae_get_peer_commit_scalar(sae),
+ 				 wpabuf_put(sig_data, tmp->prime_len),
+ 				 tmp->prime_len, tmp->prime_len) < 0 ||
+-	    crypto_bignum_to_bin(ap ? sae->peer_commit_scalar :
++	    crypto_bignum_to_bin(ap ? sae_get_peer_commit_scalar(sae) :
+ 				 tmp->own_commit_scalar,
+ 				 wpabuf_put(sig_data, tmp->prime_len),
+ 				 tmp->prime_len, tmp->prime_len) < 0)

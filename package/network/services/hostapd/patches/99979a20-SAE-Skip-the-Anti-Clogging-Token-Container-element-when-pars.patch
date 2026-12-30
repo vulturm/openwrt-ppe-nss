@@ -1,0 +1,58 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sat, 26 Dec 2026 11:51:59 +0200
+Subject: [PATCH] SAE: Skip the Anti-Clogging Token Container element when parsing Commit
+
+sae_parse_token_container() did not advance the parsing position past
+the Anti-Clogging Token Container element. As such, the AKM Suite
+Selector element that follows it in an SAE Commit message was not found
+when the Commit message included a token. The AP used the AKM from an
+earlier Commit message from the STA, if one was still available in the
+STA entry, and otherwise derived the keys without the AKM from the
+received Commit message.
+
+Advance the parsing position past the Anti-Clogging Token Container
+element so that the following elements are parsed.
+
+Upstream commit 384920fc3.
+
+Fixes: 91010e6f67e0 ("SAE: Indicate AKM suite selector in commit for new AKM suites")
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/common/sae.c
++++ b/src/common/sae.c
+@@ -1862,17 +1862,20 @@ static void sae_parse_commit_token(struct sae_data *sae, const u8 **pos,
+ 
+ 
+ static void sae_parse_token_container(struct sae_data *sae,
+-				      const u8 *pos, const u8 *end,
++				      const u8 **pos, const u8 *end,
+ 				      const u8 **token, size_t *token_len)
+ {
+-	if (!sae_is_token_container_elem(pos, end))
++	const u8 *epos = *pos;
++
++	if (!sae_is_token_container_elem(epos, end))
+ 		return;
+ 	if (token)
+-		*token = pos + 3;
++		*token = epos + 3;
+ 	if (token_len)
+-		*token_len = pos[1] - 1;
++		*token_len = epos[1] - 1;
+ 	wpa_hexdump(MSG_DEBUG, "SAE: Anti-Clogging Token (in container)",
+-		    pos + 3, pos[1] - 1);
++		    epos + 3, epos[1] - 1);
++	*pos = epos + 2 + epos[1];
+ }
+ 
+ 
+@@ -2215,7 +2218,7 @@ u16 sae_parse_commit(struct sae_data *sae, const u8 *data, size_t len,
+ 
+ 	/* Optional Anti-Clogging Token Container element */
+ 	if (h2e)
+-		sae_parse_token_container(sae, pos, end, token, token_len);
++		sae_parse_token_container(sae, &pos, end, token, token_len);
+ 
+ 	/* Conditional AKM Suite Selector element */
+ 	res = sae_parse_akm_suite_selector(sae, &pos, end);

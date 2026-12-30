@@ -1,0 +1,35 @@
+From: Chaoli Zhou <zchaoli@qti.qualcomm.com>
+Date: Wed, 16 Dec 2026 14:21:23 +0530
+Subject: [PATCH] SAE: Reject group ID 0 as unsupported
+
+Group ID 0 is not a supported finite cyclic group in an SAE Commit.
+However, sae_group_allowed() walks a group list that uses zero as its
+terminator. With an unconfigured group list, the zero value also matches
+the initial sae->group value in a newly allocated SAE state. This skips
+group initialization, leaving sae->tmp unset, and eventually produces
+WLAN_STATUS_UNSPECIFIED_FAILURE (1) instead of
+WLAN_STATUS_FINITE_CYCLIC_GROUP_NOT_SUPPORTED (77).
+
+Reject group ID 0 explicitly in sae_group_allowed() before checking the
+configured groups or initializing group state. This returns the expected
+unsupported finite cyclic group status while leaving supported non-zero
+group handling unchanged.
+
+Upstream commit 25a1393b0.
+
+Signed-off-by: Chaoli Zhou <zchaoli@qti.qualcomm.com>
+---
+--- a/src/common/sae.c
++++ b/src/common/sae.c
+@@ -1740,6 +1740,11 @@ int sae_write_commit(struct sae_data *sae, struct wpabuf *buf,
+ 
+ u16 sae_group_allowed(struct sae_data *sae, int *allowed_groups, u16 group)
+ {
++	if (!group) {
++		wpa_printf(MSG_DEBUG, "SAE: Unsupported Finite Cyclic Group 0");
++		return WLAN_STATUS_FINITE_CYCLIC_GROUP_NOT_SUPPORTED;
++	}
++
+ 	if (allowed_groups) {
+ 		int i;
+ 		for (i = 0; allowed_groups[i] > 0; i++) {

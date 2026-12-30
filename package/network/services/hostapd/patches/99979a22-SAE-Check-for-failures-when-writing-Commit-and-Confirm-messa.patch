@@ -1,0 +1,85 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sat, 26 Dec 2026 11:28:30 +0200
+Subject: [PATCH] SAE: Check for failures when writing Commit and Confirm messages
+
+sae_write_commit() and sae_write_confirm() could theoretically fail,
+e.g., due to a crypto library failure. The return value was ignored in
+PASN and when building the SAE Confirm message in the station SME, and a
+truncated message was transmitted in such cases. Do not use a partially
+written message.
+
+Upstream commit 7e6013d19.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/pasn/pasn_initiator.c
++++ b/src/pasn/pasn_initiator.c
+@@ -136,7 +136,11 @@ static struct wpabuf * wpas_pasn_wd_sae_commit(struct pasn_data *pasn)
+ 		pw_id = wpabuf_head(pasn->pt->password_id);
+ 		pw_id_len = wpabuf_len(pasn->pt->password_id);
+ 	}
+-	sae_write_commit(&pasn->sae, buf, NULL, pw_id, pw_id_len);
++	if (sae_write_commit(&pasn->sae, buf, NULL, pw_id, pw_id_len) < 0) {
++		wpa_printf(MSG_DEBUG, "PASN: Failed to write SAE commit");
++		wpabuf_free(buf);
++		return NULL;
++	}
+ 	pasn->sae.state = SAE_COMMITTED;
+ 
+ 	return buf;
+@@ -257,7 +261,11 @@ static struct wpabuf * wpas_pasn_wd_sae_confirm(struct pasn_data *pasn)
+ 	wpabuf_put_le16(buf, 2);
+ 	wpabuf_put_le16(buf, WLAN_STATUS_SUCCESS);
+ 
+-	sae_write_confirm(&pasn->sae, buf);
++	if (sae_write_confirm(&pasn->sae, buf) < 0) {
++		wpa_printf(MSG_DEBUG, "PASN: Failed to write SAE confirm");
++		wpabuf_free(buf);
++		return NULL;
++	}
+ 	pasn->sae.state = SAE_CONFIRMED;
+ 
+ 	return buf;
+--- a/src/pasn/pasn_responder.c
++++ b/src/pasn/pasn_responder.c
+@@ -317,7 +317,11 @@ static struct wpabuf * pasn_get_sae_wd(struct pasn_data *pasn)
+ 	}
+ 
+ 	/* Write the actual commit and update the length accordingly */
+-	sae_write_commit(&pasn->sae, buf, NULL, pw_id, pw_id_len);
++	if (sae_write_commit(&pasn->sae, buf, NULL, pw_id, pw_id_len) < 0) {
++		wpa_printf(MSG_DEBUG, "PASN: Failed to write SAE commit");
++		wpabuf_free(buf);
++		return NULL;
++	}
+ 	len = wpabuf_len(buf);
+ 	WPA_PUT_LE16(len_ptr, len - 2);
+ 
+@@ -327,7 +331,11 @@ static struct wpabuf * pasn_get_sae_wd(struct pasn_data *pasn)
+ 	wpabuf_put_le16(buf, 2);
+ 	wpabuf_put_le16(buf, WLAN_STATUS_SUCCESS);
+ 
+-	sae_write_confirm(&pasn->sae, buf);
++	if (sae_write_confirm(&pasn->sae, buf) < 0) {
++		wpa_printf(MSG_DEBUG, "PASN: Failed to write SAE confirm");
++		wpabuf_free(buf);
++		return NULL;
++	}
+ 	WPA_PUT_LE16(len_ptr, wpabuf_len(buf) - len - 2);
+ 
+ 	pasn->sae.state = SAE_CONFIRMED;
+--- a/wpa_supplicant/sme.c
++++ b/wpa_supplicant/sme.c
+@@ -491,7 +491,10 @@ static struct wpabuf * sme_auth_build_sae_confirm(struct wpa_supplicant *wpa_s,
+ 		wpabuf_put_le16(buf, 2); /* Transaction seq# */
+ 		wpabuf_put_le16(buf, WLAN_STATUS_SUCCESS);
+ 	}
+-	sae_write_confirm(&wpa_s->sme.sae, buf);
++	if (sae_write_confirm(&wpa_s->sme.sae, buf) < 0) {
++		wpabuf_free(buf);
++		return NULL;
++	}
+ 
+ 	return buf;
+ }

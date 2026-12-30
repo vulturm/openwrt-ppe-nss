@@ -1,0 +1,31 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 23:05:55 +0200
+Subject: [PATCH] SAE: Silently discard invalid Confirm in Accepted state
+
+IEEE Std 802.11 describes the Confirm message to be silently discarded in
+Accepted state if its verification fails. hostapd replied to it with a
+failure and also removed the not yet associated STA from the driver. The
+sender of the invalid Confirm message is not authenticated, so it should
+not have any impact on the accepted authentication.
+
+Upstream commit bc743f3bc. Adapted to this tree.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -2779,6 +2779,13 @@ static void handle_auth_sae(struct hostapd_data *hapd, struct sta_info *sta,
+ 
+ 			if (sae_check_confirm(sta->sae, var, var_len,
+ 					      NULL) < 0) {
++				if (sta->sae->state == SAE_ACCEPTED) {
++					wpa_printf(MSG_DEBUG,
++						   "SAE: Silently discard invalid Confirm in Accepted state from "
++						   MACSTR, MAC2STR(sta->addr));
++					return;
++				}
++
+ 				key_mismatch = true;
+ 				resp = WLAN_STATUS_CHALLENGE_FAIL;
+ 				if (sae_password_track_fail(hapd, sta)) {
