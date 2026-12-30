@@ -1,0 +1,25 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 12:45:33 +0200
+Subject: [PATCH] RADIUS: Do not skip an attribute following an empty one
+
+radius_msg_get_attr_ptr() is called with the pointer to the payload of
+the previous attribute to find the next one. That pointer is identical to
+the start of the next attribute if the previous one had no payload, so
+the next attribute was skipped, e.g., when processing Class attributes.
+
+Upstream commit 0b7fda1e7.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/radius/radius.c
++++ b/src/radius/radius.c
+@@ -1656,7 +1656,7 @@ int radius_msg_get_attr_ptr(struct radius_msg *msg, u8 type, u8 **buf,
+ 	for (i = 0; i < msg->attr_used; i++) {
+ 		tmp = radius_get_attr_hdr(msg, i);
+ 		if (tmp->type == type &&
+-		    (start == NULL || (u8 *) tmp > start)) {
++		    (start == NULL || (u8 *) tmp >= start)) {
+ 			attr = tmp;
+ 			break;
+ 		}

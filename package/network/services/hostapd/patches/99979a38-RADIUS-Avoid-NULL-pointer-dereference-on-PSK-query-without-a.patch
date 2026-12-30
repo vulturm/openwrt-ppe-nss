@@ -1,0 +1,30 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 12:45:33 +0200
+Subject: [PATCH] RADIUS: Avoid NULL pointer dereference on PSK query without a server
+
+wpa_psk_radius=3 does not depend on macaddr_acl=2 and it was possible to
+enable it without having configured a RADIUS authentication server. In
+that case, a station trying to connect with an unknown PSK resulted in
+hostapd dereferencing a NULL pointer when building the Access-Request
+message.
+
+Upstream commit 27028e5da.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ieee802_11_auth.c
++++ b/src/ap/ieee802_11_auth.c
+@@ -120,6 +120,12 @@ static int hostapd_radius_acl_query(struct hostapd_data *hapd, const u8 *addr,
+ 	struct radius_msg *msg;
+ 	char buf[128];
+ 
++	if (!hapd->conf->radius->auth_server) {
++		wpa_printf(MSG_DEBUG,
++			   "No RADIUS authentication server configured");
++		return -1;
++	}
++
+ 	query->radius_id = radius_client_get_id(hapd->radius);
+ 	msg = radius_msg_new(RADIUS_CODE_ACCESS_REQUEST, query->radius_id);
+ 	if (!msg)

@@ -1,0 +1,138 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 12:45:32 +0200
+Subject: [PATCH] RADIUS: Match responses to the correct station and ACL query
+
+The station or the pending MAC ACL query that a RADIUS response is for was
+determined based only on the 8-bit Identifier. A request may have been
+dropped from the RADIUS client retransmission list without a response,
+e.g., when there are more than 30 pending requests, while the station or
+the ACL query still remembered the identifier that was used for it. Once
+that identifier got reused, a valid response to the new request could be
+processed as if it were for the old one.
+
+For example, a flood of Authentication frames from random MAC addresses
+to a BSS that uses both RADIUS MAC ACL and EAP would leave behind an ACL
+query for each identifier value if the server does not respond to them.
+For the next 30 seconds, all Access-Accept messages for EAP
+authentication were consumed as responses to those ACL queries, i.e.,
+they prevented valid stations from connecting and added an accept entry
+into the ACL cache for an unrelated MAC address. Similarly, an
+Access-Accept could have been delivered to another station.
+
+Check the Request Authenticator, which is a 128-bit random value for
+Access-Request messages, in addition to the identifier.
+
+Upstream commit b74f62546. Adapted to this tree.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ieee802_11_auth.c
++++ b/src/ap/ieee802_11_auth.c
+@@ -41,6 +41,7 @@ struct hostapd_cached_radius_acl {
+ struct hostapd_acl_query_data {
+ 	struct os_reltime timestamp;
+ 	u8 radius_id;
++	u8 req_authenticator[16];
+ 	macaddr addr;
+ 	u8 *auth_msg; /* IEEE 802.11 authentication frame from station */
+ 	size_t auth_msg_len;
+@@ -128,6 +129,9 @@ static int hostapd_radius_acl_query(struct hostapd_data *hapd, const u8 *addr,
+ 		wpa_printf(MSG_INFO, "Could not make Request Authenticator");
+ 		goto fail;
+ 	}
++	os_memcpy(query->req_authenticator,
++		  radius_msg_get_hdr(msg)->authenticator,
++		  sizeof(query->req_authenticator));
+ 
+ 	if (!radius_msg_add_msg_auth(msg))
+ 		goto fail;
+@@ -499,7 +503,13 @@ hostapd_acl_recv_radius(struct radius_msg *msg, struct radius_msg *req,
+ 	query = hapd->acl_queries;
+ 	prev = NULL;
+ 	while (query) {
+-		if (query->radius_id == hdr->identifier)
++		/* The identifier can have been reused if the RADIUS client has
++		 * already dropped the request for this query, so check the
++		 * Request Authenticator as well. */
++		if (query->radius_id == hdr->identifier &&
++		    os_memcmp(query->req_authenticator,
++			      radius_msg_get_hdr(req)->authenticator,
++			      sizeof(query->req_authenticator)) == 0)
+ 			break;
+ 		prev = query;
+ 		query = query->next;
+--- a/src/ap/ieee802_1x.c
++++ b/src/ap/ieee802_1x.c
+@@ -774,6 +774,10 @@ void ieee802_1x_encapsulate_radius(struct hostapd_data *hapd,
+ 		goto fail;
+ 	}
+ 
++	os_memcpy(sm->radius_req_authenticator,
++		  radius_msg_get_hdr(msg)->authenticator,
++		  sizeof(sm->radius_req_authenticator));
++
+ 	if (!radius_msg_add_msg_auth(msg))
+ 		goto fail;
+ 
+@@ -2012,6 +2016,7 @@ static void ieee802_1x_check_hs20(struct hostapd_data *hapd,
+ 
+ struct sta_id_search {
+ 	u8 identifier;
++	const u8 *req_authenticator;
+ 	struct eapol_state_machine *sm;
+ };
+ 
+@@ -2024,7 +2029,10 @@ static int ieee802_1x_select_radius_identifier(struct hostapd_data *hapd,
+ 	struct eapol_state_machine *sm = sta->eapol_sm;
+ 
+ 	if (sm && sm->radius_identifier >= 0 &&
+-	    sm->radius_identifier == id_search->identifier) {
++	    sm->radius_identifier == id_search->identifier &&
++	    os_memcmp(sm->radius_req_authenticator,
++		      id_search->req_authenticator,
++		      sizeof(sm->radius_req_authenticator)) == 0) {
+ 		id_search->sm = sm;
+ 		return 1;
+ 	}
+@@ -2033,7 +2041,8 @@ static int ieee802_1x_select_radius_identifier(struct hostapd_data *hapd,
+ 
+ 
+ static struct eapol_state_machine *
+-ieee802_1x_search_radius_identifier(struct hostapd_data **hapd, u8 identifier)
++ieee802_1x_search_radius_identifier(struct hostapd_data **hapd, u8 identifier,
++				    const u8 *req_authenticator)
+ {
+ 	struct hostapd_data *first = *hapd;
+ 	struct sta_id_search id_search;
+@@ -2042,6 +2051,7 @@ ieee802_1x_search_radius_identifier(struct hostapd_data **hapd, u8 identifier)
+ #endif /* CONFIG_IEEE80211BE */
+ 
+ 	id_search.identifier = identifier;
++	id_search.req_authenticator = req_authenticator;
+ 	id_search.sm = NULL;
+ 	if (ap_for_each_sta(first, ieee802_1x_select_radius_identifier,
+ 			    &id_search))
+@@ -2148,7 +2158,11 @@ ieee802_1x_receive_auth(struct radius_msg *msg, struct radius_msg *req,
+ 	int override_eapReq = 0;
+ 	struct radius_hdr *hdr = radius_msg_get_hdr(msg);
+ 
+-	sm = ieee802_1x_search_radius_identifier(&hapd, hdr->identifier);
++	/* The identifier can have been reused if an earlier request was dropped
++	 * without having received a response, so check the Request Authenticator
++	 * as well to find the correct station. */
++	sm = ieee802_1x_search_radius_identifier(
++		&hapd, hdr->identifier, radius_msg_get_hdr(req)->authenticator);
+ 	if (!sm) {
+ 		wpa_printf(MSG_DEBUG,
+ 			   "IEEE 802.1X: Could not find matching station for this RADIUS message");
+--- a/src/eapol_auth/eapol_auth_sm_i.h
++++ b/src/eapol_auth/eapol_auth_sm_i.h
+@@ -148,6 +148,7 @@ struct eapol_state_machine {
+ 	struct eap_eapol_interface *eap_if;
+ 
+ 	int radius_identifier;
++	u8 radius_req_authenticator[16];
+ 	/* TODO: check when the last messages can be released */
+ 	struct radius_msg *last_recv_radius;
+ 	u8 last_eap_id; /* last used EAP Identifier */

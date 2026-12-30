@@ -1,0 +1,122 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 12:43:30 +0200
+Subject: [PATCH] RADIUS client: Do not leave a request in the list during RX handler calls
+
+The pending request matching a received response was left in the
+retransmission list while calling the registered RX handlers and it was
+used after those calls. The handlers can result in entries getting removed
+from that list, e.g., with radius_client_flush_auth() when a station entry
+is removed or with radius_client_send() when the maximum number of pending
+messages is reached and the oldest one is dropped. If the removed entry
+was the request that was being processed, freed memory was accessed both
+in the following handler calls and when removing the request from the
+list.
+
+Remove the request from the list before calling the handlers and add it
+back only if no handler accepted the response.
+
+Upstream commit 42b0567bd. Adapted to this tree.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/radius/radius_client.c
++++ b/src/radius/radius_client.c
+@@ -1334,6 +1334,21 @@ fail:
+ #endif /* CONFIG_RADIUS_TLS */
+ 
+ 
++/* Return a removed entry into the list; the newest message is the first one */
++static void radius_client_list_restore(struct radius_client_data *radius,
++				       struct radius_msg_list *req)
++{
++	struct radius_msg_list **pos = &radius->msgs;
++
++	while (*pos && (*pos)->first_try > req->first_try)
++		pos = &(*pos)->next;
++	req->next = *pos;
++	*pos = req;
++	radius->num_msgs++;
++	radius_client_update_timeout(radius);
++}
++
++
+ static void radius_client_receive(int sock, void *eloop_ctx, void *sock_ctx)
+ {
+ 	struct radius_client_data *radius = eloop_ctx;
+@@ -1347,7 +1362,7 @@ static void radius_client_receive(int sock, void *eloop_ctx, void *sock_ctx)
+ 	struct radius_hdr *hdr;
+ 	struct radius_rx_handler *handlers;
+ 	size_t num_handlers, i;
+-	struct radius_msg_list *req, *prev_req, *r;
++	struct radius_msg_list *req, *prev_req;
+ 	struct os_reltime now;
+ 	struct hostapd_radius_server *rconf;
+ 	int invalid_authenticator = 0;
+@@ -1472,6 +1487,7 @@ static void radius_client_receive(int sock, void *eloop_ctx, void *sock_ctx)
+ 		break;
+ 	}
+ 
++	prev_req = NULL;
+ 	req = radius->msgs;
+ 	while (req) {
+ 		/* TODO: also match by src addr:port of the packet when using
+@@ -1483,6 +1499,7 @@ static void radius_client_receive(int sock, void *eloop_ctx, void *sock_ctx)
+ 		    hdr->identifier)
+ 			break;
+ 
++		prev_req = req;
+ 		req = req->next;
+ 	}
+ 
+@@ -1505,6 +1522,19 @@ static void radius_client_receive(int sock, void *eloop_ctx, void *sock_ctx)
+ 		       roundtrip / 100, roundtrip % 100);
+ 	rconf->round_trip_time = roundtrip;
+ 
++	/*
++	 * The handler functions can add and remove pending messages, e.g., when
++	 * a station is removed or when starting accounting. Remove the matching
++	 * request from the list for the duration of those calls to make sure it
++	 * does not get freed while still being used here.
++	 */
++	if (prev_req)
++		prev_req->next = req->next;
++	else
++		radius->msgs = req->next;
++	req->next = NULL;
++	radius->num_msgs--;
++
+ 	for (i = 0; i < num_handlers; i++) {
+ 		RadiusRxResult res;
+ 		res = handlers[i].handler(msg, req->msg, req->shared_secret,
+@@ -1515,19 +1545,8 @@ static void radius_client_receive(int sock, void *eloop_ctx, void *sock_ctx)
+ 			radius_msg_free(msg);
+ 			/* fall through */
+ 		case RADIUS_RX_QUEUED:
+-			/* Remove ACKed RADIUS packet from retransmit list */
+-			prev_req = NULL;
+-			for (r = radius->msgs; r; r = r->next) {
+-				if (r == req)
+-					break;
+-				prev_req = r;
+-			}
+-			if (prev_req)
+-				prev_req->next = req->next;
+-			else
+-				radius->msgs = req->next;
+-			radius->num_msgs--;
+-
++			/* ACKed RADIUS packet does not need to be retransmitted
++			 */
+ 			radius_client_msg_free(req);
+ 			return;
+ 		case RADIUS_RX_INVALID_AUTHENTICATOR:
+@@ -1549,6 +1568,8 @@ static void radius_client_receive(int sock, void *eloop_ctx, void *sock_ctx)
+ 		       msg_type, hdr->code, hdr->identifier,
+ 		       invalid_authenticator ? " [INVALID AUTHENTICATOR]" :
+ 		       "");
++	/* Continue waiting for a valid response */
++	radius_client_list_restore(radius, req);
+ 
+  fail:
+ 	radius_msg_free(msg);

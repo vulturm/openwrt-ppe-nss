@@ -1,0 +1,38 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 12:45:33 +0200
+Subject: [PATCH] RADIUS: Fix a memory leak on MPPE key encryption failure
+
+The buffer for the attribute was not freed if encrypt_ms_key() failed.
+Clear the buffer as well since it may contain the unencrypted key.
+
+Upstream commit b54af35e7.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/radius/radius.c
++++ b/src/radius/radius.c
+@@ -1453,8 +1453,10 @@ int radius_msg_add_mppe_keys(struct radius_msg *msg,
+ 	WPA_PUT_BE16(pos, salt);
+ 	pos += 2;
+ 	if (encrypt_ms_key(send_key, send_key_len, salt, req_authenticator,
+-			   secret, secret_len, pos, &elen) < 0)
++			   secret, secret_len, pos, &elen) < 0) {
++		bin_clear_free(buf, hlen + send_key_len + 16);
+ 		return 0;
++	}
+ 	vhdr->vendor_length = hlen + elen - sizeof(vendor_id);
+ 
+ 	attr = radius_msg_add_attr(msg, RADIUS_ATTR_VENDOR_SPECIFIC,
+@@ -1479,8 +1481,10 @@ int radius_msg_add_mppe_keys(struct radius_msg *msg,
+ 	WPA_PUT_BE16(pos, salt);
+ 	pos += 2;
+ 	if (encrypt_ms_key(recv_key, recv_key_len, salt, req_authenticator,
+-			   secret, secret_len, pos, &elen) < 0)
++			   secret, secret_len, pos, &elen) < 0) {
++		bin_clear_free(buf, hlen + recv_key_len + 16);
+ 		return 0;
++	}
+ 	vhdr->vendor_length = hlen + elen - sizeof(vendor_id);
+ 
+ 	attr = radius_msg_add_attr(msg, RADIUS_ATTR_VENDOR_SPECIFIC,

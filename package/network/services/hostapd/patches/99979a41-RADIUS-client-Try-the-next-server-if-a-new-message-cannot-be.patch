@@ -1,0 +1,38 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 12:47:12 +0200
+Subject: [PATCH] RADIUS client: Try the next server if a new message cannot be sent
+
+If the socket for the current server could not be opened, e.g., due to a
+missing route or a closed RADIUS/TLS connection to a server that is not
+reachable anymore, new messages were dropped. Failover to the next server
+is triggered by the retransmission of pending messages, so if there were
+none, the client never moved to a configured backup server.
+
+Do the failover when sending a new message in the same way as is already
+done for retransmissions.
+
+Upstream commit 85bf94582. Adapted to this tree.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/radius/radius_client.c
++++ b/src/radius/radius_client.c
+@@ -1091,6 +1091,8 @@ int radius_client_send(struct radius_client_data *radius,
+ #endif /* CONFIG_RADIUS_TLS */
+ 		if (conf->acct_server && radius->acct_sock < 0)
+ 			radius_client_init_acct(radius);
++		if (radius->acct_sock < 0 && conf->num_acct_servers > 1)
++			radius_client_acct_failover(radius);
+ 
+ 		if (conf->acct_server == NULL || radius->acct_sock < 0 ||
+ 		    conf->acct_server->shared_secret == NULL) {
+@@ -1120,6 +1122,8 @@ int radius_client_send(struct radius_client_data *radius,
+ #endif /* CONFIG_RADIUS_TLS */
+ 		if (conf->auth_server && radius->auth_sock < 0)
+ 			radius_client_init_auth(radius);
++		if (radius->auth_sock < 0 && conf->num_auth_servers > 1)
++			radius_client_auth_failover(radius);
+ 
+ 		if (conf->auth_server == NULL || radius->auth_sock < 0 ||
+ 		    conf->auth_server->shared_secret == NULL) {
