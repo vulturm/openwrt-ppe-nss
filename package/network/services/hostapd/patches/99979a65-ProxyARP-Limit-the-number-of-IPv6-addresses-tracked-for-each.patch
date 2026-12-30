@@ -1,0 +1,55 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 01:39:55 +0200
+Subject: [PATCH] ProxyARP: Limit the number of IPv6 addresses tracked for each STA
+
+Each IPv6 source address seen in a Neighbor Solicitation message was
+added into the list of addresses for the STA without any limit. With
+proxy_arp=1, an associated STA could use this to make hostapd allocate
+an unlimited amount of memory and to fill in the neighbor table of the
+bridge with permanent entries by sending Neighbor Solicitation messages
+using different source addresses.
+
+Limit the number of tracked addresses to 64 for each STA and replace the
+oldest entry when a STA uses more addresses than that.
+
+Upstream commit 23d860365.
+
+Fixes: bd00c4311c0e ("AP: Add Neighbor Discovery snooping mechanism for Proxy ARP")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ndisc_snoop.c
++++ b/src/ap/ndisc_snoop.c
+@@ -38,10 +38,22 @@ struct icmpv6_ndmsg {
+ #define NEIGHBOR_ADVERTISEMENT	136
+ #define SOURCE_LL_ADDR		1
+ 
+-static int sta_ip6addr_add(struct sta_info *sta, struct in6_addr *addr)
++/* Maximum number of IPv6 addresses to track for each STA */
++#define MAX_STA_IP6ADDR		64
++
++static int sta_ip6addr_add(struct hostapd_data *hapd, struct sta_info *sta,
++			   struct in6_addr *addr)
+ {
+ 	struct ip6addr *ip6addr;
+ 
++	/* Replace the oldest entry if the STA uses too many addresses */
++	if (dl_list_len(&sta->ip6addr) >= MAX_STA_IP6ADDR) {
++		ip6addr = dl_list_first(&sta->ip6addr, struct ip6addr, list);
++		hostapd_drv_br_delete_ip_neigh(hapd, 6, (u8 *) &ip6addr->addr);
++		dl_list_del(&ip6addr->list);
++		os_free(ip6addr);
++	}
++
+ 	ip6addr = os_zalloc(sizeof(*ip6addr));
+ 	if (!ip6addr)
+ 		return -1;
+@@ -147,7 +159,7 @@ static void handle_ndisc(void *ctx, const u8 *src_addr, const u8 *buf,
+ 				return;
+ 			}
+ 
+-			if (sta_ip6addr_add(sta, &saddr))
++			if (sta_ip6addr_add(hapd, sta, &saddr))
+ 				return;
+ 		}
+ 		break;
