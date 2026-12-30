@@ -1,0 +1,65 @@
+From: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Date: Thu Dec 24 17:33:39 PST 2026
+Subject: [PATCH] FT: Cancel a pending group key update when the STA comes back
+
+The STA gets the current group keys in the Reassociation Response frame.
+However, if the state machine of its previous association is still in use
+and has a Group Key Handshake pending, the remaining attempts continue in
+the new association. A STA that comes back after the last EAPOL-Key msg
+1/2, but before the timeout of that message, is disconnected with reason
+code 16 even though it already has the new keys.
+
+This can happen without PMF when using FT over the DS and, in builds
+without CONFIG_IEEE80211BE=y, also when using FT over the air. In other
+cases, the old state machine is replaced when the STA comes back.
+
+Cancel the pending update once the FT reassociation has been completed,
+similarly to what is already done for reauthentication. Compare the Key ID
+of the GTK that was sent to the STA with the current one to avoid
+cancelling a rekey that started after the Reassociation Response frame was
+built since the STA does not have those keys.
+
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Link: https://lists.infradead.org/pipermail/hostap/2026-December/046647.html
+---
+--- a/src/ap/wpa_auth.c
++++ b/src/ap/wpa_auth.c
+@@ -2682,6 +2682,17 @@ int wpa_auth_sm_event(struct wpa_state_machine *sm, enum wpa_event event)
+ 		 * frame, so the exchange is used up only here. */
+ 		sm->ft_pending_auth = 0;
+ 		wpa_auth_set_ptk_rekey_timer(sm);
++		if (sm->GUpdateStationKeys && sm->ft_GN == sm->group->GN) {
++			/*
++			 * The STA got the current group keys in the
++			 * Reassociation Response frame. Cancel the group key
++			 * update that was pending for its previous association,
++			 * but not one that started after that frame was built.
++			 */
++			wpa_gkeydone_sta(sm);
++			sm->PtkGroupInit = true;
++			return wpa_sm_step(sm);
++		}
+ 		return 0;
+ #else /* CONFIG_IEEE80211R_AP */
+ 		break;
+--- a/src/ap/wpa_auth_ft.c
++++ b/src/ap/wpa_auth_ft.c
+@@ -2842,6 +2842,7 @@ static u8 * wpa_ft_gtk_subelem(struct wpa_state_machine *sm, size_t *len,
+ 	key_len = gsm->GTK_len;
+ 	if (key_len > sizeof(keybuf))
+ 		return NULL;
++	sm->ft_GN = gsm->GN;
+ 
+ 	if (conf->disable_gtk) {
+ 		/*
+--- a/src/ap/wpa_auth_i.h
++++ b/src/ap/wpa_auth_i.h
+@@ -141,6 +141,7 @@ struct wpa_state_machine {
+ 	size_t xxkey_len;
+ 	u8 pmk_r1[PMK_LEN_MAX];
+ 	unsigned int pmk_r1_len;
++	int ft_GN; /* Key ID of the GTK in the last FT response */
+ 	u8 pmk_r1_name[WPA_PMK_NAME_LEN]; /* PMKR1Name derived from FT Auth
+ 					   * Request */
+ 	u8 r0kh_id[FT_R0KH_ID_MAX_LEN]; /* R0KH-ID from FT Auth Request */

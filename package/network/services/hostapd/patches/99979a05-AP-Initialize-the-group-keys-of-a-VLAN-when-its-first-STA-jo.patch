@@ -1,0 +1,56 @@
+From: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Date: Thu Dec 24 09:35:16 PST 2026
+Subject: [PATCH] AP: Initialize the group keys of a VLAN when its first STA joins
+
+AUTHENTICATION2 initializes the group keys when the first STA joins, for the
+group that the STA is in at that time. With IEEE 802.1X, the VLAN is known
+only later, so the group of the VLAN stayed uninitialized with STAs in it.
+When another STA then joined the VLAN with PMKSA caching, or one of the STAs
+in it went through EAP reauthentication, the GTK and IGTK were replaced
+without giving the new ones to the other STAs. Those received no group
+frames until the next group rekey. Since commit 4e496705e ("FT: Initialize
+group keys before including the GTK in the FT response"), this happens when
+a STA joins the VLAN with FT, too.
+
+Initialize the group of a VLAN when a STA is moved to it. For an MLD STA, do
+this for the VLAN on its other links as well, since it gets those keys, too.
+
+The group of a VLAN has no BIGTK, so do not mark the one of the transmitting
+BSS of a Multiple BSSID set as not set for it: the next rekey of a
+nontransmitting BSS would replace it.
+
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Link: https://lists.infradead.org/pipermail/hostap/2026-December/046629.html
+---
+--- a/src/ap/wpa_auth.c
++++ b/src/ap/wpa_auth.c
+@@ -2817,7 +2817,7 @@ static void wpa_group_ensure_init(struct wpa_authenticator *wpa_auth,
+ 	if (group->first_sta_seen || first_sta_seen_mbssid)
+ 		return;
+ 
+-	if (!first_sta_seen_mbssid && wpa_auth->conf.tx_bss_auth) {
++	if (!group->vlan_id && wpa_auth->conf.tx_bss_auth) {
+ 		struct wpa_group *tx_group =
+ 			wpa_auth->conf.tx_bss_auth->group;
+ 		tx_group->bigtk_set = false;
+@@ -7667,6 +7667,8 @@ int wpa_auth_sta_set_vlan(struct wpa_state_machine *sm,
+ 	if (sm->mld_assoc_link_id >= 0 &&
+ 	    (sm->mld_assoc_link_id != wpa_auth->link_id)) {
+ 		wpa_group_get(wpa_auth, group);
++		/* The STA gets the keys of this link, too */
++		wpa_group_ensure_init(wpa_auth, group);
+ 		return 0;
+ 	}
+ #endif /* CONFIG_IEEE80211BE */
+@@ -7685,6 +7687,10 @@ int wpa_auth_sta_set_vlan(struct wpa_state_machine *sm,
+ 	wpa_group_put(sm->wpa_auth, sm->group);
+ 	sm->group = group;
+ 
++	/* AUTHENTICATION2 does this only for the group that the STA is in at
++	 * that time; with IEEE 802.1X, the VLAN is not yet known then. */
++	wpa_group_ensure_init(sm->wpa_auth, group);
++
+ 	return 0;
+ }
+ 

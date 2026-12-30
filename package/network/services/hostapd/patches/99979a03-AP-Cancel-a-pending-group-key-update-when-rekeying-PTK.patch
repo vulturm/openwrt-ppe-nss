@@ -1,0 +1,41 @@
+From: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Date: Fri, 25 Dec 2026 09:30:48 +0200
+Subject: [PATCH] AP: Cancel a pending group key update when rekeying PTK
+
+A PTK rekey that starts while a Group Key Handshake with the same STA is
+pending makes hostapd ignore group msg 2/2 since there is no valid PTK
+until EAPOL-Key msg 2/4 has been received. The frames of the 4-way
+handshake cancel the timeout for group msg 1/2, so that one was not
+retransmitted either. The Group Key Handshake remained pending and
+prevented the new group keys from being taken into use for as long as the
+STA was associated.
+
+The STA gets the current group keys in EAPOL-Key msg 3/4 or, with WPA
+version 1, in the Group Key Handshake that follows the 4-way handshake, so
+cancel the pending group key update for the STA, similarly to what is
+already done for reauthentication.
+
+Upstream commit 35abb3fa5.
+
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Andrei-Alexandru Bleortu <me@andrei-z.com>
+---
+--- a/src/ap/wpa_auth.c
++++ b/src/ap/wpa_auth.c
+@@ -1330,6 +1330,16 @@ static void wpa_request_new_ptk(struct wpa_state_machine *sm)
+ 	} else {
+ 		if (sm->use_ext_key_id)
+ 			sm->keyidx_active ^= 1; /* flip Key ID */
++		eloop_cancel_timeout(wpa_send_eapol_timeout, ELOOP_ALL_CTX, sm);
++		sm->pending_1_of_4_timeout = 0;
++		if (sm->GUpdateStationKeys) {
++			/*
++			 * The new 4-way handshake replaces the pending group
++			 * key update for this STA.
++			 */
++			wpa_gkeydone_sta(sm);
++			sm->PtkGroupInit = true;
++		}
+ 		sm->PTKRequest = true;
+ 		sm->PTK_valid = 0;
+ 	}

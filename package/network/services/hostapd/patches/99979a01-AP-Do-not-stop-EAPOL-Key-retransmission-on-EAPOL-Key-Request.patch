@@ -1,0 +1,36 @@
+From: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Date: Fri, 25 Dec 2026 09:30:48 +0200
+Subject: [PATCH] AP: Do not stop EAPOL-Key retransmission on EAPOL-Key Request
+
+The timeout for a pending EAPOL-Key frame was cancelled when any EAPOL-Key
+frame with a valid MIC was received from the STA. An EAPOL-Key Request
+frame does not complete the pending exchange, so if one was received while
+waiting for group msg 2/2, msg 1/2 was not retransmitted and the Group Key
+Handshake with the STA was never completed or given up. The new group keys
+are taken into use only after that, so the AP continued to use the old
+ones while STAs that associated after this got only the new ones.
+
+Cancel the timeout only for a frame that is a response from the STA.
+
+Upstream commit cd320fe44.
+
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Andrei-Alexandru Bleortu <me@andrei-z.com>
+---
+--- a/src/ap/wpa_auth.c
++++ b/src/ap/wpa_auth.c
+@@ -2013,8 +2013,12 @@ void wpa_receive(struct wpa_authenticator *wpa_auth,
+ 	continue_fuzz:
+ #endif /* TEST_FUZZ */
+ 		sm->MICVerified = true;
+-		eloop_cancel_timeout(wpa_send_eapol_timeout, ELOOP_ALL_CTX, sm);
+-		sm->pending_1_of_4_timeout = 0;
++		if (msg != REQUEST) {
++			/* A request is not a response to a pending message */
++			eloop_cancel_timeout(wpa_send_eapol_timeout,
++					     ELOOP_ALL_CTX, sm);
++			sm->pending_1_of_4_timeout = 0;
++		}
+ 	}
+ 
+ 	if (key_info & WPA_KEY_INFO_REQUEST) {
