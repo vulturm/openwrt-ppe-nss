@@ -1,0 +1,131 @@
+From: Ziyu Zhang <ziyuzhang201@gmail.com>
+Date: Tue, 29 Dec 2026 13:32:59 +0800
+Subject: [PATCH] wifi: ath11k: Skip spectral disable command during crash recovery
+
+During hardware restart, ath11k_mac_op_start() holds ar->conf_mutex and
+waits up to 10 seconds for ab->reconfigure_complete. However,
+ath11k_core_restart() only completes ab->reconfigure_complete after
+ath11k_core_reconfigure_on_crash() returns, and that path calls
+ath11k_spectral_deinit(), which takes ar->conf_mutex to send a spectral
+disable WMI command:
+
+  ath11k_mac_op_start              ath11k_core_restart
+  -------------------              -------------------
+  mutex_lock(&ar->conf_mutex)
+  ath11k_mac_wait_reconfigure()
+    wait_for_completion_timeout(
+        &ab->reconfigure_complete)
+                                   ath11k_core_reconfigure_on_crash()
+                                     ath11k_spectral_deinit()
+                                       mutex_lock(&ar->conf_mutex)
+                                   complete_all(&ab->reconfigure_complete)
+
+During crash recovery the firmware has already been reset and
+ath11k_core_halt() has cleared ar->arvifs, so sending a spectral
+disable WMI command is unnecessary. Pass a fw_reset flag to
+ath11k_spectral_deinit() and skip taking ar->conf_mutex and calling
+ath11k_spectral_scan_config() during crash recovery. Leave sp->mode
+untouched under sp->lock (it is protected by ar->conf_mutex,
+ath11k_spectral_get_mode() already returns ATH11K_SPECTRAL_DISABLED
+once sp->enabled is cleared, and ath11k_spectral_init() resets
+sp->mode before re-enabling).
+
+Fixes: 161c64de239c ("ath11k: disable spectral scan during spectral deinit")
+Signed-off-by: Ziyu Zhang <ziyuzhang201@gmail.com>
+Link: https://patchwork.kernel.org/project/linux-wireless/patch/15132111/
+---
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -2223,7 +2223,7 @@ static int ath11k_core_pdev_create(struct ath11k_base *ab)
+ 	return 0;
+ 
+ err_spectral_unregister:
+-	ath11k_spectral_deinit(ab);
++	ath11k_spectral_deinit(ab, false);
+ err_thermal_unregister:
+ 	if (!test_bit(ATH11K_FLAG_REGISTERED, &ab->dev_flags))
+ 		ath11k_thermal_unregister(ab);
+@@ -2277,7 +2277,7 @@ static void ath11k_core_pdev_suspend_target(struct ath11k_base *ab)
+ static void ath11k_core_pdev_destroy(struct ath11k_base *ab)
+ {
+ 	ath11k_cfr_deinit(ab);
+-	ath11k_spectral_deinit(ab);
++	ath11k_spectral_deinit(ab, false);
+ 	ath11k_thermal_unregister(ab);
+ 	ath11k_mac_unregister(ab);
+ 	ath11k_core_pdev_suspend_target(ab);
+@@ -2502,7 +2502,12 @@ static int ath11k_core_reconfigure_on_crash(struct ath11k_base *ab)
+ 	ath11k_hif_ce_irq_disable(ab);
+ 	ath11k_dp_pdev_free(ab);
+ 	ath11k_cfr_deinit(ab);
+-	ath11k_spectral_deinit(ab);
++	/*
++	 * The firmware has been reset and has no spectral state to clear.
++	 * Sending a disable command would take ar->conf_mutex, which
++	 * ath11k_mac_op_start() holds while waiting for recovery to finish.
++	 */
++	ath11k_spectral_deinit(ab, true);
+ 	timer_delete_sync(&ab->rx_replenish_retry);
+ 	ath11k_ce_cleanup_pipes(ab);
+ 	ath11k_wmi_detach(ab);
+--- a/drivers/net/wireless/ath/ath11k/spectral.c
++++ b/drivers/net/wireless/ath/ath11k/spectral.c
+@@ -897,7 +897,13 @@ void ath11k_spectral_reset_buffer(struct ath11k *ar)
+ 		relay_reset(ar->spectral.rfs_scan);
+ }
+ 
+-void ath11k_spectral_deinit(struct ath11k_base *ab)
++/**
++ * ath11k_spectral_deinit() - tear down spectral support
++ * @ab: the ath11k base
++ * @fw_reset: true during crash recovery when the firmware has already been
++ *	reset and must not be sent a disable WMI command
++ */
++void ath11k_spectral_deinit(struct ath11k_base *ab, bool fw_reset)
+ {
+ 	struct ath11k *ar;
+ 	struct ath11k_spectral *sp;
+@@ -910,9 +916,11 @@ void ath11k_spectral_deinit(struct ath11k_base *ab)
+ 		if (!sp->enabled)
+ 			continue;
+ 
+-		mutex_lock(&ar->conf_mutex);
+-		ath11k_spectral_scan_config(ar, ATH11K_SPECTRAL_DISABLED);
+-		mutex_unlock(&ar->conf_mutex);
++		if (!fw_reset) {
++			mutex_lock(&ar->conf_mutex);
++			ath11k_spectral_scan_config(ar, ATH11K_SPECTRAL_DISABLED);
++			mutex_unlock(&ar->conf_mutex);
++		}
+ 
+ 		spin_lock_bh(&sp->lock);
+ 		sp->enabled = false;
+@@ -1034,7 +1042,7 @@ int ath11k_spectral_init(struct ath11k_base *ab)
+ 	return 0;
+ 
+ deinit:
+-	ath11k_spectral_deinit(ab);
++	ath11k_spectral_deinit(ab, false);
+ 	return ret;
+ }
+ 
+--- a/drivers/net/wireless/ath/ath11k/spectral.h
++++ b/drivers/net/wireless/ath/ath11k/spectral.h
+@@ -42,7 +42,7 @@ struct ath11k_spectral {
+ #ifdef CPTCFG_ATH11K_SPECTRAL
+ 
+ int ath11k_spectral_init(struct ath11k_base *ab);
+-void ath11k_spectral_deinit(struct ath11k_base *ab);
++void ath11k_spectral_deinit(struct ath11k_base *ab, bool fw_reset);
+ int ath11k_spectral_vif_stop(struct ath11k_vif *arvif);
+ void ath11k_spectral_reset_buffer(struct ath11k *ar);
+ enum ath11k_spectral_mode ath11k_spectral_get_mode(struct ath11k *ar);
+@@ -55,7 +55,7 @@ static inline int ath11k_spectral_init(struct ath11k_base *ab)
+ 	return 0;
+ }
+ 
+-static inline void ath11k_spectral_deinit(struct ath11k_base *ab)
++static inline void ath11k_spectral_deinit(struct ath11k_base *ab, bool fw_reset)
+ {
+ }
+ 
