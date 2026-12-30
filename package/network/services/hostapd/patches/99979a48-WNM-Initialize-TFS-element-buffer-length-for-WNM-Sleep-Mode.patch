@@ -1,0 +1,43 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:47:19 +0200
+Subject: [PATCH] WNM: Initialize TFS element buffer length for WNM Sleep Mode frames
+
+wnmtfs_ie_len was passed to the driver wrapper without having been
+initialized. The driver_ops wnm_oper() handler is only expected to
+return the length of the elements, so if it returned success without
+setting that for an operation that does not add any TFS elements,
+an uninitialized value was used as the length for allocating and copying
+data into the WNM Sleep Mode Request/Response frame.
+
+No current driver interface implementation implements this operation, so
+this was not reachable with in-tree driver interfaces.
+
+Upstream commit c7c982813.
+
+Fixes: d32d94dbf47a ("WNM: Add WNM-Sleep Mode implementation for AP")
+Fixes: 75cad1a0d438 ("WNM: Add WNM-Sleep Mode for station mode")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/wnm_ap.c
++++ b/src/ap/wnm_ap.c
+@@ -73,7 +73,7 @@ static int ieee802_11_send_wnmsleep_resp(struct hostapd_data *hapd,
+ 	struct wnm_sleep_element wnmsleep_ie;
+ 	u8 *wnmtfs_ie, *oci_ie;
+ 	u8 wnmsleep_ie_len, oci_ie_len;
+-	u16 wnmtfs_ie_len;
++	u16 wnmtfs_ie_len = 0;
+ 	u8 *pos;
+ 	struct sta_info *sta;
+ 	enum wnm_oper tfs_oper = action_type == WNM_SLEEP_MODE_ENTER ?
+--- a/wpa_supplicant/wnm_sta.c
++++ b/wpa_supplicant/wnm_sta.c
+@@ -103,7 +103,7 @@ int ieee802_11_send_wnmsleep_req(struct wpa_supplicant *wpa_s,
+ 	struct wnm_sleep_element *wnmsleep_ie;
+ 	u8 *wnmtfs_ie, *oci_ie;
+ 	u8 wnmsleep_ie_len, oci_ie_len;
+-	u16 wnmtfs_ie_len;  /* possibly multiple IE(s) */
++	u16 wnmtfs_ie_len = 0;  /* possibly multiple IE(s) */
+ 	enum wnm_oper tfs_oper = action == 0 ? WNM_SLEEP_TFS_REQ_IE_ADD :
+ 		WNM_SLEEP_TFS_REQ_IE_NONE;
+ 

@@ -1,0 +1,39 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:47:19 +0200
+Subject: [PATCH] WNM: Avoid integer overflow in disassociation timer calculation
+
+The maximum disassociation timer value 65535 with a beacon interval that
+is longer than 256 TU resulted in a signed integer overflow and an
+incorrect (possibly negative) timeout. Use a 64-bit variable for this.
+
+Upstream commit 93e80ce83.
+
+Fixes: 8e1bc70231ae ("WNM: Fix ess_disassoc timeout to be specified in TBTTs")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/wnm_ap.c
++++ b/src/ap/wnm_ap.c
+@@ -1067,7 +1067,8 @@ int wnm_send_disassoc_imminent(struct hostapd_data *hapd,
+ static void set_disassoc_timer(struct hostapd_data *hapd, struct sta_info *sta,
+ 			       int disassoc_timer, bool drop_pmksa)
+ {
+-	int timeout, beacon_int;
++	int beacon_int;
++	u64 timeout;
+ 
+ 	/*
+ 	 * Prevent STA from reconnecting using cached PMKSA to force
+@@ -1084,9 +1085,10 @@ static void set_disassoc_timer(struct hostapd_data *hapd, struct sta_info *sta,
+ 	if (beacon_int < 1)
+ 		beacon_int = 100; /* best guess */
+ 	/* Calculate timeout in ms based on beacon_int in TU */
+-	timeout = disassoc_timer * beacon_int * 128 / 125;
++	timeout = (u64) disassoc_timer * beacon_int * 128 / 125;
+ 	wpa_printf(MSG_DEBUG, "Disassociation timer for " MACSTR
+-		   " set to %d ms", MAC2STR(sta->addr), timeout);
++		   " set to %llu ms", MAC2STR(sta->addr),
++		   (unsigned long long) timeout);
+ 
+ 	sta->timeout_next = STA_DISASSOC_FROM_CLI;
+ 	eloop_cancel_timeout(ap_handle_timer, hapd, sta);

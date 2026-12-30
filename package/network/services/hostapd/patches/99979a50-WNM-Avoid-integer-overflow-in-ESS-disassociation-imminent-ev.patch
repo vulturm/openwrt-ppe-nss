@@ -1,0 +1,29 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:47:20 +0200
+Subject: [PATCH] WNM: Avoid integer overflow in ESS disassociation imminent event
+
+The disassociation timer from the AP was converted to milliseconds with
+32-bit variables and that wrapped around with large timer and beacon
+interval values. Use 64-bit calculation to report the correct value.
+
+Upstream commit ec5054899.
+
+Fixes: ae8535b6e1a9 ("WNM: Make ESS Disassoc Imminent event more convenient to use")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/wpa_supplicant/wnm_sta.c
++++ b/wpa_supplicant/wnm_sta.c
+@@ -1691,9 +1691,10 @@ static void ieee802_11_rx_bss_trans_mgmt_req(struct wpa_supplicant *wpa_s,
+ 		url[url_len] = '\0';
+ 		pos += url_len;
+ 
+-		wpa_msg(wpa_s, MSG_INFO, ESS_DISASSOC_IMMINENT "%d %u %s",
++		wpa_msg(wpa_s, MSG_INFO, ESS_DISASSOC_IMMINENT "%d %llu %s",
+ 			wpa_sm_pmf_enabled(wpa_s->wpa),
+-			wpa_s->wnm_disassoc_timer * beacon_int * 128 / 125,
++			(unsigned long long) wpa_s->wnm_disassoc_timer *
++			beacon_int * 128 / 125,
+ 			url);
+ 	}
+ 

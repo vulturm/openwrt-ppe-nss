@@ -1,0 +1,31 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:47:20 +0200
+Subject: [PATCH] MBO: Do not match mbo= within another BSS_TM_REQ parameter
+
+All the other parameters are searched with the preceding space
+character. Do the same for the mbo parameter to avoid finding it, e.g.,
+from within the session information URL.
+
+Upstream commit c148d3fe2. Adapted to this tree.
+
+Fixes: c0e2a172a768 ("hostapd: Add MBO IE to BSS Transition Management Request frame")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ctrl_iface_ap.c
++++ b/src/ap/ctrl_iface_ap.c
+@@ -1922,12 +1922,12 @@ int hostapd_ctrl_iface_bss_tm_req(struct hostapd_data *hapd,
+ 		req_mode |= WNM_BSS_TM_REQ_LINK_REMOVAL_IMMINENT;
+ 
+ #ifdef CONFIG_MBO
+-	pos = os_strstr(cmd, "mbo=");
++	pos = os_strstr(cmd, " mbo=");
+ 	if (pos) {
+ 		unsigned int mbo_reason, cell_pref, reassoc_delay;
+ 		u8 *mbo_pos = mbo;
+ 
+-		ret = sscanf(pos, "mbo=%u:%u:%u", &mbo_reason,
++		ret = sscanf(pos, " mbo=%u:%u:%u", &mbo_reason,
+ 			     &reassoc_delay, &cell_pref);
+ 		if (ret != 3) {
+ 			wpa_printf(MSG_DEBUG,
