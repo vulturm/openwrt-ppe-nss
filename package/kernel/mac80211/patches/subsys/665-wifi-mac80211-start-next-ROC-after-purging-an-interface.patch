@@ -1,0 +1,58 @@
+From: Ruide Cao <caoruide123@gmail.com>
+Date: Tue, 22 Sep 2026 23:38:54 +0800
+Subject: [PATCH] wifi: mac80211: start next ROC after purging an interface
+
+When an interface owning the active hardware ROC is purged, a ROC
+queued for another interface can become the head of roc_list without
+being started. Subsequent requests only append to the non-empty list,
+so no driver work is scheduled and the entries are never freed.
+
+Flush pending ROC start work and cancel pending completion work before
+handing the remaining queue to the normal next-ROC path. This preserves
+the existing software ROC handling and avoids stale workers operating
+on the newly started ROC.
+
+Upstream commit 1359b631c7.
+
+Reported-by: Vega <vega@nebusec.ai>
+Assisted-by: LLM
+Signed-off-by: Ruide Cao <caoruide123@gmail.com>
+Signed-off-by: Ren Wei <weir@nebusec.ai>
+Link: https://patch.msgid.link/6975ce9d8e9a153e8319d10e6e7c7be004d6df88.1787220252.git.vega.cover-letter@nebusec.ai
+Signed-off-by: Johannes Berg <johannes.berg@intel.com>
+---
+--- a/net/mac80211/offchannel.c
++++ b/net/mac80211/offchannel.c
+@@ -1124,10 +1124,14 @@ void ieee80211_roc_purge(struct ieee80211_local *local,
+ 			 struct ieee80211_sub_if_data *sdata)
+ {
+ 	struct ieee80211_roc_work *roc, *tmp;
++	bool start_next_roc = false;
+ 	bool work_to_do = false;
+ 
+ 	lockdep_assert_wiphy(local->hw.wiphy);
+ 
++	if (local->ops->remain_on_channel)
++		wiphy_work_flush(local->hw.wiphy, &local->hw_roc_start);
++
+ 	list_for_each_entry_safe(roc, tmp, &local->roc_list, list) {
+ 		if (sdata && roc->sdata != sdata)
+ 			continue;
+@@ -1137,6 +1141,7 @@ void ieee80211_roc_purge(struct ieee80211_local *local,
+ 				/* can race, so ignore return value */
+ 				drv_cancel_remain_on_channel(local, roc->sdata);
+ 				ieee80211_roc_notify_destroy(roc);
++				start_next_roc = true;
+ 			} else {
+ 				roc->abort = true;
+ 				work_to_do = true;
+@@ -1147,4 +1152,9 @@ void ieee80211_roc_purge(struct ieee80211_local *local,
+ 	}
+ 	if (work_to_do)
+ 		__ieee80211_roc_work(local);
++	else if (start_next_roc) {
++		wiphy_work_cancel(local->hw.wiphy, &local->hw_roc_done);
++		if (!list_empty(&local->roc_list))
++			ieee80211_start_next_roc(local);
++	}
+ }
