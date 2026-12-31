@@ -1,0 +1,48 @@
+From: Zizhen Liu <pointerliu@126.com>
+Date: Thu, 24 Dec 2026 12:47:42 +0800
+Subject: [PATCH] wifi: mac80211: unshare cloned skb before writing mesh header in fast xmit
+
+When encapsulating a frame in ieee80211_mesh_xmit_fast(), the linear
+Ethernet header and headroom should be private and writable before
+pushing and writing the 802.11s mesh and RFC 1042 headers.
+
+Currently, ieee80211_mesh_xmit_fast() only calls skb_share_check(), which
+leaves skb->head shared when the skb has already been cloned (for example
+during bridge flooding to sibling ports or AF_PACKET outgoing capture).
+It then calls skb_push() and memcpy() in place, overwriting the original
+12-byte Ethernet destination and source MAC addresses in the shared
+linear buffer before __ieee80211_xmit_fast() runs ieee80211_skb_resize().
+As a result, sibling clones forwarded to other bridge ports or delivered
+to packet taps receive frames whose Ethernet MAC header has been replaced
+by the 802.11s mesh and LLC/SNAP header bytes.
+
+Call skb_ensure_writable(skb, ETH_HLEN) after skb_share_check() so shared
+linear buffers are unshared while preserving zero-copy handling for
+headerless clones whose header space is already writable.
+
+Discovered by an LLM-driven Linux kernel vulnerability discovery tool
+developed for academic research, and verified in QEMU with mac80211_hwsim
+on mainline v7.4-rc6.
+
+Upstream commit 9457dc956f21.
+Adapted to the code of this tree.
+
+Fixes: d5edb9ae8d56 ("wifi: mac80211: mesh fast xmit support")
+Signed-off-by: Zizhen Liu <pointerliu@126.com>
+Link: https://patch.msgid.link/20261224044742.1974856-1-pointerliu@126.com
+Signed-off-by: Johannes Berg <johannes.berg@intel.com>
+---
+--- a/net/mac80211/mesh.c
++++ b/net/mac80211/mesh.c
+@@ -800,6 +800,11 @@ bool ieee80211_mesh_xmit_fast(struct ieee80211_sub_if_data *sdata,
+ 	if (!skb)
+ 		return true;
+ 
++	if (skb_ensure_writable(skb, ETH_HLEN)) {
++		kfree_skb(skb);
++		return true;
++	}
++
+ 	skb_set_queue_mapping(skb,
+ 			      ieee80211_select_queue(sdata, sta, skb, NULL));
+ 

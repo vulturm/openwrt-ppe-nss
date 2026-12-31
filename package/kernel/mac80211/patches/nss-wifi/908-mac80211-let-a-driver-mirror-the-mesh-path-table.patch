@@ -209,7 +209,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  #include <linux/rhashtable.h>
  
  static void mesh_path_free_rcu(struct mesh_table *tbl, struct mesh_path *mpath);
-@@ -240,17 +241,66 @@ static void mesh_path_move_to_queue(stru
+@@ -240,18 +241,68 @@ static void mesh_path_move_to_queue(stru
  }
  
  
@@ -260,14 +260,17 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
  				      struct ieee80211_sub_if_data *sdata)
  {
  	struct mesh_path *mpath;
-+	bool was_active;
++	bool was_active = false;
  
  	mpath = rhashtable_lookup(&tbl->rhead, dst, mesh_rht_params);
  
- 	if (mpath && mpath_expired(mpath)) {
+ 	if (mpath) {
  		spin_lock_bh(&mpath->state_lock);
-+		was_active = mpath->flags & MESH_PATH_ACTIVE;
- 		mpath->flags &= ~MESH_PATH_ACTIVE;
+-		if (mpath_expired(mpath))
++		if (mpath_expired(mpath)) {
++			was_active = mpath->flags & MESH_PATH_ACTIVE;
+ 			mpath->flags &= ~MESH_PATH_ACTIVE;
++		}
  		spin_unlock_bh(&mpath->state_lock);
 +		if (was_active && tbl == &sdata->u.mesh.mesh_paths)
 +			mesh_path_offld(mpath,
