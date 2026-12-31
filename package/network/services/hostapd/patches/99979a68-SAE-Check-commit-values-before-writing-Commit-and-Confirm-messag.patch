@@ -1,0 +1,48 @@
+From: Mike Witkowski <mike@srsheavyindustries.com>
+Date: Thu, 3 Dec 2026 16:23:42 -0700
+Subject: [PATCH] SAE: Check commit values before writing Commit and Confirm messages
+
+sae_write_commit() used the own commit-scalar and commit-element without
+checking that they were available, and sae_write_confirm() checked only
+the own and peer commit-scalars before using the commit-elements as
+well. Check all the values these functions use, so that any remaining
+path that leaves one of them unset results in a failure to build the
+message instead of a NULL pointer dereference.
+
+Upstream commit 8b200e206. Adapted to this tree.
+
+Signed-off-by: Mike Witkowski <mike@srsheavyindustries.com>
+---
+--- a/src/common/sae.c
++++ b/src/common/sae.c
+@@ -1658,8 +1658,13 @@ int sae_write_commit(struct sae_data *sae, struct wpabuf *buf,
+ {
+ 	u8 *pos;
+ 
+-	if (sae->tmp == NULL)
++	if (!sae->tmp || !sae->tmp->own_commit_scalar ||
++	    (sae->tmp->ec && !sae->tmp->own_commit_element_ecc) ||
++	    (!sae->tmp->ec && !sae->tmp->own_commit_element_ffc)) {
++		wpa_printf(MSG_INFO, "%s: No own commit values available",
++			   __func__);
+ 		return -1;
++	}
+ 
+ 	wpabuf_put_le16(buf, sae->group); /* Finite Cyclic Group */
+ 	if (!sae->h2e && token) {
+@@ -2404,8 +2409,13 @@ int sae_write_confirm(struct sae_data *sae, struct wpabuf *buf)
+ 		return -1;
+ 
+ 	peer_scalar = sae_get_peer_commit_scalar(sae);
+-	if (!sae->tmp->own_commit_scalar || !peer_scalar) {
+-		wpa_printf(MSG_INFO, "%s: No own/peer scalar available",
++	if (!sae->tmp->own_commit_scalar || !peer_scalar ||
++	    (sae->tmp->ec && (!sae->tmp->own_commit_element_ecc ||
++			      !sae->tmp->peer_commit_element_ecc)) ||
++	    (!sae->tmp->ec && (!sae->tmp->own_commit_element_ffc ||
++			       !sae->tmp->peer_commit_element_ffc))) {
++		wpa_printf(MSG_INFO,
++			   "%s: No own/peer scalar or element available",
+ 			   __func__);
+ 		return -1;
+ 	}
