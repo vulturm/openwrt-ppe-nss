@@ -1,0 +1,77 @@
+From: Weibin Lin <linwb@buaa.edu.cn>
+Date: Fri, 25 Dec 2026 00:44:55 +0800
+Subject: [PATCH] ppp: validate MRU value in PPPIOCSMRU
+
+PPPIOCSMRU in ppp_ioctl() stores the user-supplied signed integer val
+into ppp->mru without any bounds checking.
+
+When ppp->mru is negative (for example, -1), ppp_decompress_frame()
+computes obuff_size = ppp->mru + PPP_HDRLEN (3 bytes), allocates a tiny
+skb via dev_alloc_skb(3), and passes obuff_size as osize to
+ppp->rcomp->decompress(). In z_decompress()
+(drivers/net/ppp/ppp_deflate.c), osize is not checked against
+PPP_HDRLEN: after writing the 4-byte PPP header, state->strm.avail_out
+= osize - PPP_HDRLEN underflows the unsigned int to UINT_MAX
+(0xffffffff), allowing zlib_inflate() to write attacker-controlled
+decompressed data past the end of the skb's skbuff_small_head slab
+object:
+
+  BUG: KASAN: slab-out-of-bounds in zlib_inflate+0x468d/0x5e60
+  Write of size 1 at addr ffff88800b379480 by task ksoftirqd/0/15
+  Call Trace:
+   zlib_inflate+0x468d/0x5e60
+   z_decompress+0x2f5/0x900
+   ppp_input+0x1bbb/0x2a80
+   ppp_async_process+0x2a/0xe0
+   tasklet_action_common+0x235/0x3b0
+
+Similarly, an excessively large val (> U16_MAX) can trigger oversized
+dev_alloc_skb() allocations or signed integer overflow in
+ppp->mru + PPP_HDRLEN + 1, mirroring the issues previously fixed in
+ppp_sync_ioctl() (commit c0a2a1b0d631 ("ppp: limit MRU to 64K")) and
+ppp_async_ioctl() (commit cb88cb53badb ("ppp_async: limit MRU to 64K")).
+
+Reject non-positive or > U16_MAX values in ppp_ioctl(PPPIOCSMRU) with
+-EINVAL, and guard against osize < PPP_HDRLEN in z_decompress() as
+defense-in-depth.
+
+This issue was discovered during research on LLM-based vulnerability
+detection, manually reviewed, and dynamically reproduced with a
+standalone C reproducer in QEMU/KVM with KASAN and lockdep enabled.
+Triggering requires CONFIG_PPP=y, CONFIG_PPP_DEFLATE=y, and access to
+/dev/ppp with CAP_NET_ADMIN in the target network namespace. The tested
+C reproducer is available privately upon maintainer request.
+
+Upstream commit 67231b0c55b3.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Cc: stable@vger.kernel.org
+Signed-off-by: Weibin Lin <linwb@buaa.edu.cn>
+Link: https://patch.msgid.link/20261224164455.186624-1-linwb@buaa.edu.cn
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/drivers/net/ppp/ppp_deflate.c
++++ b/drivers/net/ppp/ppp_deflate.c
+@@ -421,6 +421,9 @@ static int z_decompress(void *arg, unsigned char *ibuf, int isize,
+ 		return DECOMP_ERROR;
+ 	}
+ 
++	if (osize < PPP_HDRLEN)
++		return DECOMP_ERROR;
++
+ 	/* Check the sequence number. */
+ 	seq = get_unaligned_be16(ibuf + PPP_HDRLEN);
+ 	if (seq != (state->seqno & 0xffff)) {
+--- a/drivers/net/ppp/ppp_generic.c
++++ b/drivers/net/ppp/ppp_generic.c
+@@ -811,6 +811,10 @@ static long ppp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ 	case PPPIOCSMRU:
+ 		if (get_user(val, p))
+ 			break;
++		if (val <= 0 || val > U16_MAX) {
++			err = -EINVAL;
++			break;
++		}
+ 		ppp_recv_lock(ppp);
+ 		ppp->mru = val;
+ 		ppp_recv_unlock(ppp);

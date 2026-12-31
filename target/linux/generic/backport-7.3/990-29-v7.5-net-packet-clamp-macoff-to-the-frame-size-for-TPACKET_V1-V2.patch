@@ -1,0 +1,60 @@
+From: Xiang Mei <xmei5@asu.edu>
+Date: Wed, 16 Dec 2026 21:54:18 -0700
+Subject: [PATCH] net/packet: clamp macoff to the frame size for TPACKET_V1/V2
+
+tpacket_rcv() places the packet at macoff, which includes alignment
+and a 16 byte gap that packet_set_ring() does not account for when it
+validates tp_frame_size. So macoff can point past the end of the frame.
+TPACKET_V1/V2 then set snaplen to 0 but keep macoff, and the dcache
+flush loop walks h.raw + macoff beyond the ring block, handing a bogus
+page to flush_dcache_page().
+
+Clamp macoff to the frame size, as commit dc808110bb62 ("packet:
+handle too big packets for PACKET_V3") already does for TPACKET_V3.
+
+Crash triggered for this bug:
+  BUG: KASAN: null-ptr-deref in flush_dcache_page (arch/arm64/mm/flush.c:79)
+  Read of size 8 at addr 0000000000000008 by task init/61
+  Call trace:
+   ...
+   flush_dcache_page (arch/arm64/mm/flush.c:79)
+   tpacket_rcv (net/packet/af_packet.c:2525)
+   deliver_skb (net/core/dev.c:2567)
+   __netif_receive_skb_core.constprop.0 (net/core/dev.c:6401)
+   process_backlog (net/core/dev.c:6921)
+   net_rx_action (net/core/dev.c:8242)
+   handle_softirqs (kernel/softirq.c:669)
+   ...
+   __local_bh_enable_ip (kernel/softirq.c:473)
+   __dev_queue_xmit (net/core/dev.c:5139)
+   ip_finish_output2 (net/ipv4/ip_output.c:236)
+   ...
+   udp_sendmsg (net/ipv4/udp.c:1481)
+   inet_sendmsg (net/ipv4/af_inet.c:866)
+   __sys_sendto (net/socket.c:2281)
+   __arm64_sys_sendto (net/socket.c:2288)
+   ...
+   el0t_64_sync (arch/arm64/kernel/entry.S:606)
+  Unable to handle kernel NULL pointer dereference at virtual address 0000000000000008
+  Internal error: Oops: 0000000096000006 [#1]  SMP
+  Kernel panic - not syncing: Oops: Fatal exception in interrupt
+
+Upstream commit 9cde7d8602e3.
+
+Cc: stable@vger.kernel.org
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Reported-by: co+8a042b878f695f2b@bugs.sh
+Signed-off-by: Xiang Mei <xmei5@asu.edu>
+Link: https://patch.msgid.link/20261217045418.3747867-1-xmei5@asu.edu
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/packet/af_packet.c
++++ b/net/packet/af_packet.c
+@@ -2371,6 +2371,7 @@ static int tpacket_rcv(struct sk_buff *skb, struct net_device *dev,
+ 			snaplen = po->rx_ring.frame_size - macoff;
+ 			if ((int)snaplen < 0) {
+ 				snaplen = 0;
++				macoff = po->rx_ring.frame_size;
+ 				vnet_hdr_sz = 0;
+ 			}
+ 		}

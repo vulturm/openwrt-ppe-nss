@@ -1,0 +1,85 @@
+From: Piyus Kedia <piyus@presceralabs.ai>
+Date: Tue, 22 Dec 2026 03:02:52 +0000
+Subject: [PATCH] net: fix KASAN out-of-bounds read of alloc_skb_for_msg() headers
+
+When a stream message starts in an skb that has a frag_list, such as a
+TCP segment reassembled from IP fragments, strparser wraps that skb in
+a new empty one from alloc_skb_for_msg().  __copy_skb_header() gives
+the wrapper the header offsets of the first skb, but they are offsets
+from skb->head, and the wrapper's head does not hold those headers.
+
+espintcp then pulls the message into the wrapper and hands it to
+xfrm4_rcv_encap(), so the "IPv4 header" that xfrm finds there is
+stream data from the TCP peer.  It is used for the SA lookup, and when
+its ihl is larger than the room before skb->data, esp_input_done2()
+wraps the transport header and xfrm4_transport_input() calls memmove()
+with a length of -65476:
+
+  BUG: KASAN: out-of-bounds in xfrm_input+0x3035/0x4090
+  Read of size 18446744073709486140 at addr ff1100004c414d10
+   xfrm4_transport_input (net/xfrm/xfrm_input.c:401)
+   xfrm_input (net/xfrm/xfrm_input.c:705)
+   xfrm4_rcv_encap (net/ipv4/xfrm4_protocol.c:84)
+   handle_esp (net/xfrm/espintcp.c:56)
+   strp_recv (net/strparser/strparser.c:301)
+
+A user in a user namespace can trigger this over loopback.  Without
+KASAN the memmove() overwrites the memory after the skb until it
+faults, and the machine goes down.
+
+Copy the first skb's headroom into the wrapper, so that the copied
+offsets lead to the same headers, and its mac_len, as __skb_clone()
+does; count the new head in the wrapper's truesize.  ESP-in-TCP
+messages that start in such an skb are then also decrypted with their
+real addresses; today they are dropped.
+
+Fix it here rather than in espintcp, which cannot tell the wrapper from
+strparser's usual clone of the first skb.  The other strparser users,
+KCM, sockmap and ovpn, do not read these headers; for them the copy is
+a small cost, paid only when a message starts in such an skb.
+
+This was found with syzkaller driven by an AI agent; the fix and this
+changelog were drafted with Claude Code and reviewed and tested by us.
+
+Upstream commit be197119dba7.
+
+Fixes: e27cca96cd68 ("xfrm: add espintcp (RFC 8229)")
+Cc: stable@vger.kernel.org
+Signed-off-by: Kapil Vaswani <kapil@presceralabs.ai>
+Signed-off-by: Piyus Kedia <piyus@presceralabs.ai>
+Link: https://patch.msgid.link/20261222030252.588102-1-piyus@presceralabs.ai
+Signed-off-by: Willem de Bruijn <willemb@google.com>
+---
+--- a/net/core/skbuff.c
++++ b/net/core/skbuff.c
+@@ -1651,19 +1651,28 @@ static struct sk_buff *__skb_clone(struct sk_buff *n, struct sk_buff *skb)
+  */
+ struct sk_buff *alloc_skb_for_msg(struct sk_buff *first)
+ {
++	unsigned int headroom = skb_headroom(first);
+ 	struct sk_buff *n;
+ 
+-	n = alloc_skb(0, GFP_ATOMIC);
++	n = alloc_skb(headroom, GFP_ATOMIC);
+ 	if (!n)
+ 		return NULL;
+ 
++	/* __copy_skb_header() copies the header offsets of @first, which
++	 * point into its headroom.  Copy the headroom as well, so that the
++	 * offsets still lead to its headers.
++	 */
++	skb_reserve(n, headroom);
++	memcpy(n->head, first->head, headroom);
++
+ 	n->len = first->len;
+ 	n->data_len = first->len;
+-	n->truesize = first->truesize;
++	n->truesize += first->truesize;
+ 
+ 	skb_shinfo(n)->frag_list = first;
+ 
+ 	__copy_skb_header(n, first);
++	n->mac_len = first->mac_len;
+ 	n->destructor = NULL;
+ 
+ 	return n;

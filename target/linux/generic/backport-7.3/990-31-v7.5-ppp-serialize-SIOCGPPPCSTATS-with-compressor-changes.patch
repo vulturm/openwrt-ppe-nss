@@ -1,0 +1,131 @@
+From: Jiayi Zhang <zhangjiayi1014@gmail.com>
+Date: Thu, 17 Dec 2026 09:05:27 +0000
+Subject: [PATCH] ppp: serialize SIOCGPPPCSTATS with compressor changes
+
+SIOCGPPPCSTATS reads the compressor statistics through ppp->xcomp and
+ppp->xc_state, and through ppp->rcomp and ppp->rc_state for the
+receive side. It holds only RTNL. PPPIOCSCOMPRESS and ppp_ccp_closed()
+change these pointers and free the old state without RTNL, so both can
+run at the same time.
+
+This has two results. The stats ioctl can read a state that has just
+been freed. It can also read the old ppp->xcomp before the change and
+the new ppp->xc_state after it, and then call the stats function of one
+compressor on the state of another. KASAN shows the second case, with
+the Deflate stats function reading a BSD-Compress state:
+
+  BUG: KASAN: slab-out-of-bounds in z_comp_stats+0x26/0x30
+  Read of size 40 at addr ff11000026e292f8 by task racetest/4998
+  Call Trace:
+   z_comp_stats+0x26/0x30 drivers/net/ppp/ppp_deflate.c:269
+   ppp_net_siocdevprivate+0x1ca/0x870 drivers/net/ppp/ppp_generic.c:1513
+   dev_siocdevprivate net/core/dev_ioctl.c:505 [inline]
+   dev_ifsioc+0xb6b/0x1330 net/core/dev_ioctl.c:619
+   dev_ioctl+0x84c/0x1150 net/core/dev_ioctl.c:837
+   sock_ioctl+0x75f/0x7f0 net/socket.c:1374
+  Allocated by task 4997:
+   bsd_alloc+0x1e1/0x470 drivers/net/ppp/bsd_comp.c:398
+   ppp_set_compress+0x3d1/0x740 drivers/net/ppp/ppp_generic.c:3163
+   ppp_ioctl+0x161f/0x1c00 drivers/net/ppp/ppp_generic.c:849
+
+Norbert Szetei reported the use-after-free in June, with a patch that
+takes ppp_lock() in the stats path [1]. Paolo Abeni did not want
+statistics to block the transmit and receive paths, and suggested RCU
+[2].
+
+RCU does not fit this pair of pointers well. Both would have to move
+into a new structure, and comp_free() and module_put() would have to
+wait for a grace period.
+
+ppp_mutex cannot be used either. The stats ioctl already holds RTNL,
+and ppp_create_interface() takes ppp_mutex before RTNL.
+
+Add a separate mutex. The stats ioctl takes it, and so do the two
+places that replace or free the compressor state. The transmit and
+receive paths do not take it.
+
+Upstream commit 0989fcc689ce.
+Adapted to the code of this tree.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Reported-by: Norbert Szetei <norbert@doyensec.com>
+Link: https://lore.kernel.org/all/CF6F0CC7-C448-406B-8E24-2025AD585D18@doyensec.com/ [1]
+Link: https://lore.kernel.org/all/f81d25c6-4b14-4e48-a230-2d41a036a065@redhat.com/ [2]
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Jiayi Zhang <zhangjiayi1014@gmail.com>
+Link: https://patch.msgid.link/20261217090528.3993062-2-zhangjiayi1014@gmail.com
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/drivers/net/ppp/ppp_generic.c
++++ b/drivers/net/ppp/ppp_generic.c
+@@ -304,6 +304,8 @@ static const struct class ppp_class = {
+ 	.name = "ppp",
+ };
+ 
++static DEFINE_MUTEX(ppp_comp_mutex);
++
+ /* per net-namespace data */
+ static inline struct ppp_net *ppp_pernet(struct net *net)
+ {
+@@ -1509,10 +1511,12 @@ ppp_net_siocdevprivate(struct net_device *dev, struct ifreq *ifr,
+ 
+ 	case SIOCGPPPCSTATS:
+ 		memset(&cstats, 0, sizeof(cstats));
++		mutex_lock(&ppp_comp_mutex);
+ 		if (ppp->xc_state)
+ 			ppp->xcomp->comp_stat(ppp->xc_state, &cstats.c);
+ 		if (ppp->rc_state)
+ 			ppp->rcomp->decomp_stat(ppp->rc_state, &cstats.d);
++		mutex_unlock(&ppp_comp_mutex);
+ 		if (copy_to_user(addr, &cstats, sizeof(cstats)))
+ 			break;
+ 		err = 0;
+@@ -3162,6 +3166,7 @@ ppp_set_compress(struct ppp *ppp, struct ppp_option_data *data)
+ 	if (data->transmit) {
+ 		state = cp->comp_alloc(ccp_option, data->length);
+ 		if (state) {
++			mutex_lock(&ppp_comp_mutex);
+ 			ppp_xmit_lock(ppp);
+ 			ppp->xstate &= ~SC_COMP_RUN;
+ 			ocomp = ppp->xcomp;
+@@ -3173,6 +3178,7 @@ ppp_set_compress(struct ppp *ppp, struct ppp_option_data *data)
+ 				ocomp->comp_free(ostate);
+ 				module_put(ocomp->owner);
+ 			}
++			mutex_unlock(&ppp_comp_mutex);
+ 			err = 0;
+ 		} else
+ 			module_put(cp->owner);
+@@ -3180,6 +3186,7 @@ ppp_set_compress(struct ppp *ppp, struct ppp_option_data *data)
+ 	} else {
+ 		state = cp->decomp_alloc(ccp_option, data->length);
+ 		if (state) {
++			mutex_lock(&ppp_comp_mutex);
+ 			ppp_recv_lock(ppp);
+ 			ppp->rstate &= ~SC_DECOMP_RUN;
+ 			ocomp = ppp->rcomp;
+@@ -3191,6 +3198,7 @@ ppp_set_compress(struct ppp *ppp, struct ppp_option_data *data)
+ 				ocomp->decomp_free(ostate);
+ 				module_put(ocomp->owner);
+ 			}
++			mutex_unlock(&ppp_comp_mutex);
+ 			err = 0;
+ 		} else
+ 			module_put(cp->owner);
+@@ -3298,6 +3306,7 @@ ppp_ccp_closed(struct ppp *ppp)
+ 	void *xstate, *rstate;
+ 	struct compressor *xcomp, *rcomp;
+ 
++	mutex_lock(&ppp_comp_mutex);
+ 	ppp_lock(ppp);
+ 	ppp->flags &= ~(SC_CCP_OPEN | SC_CCP_UP);
+ 	ppp->xstate = 0;
+@@ -3318,6 +3327,7 @@ ppp_ccp_closed(struct ppp *ppp)
+ 		rcomp->decomp_free(rstate);
+ 		module_put(rcomp->owner);
+ 	}
++	mutex_unlock(&ppp_comp_mutex);
+ }
+ 
+ /* List of compressors. */

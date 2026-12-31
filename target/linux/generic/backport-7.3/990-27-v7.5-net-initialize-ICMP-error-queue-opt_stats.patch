@@ -1,0 +1,95 @@
+From: Weiming Shi <bestswngs@gmail.com>
+Date: Tue, 22 Dec 2026 11:00:15 -0800
+Subject: [PATCH] net: initialize ICMP error queue opt_stats
+
+ip_icmp_error() and ipv6_icmp_error() clone a received ICMP skb before
+building its error queue entry.  skb_clone() preserves the complete control
+buffer, while the IP receive paths initialize only the portion aliased by
+sock_exterr_skb::header.  The two functions initialize ee, addr_offset, and
+port, but leave the final byte containing opt_stats and unused untouched.
+A TCX classifier can leave bpf_skb_data_end::data_end across that byte,
+forging opt_stats and making __sock_recv_timestamp() pass skb->len bytes
+from skb->data to put_cmsg().  For a non-linear ICMP skb, this reads beyond
+its linear head.
+
+Use memset_after(serr, 0, header) in both functions to zero everything
+after the saved IP control-buffer header, and drop the now-redundant
+zeroing of ee_pad and ee_data.
+
+  usercopy: Kernel memory exposure attempt detected from SLUB object
+            'skbuff_small_head' (offset 72, size 59964)!
+  kernel BUG at mm/usercopy.c:102!
+  Oops: invalid opcode: 0000 [#1] SMP KASAN NOPTI
+  RIP: usercopy_abort (mm/usercopy.c:102)
+  Call Trace:
+   __check_heap_object (mm/slub.c:8146)
+   __check_object_size (mm/usercopy.c:258)
+   put_cmsg (net/core/scm.c:276)
+   __sock_recv_timestamp (net/socket.c:1061)
+   ip_recv_error (net/ipv4/ip_sockglue.c:550)
+   udp_recvmsg (net/ipv4/udp.c:2034)
+   inet_recvmsg (net/ipv4/af_inet.c:896)
+   sock_recvmsg (net/socket.c:1159)
+   ____sys_recvmsg (net/socket.c:2918)
+   ___sys_recvmsg (net/socket.c:2961)
+   __sys_recvmsg (net/socket.c:2993)
+   do_syscall_64 (arch/x86/entry/syscall_64.c:94)
+   entry_SYSCALL_64_after_hwframe (arch/x86/entry/entry_64.S:130)
+  Kernel panic - not syncing: Fatal exception
+
+With HARDENED_USERCOPY enabled, the reproducer aborted the unpatched kernel
+on its first packet.  With runtime usercopy checks disabled and KASAN left
+in report mode, the same recvmsg() returned 59,964 control-message data
+bytes sourced past a 704-byte skb head.  Beyond offset 1,024, 58,932 bytes
+differed from the prefilled userspace marker, including 6,288 nonzero
+bytes.  The patched build completed 2,000 packets under both configurations
+without a forged SCM_TIMESTAMPING_OPT_STATS message or sanitizer report.
+Networking selftests were not run.
+
+Upstream commit 6f8ce88e8de8.
+
+Fixes: 4ef1b2869447 ("tcp: mark skbs with SCM_TIMESTAMPING_OPT_STATS")
+Cc: stable@vger.kernel.org
+Reported-by: <co+beaa1ed2d7aaec16@bugs.sh>
+Suggested-by: Ido Schimmel <idosch@idosch.org>
+Signed-off-by: Weiming Shi <bestswngs@gmail.com>
+Reviewed-by: Hangbin Liu <liuhangbin@kylinos.cn>
+Reviewed-by: Ido Schimmel <idosch@nvidia.com>
+Reviewed-by: Jiayuan Chen <jiayuan.chen@linux.dev>
+Link: https://patch.msgid.link/20261222190014.1231546-2-bestswngs@gmail.com
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/ipv4/ip_sockglue.c
++++ b/net/ipv4/ip_sockglue.c
+@@ -419,13 +419,12 @@ void ip_icmp_error(struct sock *sk, struct sk_buff *skb, int err,
+ 		return;
+ 
+ 	serr = SKB_EXT_ERR(skb);
++	memset_after(serr, 0, header);
+ 	serr->ee.ee_errno = err;
+ 	serr->ee.ee_origin = SO_EE_ORIGIN_ICMP;
+ 	serr->ee.ee_type = icmp_hdr(skb)->type;
+ 	serr->ee.ee_code = icmp_hdr(skb)->code;
+-	serr->ee.ee_pad = 0;
+ 	serr->ee.ee_info = info;
+-	serr->ee.ee_data = 0;
+ 	serr->addr_offset = (u8 *)&(((struct iphdr *)(icmp_hdr(skb) + 1))->daddr) -
+ 				   skb_network_header(skb);
+ 	serr->port = port;
+--- a/net/ipv6/datagram.c
++++ b/net/ipv6/datagram.c
+@@ -324,13 +324,12 @@ void ipv6_icmp_error(struct sock *sk, struct sk_buff *skb, int err,
+ 	skb->protocol = htons(ETH_P_IPV6);
+ 
+ 	serr = SKB_EXT_ERR(skb);
++	memset_after(serr, 0, header);
+ 	serr->ee.ee_errno = err;
+ 	serr->ee.ee_origin = SO_EE_ORIGIN_ICMP6;
+ 	serr->ee.ee_type = icmph->icmp6_type;
+ 	serr->ee.ee_code = icmph->icmp6_code;
+-	serr->ee.ee_pad = 0;
+ 	serr->ee.ee_info = info;
+-	serr->ee.ee_data = 0;
+ 	serr->addr_offset = (u8 *)&(((struct ipv6hdr *)(icmph + 1))->daddr) -
+ 				  skb_network_header(skb);
+ 	serr->port = port;

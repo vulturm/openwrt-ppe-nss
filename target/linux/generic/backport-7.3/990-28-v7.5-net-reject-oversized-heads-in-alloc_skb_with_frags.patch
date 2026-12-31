@@ -1,0 +1,52 @@
+From: Zhao Gongyi <zhaogongyi@bytedance.com>
+Date: Wed, 16 Dec 2026 21:40:50 +0800
+Subject: [PATCH] net: reject oversized heads in alloc_skb_with_frags()
+
+alloc_skb_with_frags() checks the page-fragment capacity but does not
+bound the size of the linear head. An oversized head can reach
+kmalloc_reserve(), whose pfmemalloc retry does not set __GFP_NOWARN.
+This can trigger an allocator warning and panic with panic_on_warn.
+The original TUN warning was found with syzkaller:
+
+  WARNING: mm/slub.c:5459 at ___kmalloc_large_node+0x111/0x140
+  Call Trace:
+   kmalloc_reserve
+   __alloc_skb
+   alloc_skb_with_frags
+   sock_alloc_send_pskb
+   tun_get_user
+   tun_chr_write_iter
+
+Callers can request oversized heads by moving payload beyond the
+page-fragment capacity into the linear part. Fully linear requests
+also need this check, including those from older AF_PACKET code.
+
+Reject header_len above SKB_WITH_OVERHEAD(KMALLOC_MAX_SIZE) with
+-EMSGSIZE before calling alloc_skb(). This accounts for the aligned
+skb_shared_info and avoids overflow when checking an unsigned long
+header_len. The common check covers tun, tap, AF_PACKET and the other
+alloc_skb_with_frags() callers while preserving valid paged allocations.
+
+Upstream commit 14ff4df73f23.
+
+Fixes: 2e4e44107176 ("net: add alloc_skb_with_frags() helper")
+Suggested-by: Willem de Bruijn <willemb@google.com>
+Link: https://lore.kernel.org/all/willemb.2a642f9c61714@google.com/
+Link: https://lore.kernel.org/netdev/20261108180953.67715-1-yanhaishuang@cmss.chinamobile.com/
+Cc: stable@vger.kernel.org
+Signed-off-by: Zhao Gongyi <zhaogongyi@bytedance.com>
+Link: https://patch.msgid.link/20261216134050.9165-1-zhaogongyi@bytedance.com
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/core/skbuff.c
++++ b/net/core/skbuff.c
+@@ -6896,6 +6896,9 @@ struct sk_buff *alloc_skb_with_frags(unsigned long header_len,
+ 	int nr_frags = 0;
+ 
+ 	*errcode = -EMSGSIZE;
++	if (unlikely(header_len > SKB_WITH_OVERHEAD(KMALLOC_MAX_SIZE)))
++		return NULL;
++
+ 	if (unlikely(data_len > MAX_SKB_FRAGS * (PAGE_SIZE << order)))
+ 		return NULL;
+ 

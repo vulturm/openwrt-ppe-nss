@@ -1,0 +1,130 @@
+From: Jiayi Zhang <zhangjiayi1014@gmail.com>
+Date: Thu, 17 Dec 2026 09:05:29 +0000
+Subject: [PATCH] ppp: free the old VJ state after an RCU grace period
+
+SIOCGPPPSTATS reads the VJ compression counters from ppp->vj with only
+RTNL held. PPPIOCSMAXCID does not take RTNL. It can replace ppp->vj and
+free the old state at the same time, so the stats ioctl reads freed
+memory:
+
+  BUG: KASAN: slab-use-after-free in ppp_net_siocdevprivate+0x785/0x870
+  Read of size 4 at addr ff110000479c5f24 by task racetest/4999
+  Call Trace:
+   ppp_get_stats drivers/net/ppp/ppp_generic.c:3429 [inline]
+   ppp_net_siocdevprivate+0x785/0x870 drivers/net/ppp/ppp_generic.c:1504
+   dev_siocdevprivate net/core/dev_ioctl.c:505 [inline]
+   dev_ifsioc+0xb6b/0x1330 net/core/dev_ioctl.c:619
+   dev_ioctl+0x84c/0x1150 net/core/dev_ioctl.c:837
+   sock_ioctl+0x75f/0x7f0 net/socket.c:1374
+  Allocated by task 4998:
+   slhc_init+0x76/0x700 drivers/net/slip/slhc.c:101
+   ppp_ioctl+0x1552/0x1c00 drivers/net/ppp/ppp_generic.c:895
+  Freed by task 4998:
+   kfree+0x1c7/0x650 mm/slub.c:6930
+   ppp_ioctl+0x1857/0x1c00 drivers/net/ppp/ppp_generic.c:902
+
+The receive error path has the same problem. ppp_input() calls
+ppp_receive_error() under rcu_read_lock_bh() only, and slhc_toss()
+then writes to the state that PPPIOCSMAXCID may be freeing.
+
+Norbert Szetei reported this race in June, together with the one fixed
+in the previous patch [1]. Paolo Abeni suggested RCU instead of taking
+the transmit and receive locks in the stats path [2].
+
+Use RCU. PPPIOCSMAXCID still swaps the pointer under ppp_lock(), so
+the transmit and receive paths see no change. The old state is freed
+after an RCU grace period, once ppp_mutex has been released. The grace
+period also covers the receive error path. The stats ioctl reads the
+pointer under rcu_read_lock().
+
+Upstream commit 10ded160fdbb.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Reported-by: Norbert Szetei <norbert@doyensec.com>
+Link: https://lore.kernel.org/all/CF6F0CC7-C448-406B-8E24-2025AD585D18@doyensec.com/ [1]
+Link: https://lore.kernel.org/all/f81d25c6-4b14-4e48-a230-2d41a036a065@redhat.com/ [2]
+Suggested-by: Paolo Abeni <pabeni@redhat.com>
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Jiayi Zhang <zhangjiayi1014@gmail.com>
+Link: https://patch.msgid.link/20261217090528.3993062-4-zhangjiayi1014@gmail.com
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/drivers/net/ppp/ppp_generic.c
++++ b/drivers/net/ppp/ppp_generic.c
+@@ -721,7 +721,7 @@ static long ppp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ 	struct ppp_idle64 idle64;
+ 	struct npioctl npi;
+ 	int unit, cflags;
+-	struct slcompress *vj;
++	struct slcompress *vj, *old_vj = NULL;
+ 	void __user *argp = (void __user *)arg;
+ 	int __user *p = argp;
+ 
+@@ -900,9 +900,12 @@ static long ppp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ 			break;
+ 		}
+ 		ppp_lock(ppp);
+-		if (ppp->vj)
+-			slhc_free(ppp->vj);
+-		ppp->vj = vj;
++		old_vj = ppp->vj;
++		/* Ensure slhc_init() stores are visible before
++		 * publishing ppp->vj to RCU readers.
++		 */
++		smp_wmb();
++		WRITE_ONCE(ppp->vj, vj);
+ 		ppp_unlock(ppp);
+ 		err = 0;
+ 		break;
+@@ -970,6 +973,10 @@ static long ppp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ 
+ out:
+ 	mutex_unlock(&ppp_mutex);
++	if (old_vj) {
++		synchronize_rcu();
++		slhc_free(old_vj);
++	}
+ 
+ 	return err;
+ }
+@@ -3414,7 +3421,7 @@ static void
+ ppp_get_stats(struct ppp *ppp, struct ppp_stats *st)
+ {
+ 	struct net_device *dev = netdev_from_priv(ppp);
+-	struct slcompress *vj = ppp->vj;
++	struct slcompress *vj;
+ 	int cpu;
+ 
+ 	memset(st, 0, sizeof(*st));
+@@ -3434,16 +3441,20 @@ ppp_get_stats(struct ppp *ppp, struct ppp_stats *st)
+ 	}
+ 	st->p.ppp_ierrors = DEV_STATS_READ(dev, rx_errors);
+ 	st->p.ppp_oerrors = DEV_STATS_READ(dev, tx_errors);
+-	if (!vj)
+-		return;
+-	st->vj.vjs_packets = vj->sls_o_compressed + vj->sls_o_uncompressed;
+-	st->vj.vjs_compressed = vj->sls_o_compressed;
+-	st->vj.vjs_searches = vj->sls_o_searches;
+-	st->vj.vjs_misses = vj->sls_o_misses;
+-	st->vj.vjs_errorin = vj->sls_i_error;
+-	st->vj.vjs_tossed = vj->sls_i_tossed;
+-	st->vj.vjs_uncompressedin = vj->sls_i_uncompressed;
+-	st->vj.vjs_compressedin = vj->sls_i_compressed;
++	rcu_read_lock();
++	vj = READ_ONCE(ppp->vj);
++	if (vj) {
++		st->vj.vjs_packets = vj->sls_o_compressed +
++				     vj->sls_o_uncompressed;
++		st->vj.vjs_compressed = vj->sls_o_compressed;
++		st->vj.vjs_searches = vj->sls_o_searches;
++		st->vj.vjs_misses = vj->sls_o_misses;
++		st->vj.vjs_errorin = vj->sls_i_error;
++		st->vj.vjs_tossed = vj->sls_i_tossed;
++		st->vj.vjs_uncompressedin = vj->sls_i_uncompressed;
++		st->vj.vjs_compressedin = vj->sls_i_compressed;
++	}
++	rcu_read_unlock();
+ }
+ 
+ /*
