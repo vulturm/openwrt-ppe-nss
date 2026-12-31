@@ -1,0 +1,26 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 12:45:54 +0200
+Subject: [PATCH] RADIUS server: Fix error check for adding WLAN-Reason-Code
+
+radius_msg_add_attr_int32() returns 0 on failure, so the error case was
+never detected.
+
+Upstream commit d6f560a00e37.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/radius/radius_server.c
++++ b/src/radius/radius_server.c
+@@ -980,8 +980,9 @@ radius_server_encapsulate_eap(struct radius_server_data *data,
+ 	}
+ 
+ 	if (code == RADIUS_CODE_ACCESS_REJECT) {
+-		if (radius_msg_add_attr_int32(msg, RADIUS_ATTR_WLAN_REASON_CODE,
+-					      reason) < 0) {
++		if (!radius_msg_add_attr_int32(msg,
++					       RADIUS_ATTR_WLAN_REASON_CODE,
++					       reason)) {
+ 			RADIUS_DEBUG("Failed to add WLAN-Reason-Code attribute");
+ 			radius_msg_free(msg);
+ 			return NULL;

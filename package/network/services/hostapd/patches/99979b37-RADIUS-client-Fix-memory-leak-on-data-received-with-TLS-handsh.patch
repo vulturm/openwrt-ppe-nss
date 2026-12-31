@@ -1,0 +1,25 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 12:44:45 +0200
+Subject: [PATCH] RADIUS client: Fix memory leak on data received with TLS handshake
+
+tls_connection_handshake() returns a buffer if the server sends
+Application Data together with the last TLS handshake message. That
+buffer was not freed.
+
+Upstream commit 118c822be143.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/radius/radius_client.c
++++ b/src/radius/radius_client.c
+@@ -1242,6 +1242,9 @@ radius_client_process_tls_handshake(struct radius_client_data *radius,
+ 	appl = NULL;
+ 	out = tls_connection_handshake(radius->tls_ctx, conn, in, &appl);
+ 	wpabuf_free(in);
++	/* No request has been sent yet, so there cannot be any valid response
++	 * from the server. */
++	wpabuf_free(appl);
+ 	if (!out) {
+ 		wpa_printf(MSG_DEBUG,
+ 			   "RADIUS: Could not generate TLS handshake data");

@@ -1,0 +1,27 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Wed, 23 Dec 2026 18:00:10 +0200
+Subject: [PATCH] RADIUS server: Fix Access-Reject to an IPv6 client for invalid requests
+
+radius_server_reject() used sizeof(struct sockaddr) as the length of the
+destination address. That is sufficient for IPv4, but too short for
+struct sockaddr_in6, so sendto() failed and no Access-Reject was sent for
+an invalid request (e.g., one with an unknown User-Name) when the RADIUS
+server was configured to use IPv6. Use the real address length that was
+already available to the function.
+
+Upstream commit 522264499bee.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/radius/radius_server.c
++++ b/src/radius/radius_server.c
+@@ -1147,7 +1147,7 @@ static int radius_server_reject(struct radius_server_data *data,
+ 	client->counters.access_rejects++;
+ 	buf = radius_msg_get_buf(msg);
+ 	if (sendto(data->auth_sock, wpabuf_head(buf), wpabuf_len(buf), 0,
+-		   (struct sockaddr *) from, sizeof(*from)) < 0) {
++		   (struct sockaddr *) from, fromlen) < 0) {
+ 		wpa_printf(MSG_INFO, "sendto[RADIUS SRV]: %s", strerror(errno));
+ 		ret = -1;
+ 	}

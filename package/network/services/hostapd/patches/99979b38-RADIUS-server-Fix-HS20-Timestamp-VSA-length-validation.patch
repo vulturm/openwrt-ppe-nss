@@ -1,0 +1,26 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 12:45:54 +0200
+Subject: [PATCH] RADIUS server: Fix HS20-Timestamp VSA length validation
+
+The length of the full attribute was checked instead of the length of the
+timestamp subattribute. An authenticated RADIUS client could use a too
+short HS20-Timestamp at the end of an Access-Request message to make the
+server read up to four bytes beyond the end of the message.
+
+Upstream commit 49ae988deff3.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/radius/radius_server.c
++++ b/src/radius/radius_server.c
+@@ -1186,7 +1186,8 @@ static void radius_server_hs20_t_c_check(struct radius_session *sess,
+ 		if (pos + sublen > end)
+ 			continue; /* invalid WFA VSA */
+ 
+-		if (type == RADIUS_VENDOR_ATTR_WFA_HS20_TIMESTAMP && len >= 4) {
++		if (type == RADIUS_VENDOR_ATTR_WFA_HS20_TIMESTAMP &&
++		    sublen >= 4) {
+ 			timestamp = pos;
+ 			break;
+ 		}

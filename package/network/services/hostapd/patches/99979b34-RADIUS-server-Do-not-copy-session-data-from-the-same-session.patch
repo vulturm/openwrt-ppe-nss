@@ -1,0 +1,36 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Mon, 14 Dec 2026 12:38:38 +0200
+Subject: [PATCH] RADIUS server: Do not copy session data from the same session
+
+If a RADIUS request processing was waiting for pending EAP processing to
+complete and reprocessing of the request ended up continuing to require
+more EAP processing, updating the sess->last_from* variables tried to
+copy the data from the same session. That would result in a sequence
+that frees the data and copies that freed data to a newly allocated
+buffer. In addition, a memcpy() would be done with overlapping (same)
+buffer.
+
+Fix this by avoiding the copies in this special case where the data is
+from the same session.
+
+Upstream commit ad351ddd9870.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/radius/radius_server.c
++++ b/src/radius/radius_server.c
+@@ -1316,6 +1316,14 @@ static int radius_server_request(struct radius_server_data *data,
+ 	} else if (eap_sm_method_pending(sess->eap)) {
+ 		radius_msg_free(sess->last_msg);
+ 		sess->last_msg = msg;
++		if (force_sess == sess) {
++			/* This is the case where radius_server_eap_pending_cb()
++			 * request a message to be processed again. The from*
++			 * arguments are already from the sess, so do not try to
++			 * make a new copy of them since they point to the same
++			 * values. */
++			return -2;
++		}
+ 		sess->last_from_port = from_port;
+ 		os_free(sess->last_from_addr);
+ 		sess->last_from_addr = os_strdup(from_addr);

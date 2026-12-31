@@ -1,0 +1,72 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Tue, 15 Dec 2026 15:22:02 +0200
+Subject: [PATCH] RADIUS: Check for truncated control interface MIB output
+
+The loop of os_snprintf() calls did not check whether the written text
+was truncated. This could have resulted in writing beyond the output
+buffer if there is not enough room for the full hostapd MIB control
+interface command.
+
+Fix this by not advancing the output buffer position if output would be
+truncated.
+
+Upstream commit 8a33ddf5a0aa.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/radius/radius_client.c
++++ b/src/radius/radius_client.c
+@@ -2260,6 +2260,7 @@ static int radius_client_dump_auth_server(char *buf, size_t buflen,
+ 	int pending = 0;
+ 	struct radius_msg_list *msg;
+ 	char abuf[50];
++	int resu;
+ 
+ 	if (cli) {
+ 		for (msg = cli->msgs; msg; msg = msg->next) {
+@@ -2268,7 +2269,7 @@ static int radius_client_dump_auth_server(char *buf, size_t buflen,
+ 		}
+ 	}
+ 
+-	return os_snprintf(buf, buflen,
++	resu = os_snprintf(buf, buflen,
+ 			   "radiusAuthServerIndex=%d\n"
+ 			   "radiusAuthServerAddress=%s\n"
+ 			   "radiusAuthClientServerPortNumber=%d\n"
+@@ -2299,6 +2300,9 @@ static int radius_client_dump_auth_server(char *buf, size_t buflen,
+ 			   serv->timeouts,
+ 			   serv->unknown_types,
+ 			   serv->packets_dropped);
++	if (os_snprintf_error(buflen, resu))
++		return 0;
++	return resu;
+ }
+ 
+ 
+@@ -2309,6 +2313,7 @@ static int radius_client_dump_acct_server(char *buf, size_t buflen,
+ 	int pending = 0;
+ 	struct radius_msg_list *msg;
+ 	char abuf[50];
++	int resu;
+ 
+ 	if (cli) {
+ 		for (msg = cli->msgs; msg; msg = msg->next) {
+@@ -2318,7 +2323,7 @@ static int radius_client_dump_acct_server(char *buf, size_t buflen,
+ 		}
+ 	}
+ 
+-	return os_snprintf(buf, buflen,
++	resu = os_snprintf(buf, buflen,
+ 			   "radiusAccServerIndex=%d\n"
+ 			   "radiusAccServerAddress=%s\n"
+ 			   "radiusAccClientServerPortNumber=%d\n"
+@@ -2345,6 +2350,9 @@ static int radius_client_dump_acct_server(char *buf, size_t buflen,
+ 			   serv->timeouts,
+ 			   serv->unknown_types,
+ 			   serv->packets_dropped);
++	if (os_snprintf_error(buflen, resu))
++		return 0;
++	return resu;
+ }
+ 
+ 
