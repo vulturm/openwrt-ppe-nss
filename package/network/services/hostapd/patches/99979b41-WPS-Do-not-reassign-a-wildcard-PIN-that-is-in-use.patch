@@ -1,0 +1,46 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sun, 27 Dec 2026 20:41:49 +0200
+Subject: [PATCH] WPS: Do not reassign a wildcard PIN that is in use
+
+A wildcard PIN is assigned to the Enrollee that uses it by storing the
+UUID-E of that Enrollee. This was done even if the PIN was locked for use
+in an ongoing protocol run with another Enrollee. That resulted in the
+session that was using the PIN not being able to find it anymore at the
+end of the session and as such, the PIN was neither invalidated if it had
+been revealed to the peer nor unlocked for further use.
+
+Assign the PIN only after having checked that it is not locked.
+
+Upstream commit dd2f24b1e478.
+
+Fixes: 84751b98c151 ("WPS: Allow wildcard UUID PIN to be used twice")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/wps/wps_registrar.c
++++ b/src/wps/wps_registrar.c
+@@ -948,9 +948,8 @@ static const u8 * wps_registrar_get_pin(struct wps_registrar *reg,
+ 			if (pin->wildcard_uuid == 1 ||
+ 			    pin->wildcard_uuid == 2) {
+ 				wpa_printf(MSG_DEBUG, "WPS: Found a wildcard "
+-					   "PIN. Assigned it for this UUID-E");
++					   "PIN");
+ 				wildcard = 1;
+-				os_memcpy(pin->uuid, uuid, WPS_UUID_LEN);
+ 				found = pin;
+ 				break;
+ 			}
+@@ -971,8 +970,12 @@ static const u8 * wps_registrar_get_pin(struct wps_registrar *reg,
+ 	}
+ 	*pin_len = found->pin_len;
+ 	found->flags |= PIN_LOCKED;
+-	if (wildcard)
++	if (wildcard) {
++		wpa_printf(MSG_DEBUG,
++			   "WPS: Assigned the wildcard PIN for this UUID-E");
++		os_memcpy(found->uuid, uuid, WPS_UUID_LEN);
+ 		found->wildcard_uuid++;
++	}
+ 	return found->pin;
+ }
+ 

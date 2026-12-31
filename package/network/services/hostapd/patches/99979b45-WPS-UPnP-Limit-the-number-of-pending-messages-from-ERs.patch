@@ -1,0 +1,65 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sun, 27 Dec 2026 20:44:51 +0200
+Subject: [PATCH] WPS UPnP: Limit the number of pending messages from ERs
+
+There was no limit on how many PutWLANResponse messages were stored for
+a station that is in process of using WPS. Any device in the local
+network can send these, so drop the oldest messages if there are too many
+of them to avoid excessive memory use. In addition, do not add an entry
+without a message on a memory allocation failure since the message is
+used without checking.
+
+Upstream commit 8dd1b03e5077.
+
+Fixes: 915c1ba3c575 ("WPS UPnP: Added support for multiple external Registrars")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/wps_hostapd.c
++++ b/src/ap/wps_hostapd.c
+@@ -1729,6 +1729,9 @@ static int hostapd_wps_probe_req_rx(void *ctx, const u8 *addr, const u8 *da,
+ 
+ #ifdef CONFIG_WPS_UPNP
+ 
++/* Maximum number of pending messages from external Registrars */
++#define MAX_UPNP_PENDING_MSGS 20
++
+ static int hostapd_rx_req_put_wlan_response(
+ 	void *priv, enum upnp_wps_wlanevent_type ev_type,
+ 	const u8 *mac_addr, const struct wpabuf *msg,
+@@ -1736,7 +1739,8 @@ static int hostapd_rx_req_put_wlan_response(
+ {
+ 	struct hostapd_data *hapd = priv;
+ 	struct sta_info *sta;
+-	struct upnp_pending_message *p;
++	struct upnp_pending_message *p, **pos;
++	unsigned int count;
+ 
+ 	wpa_printf(MSG_DEBUG, "WPS UPnP: PutWLANResponse ev_type=%d mac_addr="
+ 		   MACSTR, ev_type, MAC2STR(mac_addr));
+@@ -1790,10 +1794,25 @@ static int hostapd_rx_req_put_wlan_response(
+ 		return -1;
+ 	os_memcpy(p->addr, sta->addr, ETH_ALEN);
+ 	p->msg = wpabuf_dup(msg);
++	if (!p->msg) {
++		os_free(p);
++		return -1;
++	}
+ 	p->type = msg_type;
+ 	p->next = hapd->wps->upnp_msgs;
+ 	hapd->wps->upnp_msgs = p;
+ 
++	/* Drop the oldest messages if there are too many pending ones */
++	for (count = 0, pos = &p->next; *pos; pos = &(*pos)->next) {
++		if (++count >= MAX_UPNP_PENDING_MSGS) {
++			wpa_printf(MSG_DEBUG,
++				   "WPS UPnP: Drop oldest pending messages");
++			wps_free_pending_msgs(*pos);
++			*pos = NULL;
++			break;
++		}
++	}
++
+ 	return eapol_auth_eap_pending_cb(sta->eapol_sm, sta->eapol_sm->eap);
+ }
+ 

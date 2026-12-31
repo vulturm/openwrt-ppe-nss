@@ -1,0 +1,35 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sun, 27 Dec 2026 20:45:53 +0200
+Subject: [PATCH] WPS: Do not use uninitialized op_code when there is no message
+
+wps_get_msg() does not set the Op-Code if there is no message to be sent
+in the current state, so check that there is a message before looking at
+the Op-Code.
+
+Upstream commit cd718a6f8d65.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/wps/wps_enrollee.c
++++ b/src/wps/wps_enrollee.c
+@@ -510,7 +510,7 @@ struct wpabuf * wps_enrollee_get_msg(struct wps_data *wps,
+ 		break;
+ 	}
+ 
+-	if (*op_code == WSC_MSG && msg) {
++	if (msg && *op_code == WSC_MSG) {
+ 		/* Save a copy of the last message for Authenticator derivation
+ 		 */
+ 		wpabuf_free(wps->last_msg);
+--- a/src/wps/wps_registrar.c
++++ b/src/wps/wps_registrar.c
+@@ -2253,7 +2253,7 @@ struct wpabuf * wps_registrar_get_msg(struct wps_data *wps,
+ 		break;
+ 	}
+ 
+-	if (*op_code == WSC_MSG && msg) {
++	if (msg && *op_code == WSC_MSG) {
+ 		/* Save a copy of the last message for Authenticator derivation
+ 		 */
+ 		wpabuf_free(wps->last_msg);

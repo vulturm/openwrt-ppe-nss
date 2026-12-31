@@ -1,0 +1,32 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sun, 27 Dec 2026 20:46:13 +0200
+Subject: [PATCH] WPS: Fix a memory leak when SSID is specified for provisioning
+
+wpas_wps_add_network() can set the SSID based on scan results if the
+BSSID is known. That value was not freed when it was replaced with the
+SSID from NFC connection handover.
+
+Upstream commit f90388a4a550.
+
+Fixes: 57630e658bd1 ("WPS: Preparations for allowing SSID filtering for provisioning step")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/wpa_supplicant/wps_supplicant.c
++++ b/wpa_supplicant/wps_supplicant.c
+@@ -1287,11 +1287,11 @@ static int wpas_wps_start_dev_pw(struct wpa_supplicant *wpa_s,
+ 	if (!p2p_group)
+ 		ssid->pbss = 2;
+ 	if (ssid_val) {
+-		ssid->ssid = os_malloc(ssid_len);
+-		if (ssid->ssid) {
+-			os_memcpy(ssid->ssid, ssid_val, ssid_len);
++		os_free(ssid->ssid);
++		ssid->ssid_len = 0;
++		ssid->ssid = os_memdup(ssid_val, ssid_len);
++		if (ssid->ssid)
+ 			ssid->ssid_len = ssid_len;
+-		}
+ 	}
+ 	if (peer_pubkey_hash) {
+ 		os_memcpy(hash, " pkhash=", 8);

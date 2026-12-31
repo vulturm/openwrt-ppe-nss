@@ -1,0 +1,40 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sun, 27 Dec 2026 20:43:23 +0200
+Subject: [PATCH] EAP-WSC server: Reject the method if WPS is not enabled
+
+The case of the local end being the Registrar was verifying that WPS has
+been enabled, but the case of the peer using the Registrar identity
+continued to wps_init() that dereferences the WPS context. The EAP user
+database can be configured to allow the WSC method even if WPS is
+disabled, so check for this before either case.
+
+Upstream commit 318d537d585b.
+Adapted to the code of this tree.
+
+Fixes: ad08c3633cc2 ("Added preliminary Wi-Fi Protected Setup (WPS) implementation")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_server/eap_server_wsc.c
++++ b/src/eap_server/eap_server_wsc.c
+@@ -96,6 +96,11 @@ static void * eap_wsc_init(struct eap_sm *sm)
+ 		return NULL;
+ 	}
+ 
++	if (!sm->wps) {
++		wpa_printf(MSG_INFO, "EAP-WSC: WPS not enabled");
++		return NULL;
++	}
++
+ 	data = os_zalloc(sizeof(*data));
+ 	if (data == NULL)
+ 		return NULL;
+@@ -106,7 +111,7 @@ static void * eap_wsc_init(struct eap_sm *sm)
+ 	cfg.wps = sm->wps;
+ 	cfg.registrar = registrar;
+ 	if (registrar) {
+-		if (!cfg.wps || !cfg.wps->registrar) {
++		if (!cfg.wps->registrar) {
+ 			wpa_printf(MSG_INFO, "EAP-WSC: WPS Registrar not "
+ 				   "initialized");
+ 			os_free(data);

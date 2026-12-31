@@ -1,0 +1,30 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sun, 27 Dec 2026 20:46:13 +0200
+Subject: [PATCH] WPS: Fix double free on vendor extension allocation failure
+
+The entries that were freed on the error path were not cleared and as
+such, these were freed again when freeing the WPS context. This is not
+currently reachable since there is no configuration parameter for setting
+the vendor extensions for the AP, but fix the error path to avoid issues
+if one is added.
+
+Upstream commit 25436f0d9dea.
+
+Fixes: 20ff2642e192 ("WPS: Clear WPS data on init failure")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/wps_hostapd.c
++++ b/src/ap/wps_hostapd.c
+@@ -1075,8 +1075,10 @@ static int hostapd_wps_set_vendor_ext(struct hostapd_data *hapd,
+ 		wps->dev.vendor_ext[i] =
+ 			wpabuf_dup(hapd->conf->wps_vendor_ext[i]);
+ 		if (wps->dev.vendor_ext[i] == NULL) {
+-			while (--i >= 0)
++			while (--i >= 0) {
+ 				wpabuf_free(wps->dev.vendor_ext[i]);
++				wps->dev.vendor_ext[i] = NULL;
++			}
+ 			return -1;
+ 		}
+ 	}

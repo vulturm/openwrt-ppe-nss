@@ -1,0 +1,35 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Wed, 30 Dec 2026 02:43:45 +0200
+Subject: [PATCH] WPS: Do not write Network Key for Enterprise into hostapd.conf
+
+The Network Key in a credential is validated only for the
+WPA/WPA2-Personal authentication types, but it was written into the
+configuration file also when only an Enterprise type was indicated. That
+allowed an External Registrar that knows the AP PIN to add arbitrary
+lines into the configuration file by including newline characters in the
+Network Key. The key is not used with the Enterprise types, so do not
+write it into the file.
+
+Upstream commit 9b827c4e72be.
+
+Fixes: ad08c3633cc2 ("Added preliminary Wi-Fi Protected Setup (WPS) implementation")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/wps_hostapd.c
++++ b/src/ap/wps_hostapd.c
+@@ -666,7 +666,13 @@ static int hapd_wps_cred_cb(struct hostapd_data *hapd, void *ctx)
+ #endif /* CONFIG_NO_TKIP */
+ 		fprintf(nconf, "\n");
+ 
+-		if (cred->key_len >= 8 && cred->key_len < 64) {
++		if (!(cred->auth_type & (WPS_AUTH_WPA2PSK | WPS_AUTH_WPAPSK))) {
++			/* The Network Key has been validated only for the
++			 * personal types and is not used with the enterprise
++			 * types, so do not write it into the file. */
++			wpa_printf(MSG_DEBUG,
++				   "WPS: Ignore Network Key for WPA/WPA2-Enterprise");
++		} else if (cred->key_len >= 8 && cred->key_len < 64) {
+ 			fprintf(nconf, "wpa_passphrase=");
+ 			for (i = 0; i < cred->key_len; i++)
+ 				fputc(cred->key[i], nconf);

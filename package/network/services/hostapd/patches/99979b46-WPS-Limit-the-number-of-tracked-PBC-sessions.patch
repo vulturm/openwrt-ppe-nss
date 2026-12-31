@@ -1,0 +1,79 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sun, 27 Dec 2026 20:44:51 +0200
+Subject: [PATCH] WPS: Limit the number of tracked PBC sessions
+
+Each Probe Request frame that indicated active PBC mode with a new
+combination of source address and UUID-E added an entry that was kept for
+two minutes. This allowed a device sending such frames with random
+addresses to use an excessive amount of memory and processing time on the
+AP. Set a limit on the number of entries. This is done in a manner that
+does not allow the PBC session overlap detection to be circumvented.
+
+Upstream commit 9c79f2b21232.
+
+Fixes: ad08c3633cc2 ("Added preliminary Wi-Fi Protected Setup (WPS) implementation")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/wps/wps_registrar.c
++++ b/src/wps/wps_registrar.c
+@@ -112,6 +112,8 @@ static void wps_free_pins(struct dl_list *pins)
+ }
+ 
+ 
++#define WPS_MAX_PBC_SESSIONS 100
++
+ struct wps_pbc_session {
+ 	struct wps_pbc_session *next;
+ 	u8 addr[ETH_ALEN];
+@@ -355,6 +357,41 @@ int wps_device_store(struct wps_registrar *reg,
+ }
+ 
+ 
++static void wps_registrar_limit_pbc_sessions(struct wps_registrar *reg)
++{
++	struct wps_pbc_session *pbc, *pbc2, **pos, **remove = NULL;
++	unsigned int count = 0;
++
++	for (pos = &reg->pbc_sessions; *pos; pos = &(*pos)->next) {
++		count++;
++		remove = pos;
++	}
++	if (count <= WPS_MAX_PBC_SESSIONS)
++		return;
++
++	/*
++	 * Remove an entry for an Enrollee that has multiple entries, if there
++	 * is one, to avoid being able to hide session overlap by filling the
++	 * list with a single UUID-E. If there is no such Enrollee, remove the
++	 * oldest entry since the remaining ones result in overlap.
++	 */
++	for (pbc = reg->pbc_sessions; pbc; pbc = pbc->next) {
++		for (pos = &pbc->next; *pos; pos = &(*pos)->next) {
++			if (os_memcmp(pbc->uuid_e, (*pos)->uuid_e,
++				      WPS_UUID_LEN) == 0) {
++				remove = pos;
++				goto found;
++			}
++		}
++	}
++
++found:
++	pbc2 = *remove;
++	*remove = pbc2->next;
++	os_free(pbc2);
++}
++
++
+ static void wps_registrar_add_pbc_session(struct wps_registrar *reg,
+ 					  const u8 *addr, const u8 *uuid_e)
+ {
+@@ -404,6 +441,8 @@ static void wps_registrar_add_pbc_session(struct wps_registrar *reg,
+ 		prev = pbc;
+ 		pbc = pbc->next;
+ 	}
++
++	wps_registrar_limit_pbc_sessions(reg);
+ }
+ 
+ 

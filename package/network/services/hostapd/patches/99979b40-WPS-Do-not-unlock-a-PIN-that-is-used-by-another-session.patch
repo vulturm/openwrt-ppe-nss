@@ -1,0 +1,59 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sun, 27 Dec 2026 20:41:49 +0200
+Subject: [PATCH] WPS: Do not unlock a PIN that is used by another session
+
+The Registrar allows only one ongoing protocol run to use a PIN at
+a time to avoid attacks that would otherwise be able to avoid the PIN
+invalidation on a failure by using it in number of concurrent sessions.
+However, the lock was removed at the end of any session that used the
+same UUID-E regardless of whether that session was the one that had
+locked the PIN. Consequently, that protection could be avoided by
+starting and terminating an additional session that fails to get the PIN.
+
+Unlock the PIN only at the end of the session that locked it.
+
+Upstream commit 8a1b7280f8db.
+
+Fixes: ad08c3633cc2 ("Added preliminary Wi-Fi Protected Setup (WPS) implementation")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/wps/wps.c
++++ b/src/wps/wps.c
+@@ -170,8 +170,9 @@ void wps_deinit(struct wps_data *data)
+ 		if (data->registrar)
+ 			wps_registrar_invalidate_pin(data->wps->registrar,
+ 						     data->uuid_e);
+-	} else if (data->registrar)
++	} else if (data->registrar && data->pin_locked) {
+ 		wps_registrar_unlock_pin(data->wps->registrar, data->uuid_e);
++	}
+ 
+ 	wpabuf_clear_free(data->dh_privkey);
+ 	wpabuf_free(data->dh_pubkey_e);
+--- a/src/wps/wps_i.h
++++ b/src/wps/wps_i.h
+@@ -97,6 +97,12 @@ struct wps_data {
+ 	size_t new_psk_len;
+ 
+ 	int wps_pin_revealed;
++
++	/**
++	 * pin_locked - Whether this session locked a PIN in the Registrar
++	 */
++	bool pin_locked;
++
+ 	struct wps_credential cred;
+ 
+ 	struct wps_device_data peer_dev;
+--- a/src/wps/wps_registrar.c
++++ b/src/wps/wps_registrar.c
+@@ -1414,6 +1414,8 @@ static int wps_get_dev_password(struct wps_data *wps)
+ 	} else {
+ 		pin = wps_registrar_get_pin(wps->wps->registrar, wps->uuid_e,
+ 					    &pin_len);
++		if (pin)
++			wps->pin_locked = true;
+ 		if (pin && wps->dev_pw_id >= 0x10) {
+ 			wpa_printf(MSG_DEBUG, "WPS: No match for OOB Device "
+ 				   "Password ID, but PIN found");

@@ -1,0 +1,64 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sun, 27 Dec 2026 20:46:13 +0200
+Subject: [PATCH] WPS: Clear session keys and fix memory leaks in wps_init() failures
+
+struct wps_data includes the keys derived for the protocol run and the
+received credential, so clear it explicitly from memory when the session
+is terminated. In addition, use the same function to free all the
+allocated data if wps_init() fails since the Device Password and
+alternative Device Password were not freed in all these cases.
+
+Upstream commit 669905e0d966.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/wps/wps.c
++++ b/src/wps/wps.c
+@@ -53,7 +53,7 @@ struct wps_data * wps_init(const struct wps_config *cfg)
+ 		data->dev_pw_id = cfg->dev_pw_id;
+ 		data->dev_password = os_memdup(cfg->pin, cfg->pin_len);
+ 		if (data->dev_password == NULL) {
+-			os_free(data);
++			wps_deinit(data);
+ 			return NULL;
+ 		}
+ 		data->dev_password_len = cfg->pin_len;
+@@ -77,7 +77,7 @@ struct wps_data * wps_init(const struct wps_config *cfg)
+ 			os_memdup(wpabuf_head(cfg->wps->ap_nfc_dev_pw),
+ 				  wpabuf_len(cfg->wps->ap_nfc_dev_pw));
+ 		if (data->dev_password == NULL) {
+-			os_free(data);
++			wps_deinit(data);
+ 			return NULL;
+ 		}
+ 		data->dev_password_len = wpabuf_len(cfg->wps->ap_nfc_dev_pw);
+@@ -93,7 +93,7 @@ struct wps_data * wps_init(const struct wps_config *cfg)
+ 		bin_clear_free(data->dev_password, data->dev_password_len);
+ 		data->dev_password = (u8 *) os_strdup("00000000");
+ 		if (data->dev_password == NULL) {
+-			os_free(data);
++			wps_deinit(data);
+ 			return NULL;
+ 		}
+ 		data->dev_password_len = 8;
+@@ -124,9 +124,7 @@ struct wps_data * wps_init(const struct wps_config *cfg)
+ 			os_memdup(cfg->new_ap_settings,
+ 				  sizeof(*data->new_ap_settings));
+ 		if (data->new_ap_settings == NULL) {
+-			bin_clear_free(data->dev_password,
+-				       data->dev_password_len);
+-			os_free(data);
++			wps_deinit(data);
+ 			return NULL;
+ 		}
+ 	}
+@@ -185,7 +183,7 @@ void wps_deinit(struct wps_data *data)
+ 	bin_clear_free(data->new_ap_settings, sizeof(*data->new_ap_settings));
+ 	wpabuf_free(data->m8_encr_extra);
+ 	dh5_free(data->dh_ctx);
+-	os_free(data);
++	bin_clear_free(data, sizeof(*data));
+ }
+ 
+ 
