@@ -1,0 +1,32 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Wed, 30 Dec 2026 02:44:17 +0200
+Subject: [PATCH] EAP-SIM/AKA server: Clear old permanent identity for new authentication
+
+The permanent identity that was stored when the fast re-authentication
+limit was reached was never cleared. The following authentications with
+the same EAP state machine used it instead of the identity from the
+peer. This prevented fast re-authentication and could have resulted in
+use of an incorrect identity if the peer changed its identity.
+
+Clear the stored identity when starting a new authentication. This cannot
+be done in the EAP method init() handlers since init() is called again
+for the same authentication once a pending AKA database query has
+completed and the stored identity is still needed at that point.
+
+Upstream commit cf8ffb9a3.
+
+Fixes: c6268e103f99 ("EAP-SIM/AKA server: Allow method specific identity exchange to be skipped")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_server/eap_server.c
++++ b/src/eap_server/eap_server.c
+@@ -255,6 +255,8 @@ SM_STATE(EAP, INITIALIZE)
+ 	}
+ 	sm->m = NULL;
+ 	sm->user_eap_method_index = 0;
++	/* Do not use the identity from a previous authentication */
++	sm->sim_aka_permanent[0] = '\0';
+ 
+ 	if (sm->cfg->backend_auth) {
+ 		sm->currentMethod = EAP_TYPE_NONE;

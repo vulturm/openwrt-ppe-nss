@@ -1,0 +1,61 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:16:48 +0200
+Subject: [PATCH] EAP-pwd server: Fix memory leaks with invalid fragments
+
+If the peer replied to the Commit request with an invalid fragment (e.g.,
+too short or too long Total-Length field or no data in the first
+fragment), the response was ignored and the server built a new Commit
+request. That leaked the previously allocated private value, scalar, and
+element. An unauthenticated peer could have repeated this to make the
+server use more memory. Terminate the exchange if such an invalid message
+is received.
+
+Upstream commit 3ca08a590.
+
+Fixes: 5ea93947ca67 ("EAP-pwd: Add support for fragmentation")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_server/eap_server_pwd.c
++++ b/src/eap_server/eap_server_pwd.c
+@@ -905,22 +905,27 @@ static void eap_pwd_process(struct eap_sm *sm, void *priv,
+ 		if (len < 2) {
+ 			wpa_printf(MSG_DEBUG,
+ 				   "EAP-pwd: Frame too short to contain Total-Length field");
++			eap_pwd_state(data, FAILURE);
+ 			return;
+ 		}
+ 		tot_len = WPA_GET_BE16(pos);
+ 		wpa_printf(MSG_DEBUG, "EAP-pwd: Incoming fragments, total "
+ 			   "length = %d", tot_len);
+-		if (tot_len > 15000)
++		if (tot_len > 15000) {
++			eap_pwd_state(data, FAILURE);
+ 			return;
++		}
+ 		if (data->inbuf) {
+ 			wpa_printf(MSG_DEBUG,
+ 				   "EAP-pwd: Unexpected new fragment start when previous fragment is still in use");
++			eap_pwd_state(data, FAILURE);
+ 			return;
+ 		}
+ 		data->inbuf = wpabuf_alloc(tot_len);
+ 		if (data->inbuf == NULL) {
+ 			wpa_printf(MSG_INFO, "EAP-pwd: Out of memory to "
+ 				   "buffer fragments!");
++			eap_pwd_state(data, FAILURE);
+ 			return;
+ 		}
+ 		data->in_frag_pos = 0;
+@@ -930,6 +935,11 @@ static void eap_pwd_process(struct eap_sm *sm, void *priv,
+ 	/*
+ 	 * the first and all intermediate fragments have the M bit set
+ 	 */
++	if (EAP_PWD_GET_MORE_BIT(lm_exch) && len == 0) {
++		wpa_printf(MSG_DEBUG, "EAP-pwd: Empty fragment");
++		eap_pwd_state(data, FAILURE);
++		return;
++	}
+ 	if (EAP_PWD_GET_MORE_BIT(lm_exch) || data->in_frag_pos) {
+ 		if (!data->inbuf) {
+ 			wpa_printf(MSG_DEBUG,

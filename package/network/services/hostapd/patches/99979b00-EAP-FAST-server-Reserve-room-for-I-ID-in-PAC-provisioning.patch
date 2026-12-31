@@ -1,0 +1,27 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Wed, 30 Dec 2026 02:43:45 +0200
+Subject: [PATCH] EAP-FAST server: Reserve room for I-ID in PAC provisioning
+
+The I-ID attribute was added into PAC-Info without including its length
+in the calculated buffer size. A long identity could result in the
+buffer being too short and the process being terminated in wpabuf
+overflow handling when provisioning a PAC. Reserve room for the
+attribute.
+
+Upstream commit 35fdd1b63.
+
+Fixes: 8cbd92ee2911 ("EAP-FAST server: Add I-ID into PAC-Info")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_server/eap_server_fast.c
++++ b/src/eap_server/eap_server_fast.c
+@@ -743,6 +743,8 @@ static struct wpabuf * eap_fast_build_pac(struct eap_sm *sm,
+ 		sizeof(struct pac_tlv_hdr) + EAP_FAST_PAC_KEY_LEN +
+ 		sizeof(struct pac_tlv_hdr) + pac_len +
+ 		data->srv_id_len + srv_id_info_len + 100 + sizeof(*result);
++	if (sm->identity)
++		buf_len += sizeof(struct pac_tlv_hdr) + sm->identity_len;
+ 	buf = wpabuf_alloc(buf_len);
+ 	if (buf == NULL) {
+ 		os_free(pac_opaque);

@@ -1,0 +1,32 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:15:07 +0200
+Subject: [PATCH] EAP-TTLS server: Do not allow peer to skip required TNC
+
+If the peer sent a NAK for EAP-TNC after a successful user
+authentication, the server moved to the next EAP method configured for
+the user. Successful completion of that resulted in the authentication
+being accepted without TNC even though tnc=1 requires it. Reject the
+authentication if EAP-TNC is NAK'ed, similarly to the EAP-FAST, EAP-PEAP,
+and EAP-TEAP servers.
+
+Upstream commit c71457270.
+
+Fixes: c80a74d70c9a ("TNC: Integrated TNC support into EAP-TTLS server")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_server/eap_server_ttls.c
++++ b/src/eap_server/eap_server_ttls.c
+@@ -892,6 +892,12 @@ static void eap_ttls_process_phase2_eap_response(struct eap_sm *sm,
+ 		left = in_len - sizeof(*hdr);
+ 		wpa_hexdump(MSG_DEBUG, "EAP-TTLS/EAP: Phase2 type Nak'ed; "
+ 			    "allowed types", pos + 1, left - 1);
++		if (data->tnc_started) {
++			wpa_printf(MSG_DEBUG,
++				   "EAP-TTLS: Peer Nak'ed required TNC negotiation");
++			eap_ttls_state(data, FAILURE);
++			return;
++		}
+ 		eap_sm_process_nak(sm, pos + 1, left - 1);
+ 		if (sm->user && sm->user_eap_method_index < EAP_MAX_METHODS &&
+ 		    sm->user->methods[sm->user_eap_method_index].method !=

@@ -1,0 +1,60 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:15:07 +0200
+Subject: [PATCH] EAP-TLS server: Fix protected success indication within a tunnel
+
+The decision on whether to send the protected success indication (RFC
+9190) was based on the EAP method that is used in Phase 1. When EAP-TLS
+with TLS 1.3 was used as an inner method, the indication was not sent
+(or was sent only if the inner session was resumed) and the peer could
+not complete the inner authentication. Use the EAP method that owns the
+TLS connection instead. This makes the server send the indication also
+for the vendor specific UNAUTH-TLS method since the peer implementation is
+shared with EAP-TLS and expects to receive it.
+
+Upstream commit 992285de9.
+
+Fixes: 0dee287c84e5 ("EAP server: Extend EAP-TLS Commitment Message use to PEAP and EAP-TTLS")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_server/eap_server_tls_common.c
++++ b/src/eap_server/eap_server_tls_common.c
+@@ -52,6 +52,7 @@ int eap_server_tls_ssl_init(struct eap_sm *sm, struct eap_ssl_data *data,
+ 
+ 	data->eap = sm;
+ 	data->phase2 = sm->init_phase2;
++	data->eap_type = eap_type;
+ 
+ 	data->conn = tls_connection_init(sm->cfg->ssl_ctx);
+ 	if (data->conn == NULL) {
+@@ -382,7 +383,7 @@ int eap_server_tls_phase1(struct eap_sm *sm, struct eap_ssl_data *data)
+ 	    tls_connection_established(sm->cfg->ssl_ctx, data->conn)) {
+ 		struct wpabuf *plain, *encr;
+ 
+-		switch (sm->currentMethod) {
++		switch (data->eap_type) {
+ 		case EAP_TYPE_PEAP:
+ 			break;
+ 		default:
+@@ -391,6 +392,7 @@ int eap_server_tls_phase1(struct eap_sm *sm, struct eap_ssl_data *data)
+ 				break;
+ 			/* fallthrough */
+ 		case EAP_TYPE_TLS:
++		case EAP_UNAUTH_TLS_TYPE:
+ #ifdef CONFIG_TESTING_OPTIONS
+ 			if (data->skip_prot_success) {
+ 				wpa_printf(MSG_INFO,
+--- a/src/eap_server/eap_tls_common.h
++++ b/src/eap_server/eap_tls_common.h
+@@ -43,6 +43,11 @@ struct eap_ssl_data {
+ 	 */
+ 	int phase2;
+ 
++	/**
++	 * eap_type - EAP method using this TLS connection
++	 */
++	int eap_type;
++
+ 	/**
+ 	 * eap - EAP state machine allocated with eap_server_sm_init()
+ 	 */

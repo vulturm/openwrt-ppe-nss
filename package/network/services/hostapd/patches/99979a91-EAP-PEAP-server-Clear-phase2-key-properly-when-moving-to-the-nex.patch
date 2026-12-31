@@ -1,0 +1,38 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:12:46 +0200
+Subject: [PATCH] EAP-PEAP server: Clear phase2_key properly when moving to the next method
+
+The freed phase2_key pointer was left in place if the following inner
+method did not have a getKey() handler (e.g., EAP-GTC after EAP-MSCHAPv2
+or EAP-TNC), which resulted in use of freed memory in the cryptobinding
+derivation and in the memory getting freed again. Clear the pointer and
+length. In addition, clear the key from memory before freeing it.
+
+Upstream commit 6afb598f1.
+
+Fixes: e1a69a0b10b4 ("EAP-PEAP: Added preliminary code for PEAPv0 and PEAPv2 cryptobinding")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_server/eap_server_peap.c
++++ b/src/eap_server/eap_server_peap.c
+@@ -216,7 +216,7 @@ static void eap_peap_reset(struct eap_sm *sm, void *priv)
+ 		data->phase2_method->reset(sm, data->phase2_priv);
+ 	eap_server_tls_ssl_deinit(sm, &data->ssl);
+ 	wpabuf_free(data->pending_phase2_resp);
+-	os_free(data->phase2_key);
++	bin_clear_free(data->phase2_key, data->phase2_key_len);
+ 	wpabuf_free(data->soh_response);
+ 	bin_clear_free(data, sizeof(*data));
+ }
+@@ -1054,7 +1054,9 @@ static void eap_peap_process_phase2_response(struct eap_sm *sm,
+ 		return;
+ 	}
+ 
+-	os_free(data->phase2_key);
++	bin_clear_free(data->phase2_key, data->phase2_key_len);
++	data->phase2_key = NULL;
++	data->phase2_key_len = 0;
+ 	if (data->phase2_method->getKey) {
+ 		data->phase2_key = data->phase2_method->getKey(
+ 			sm, data->phase2_priv, &data->phase2_key_len);

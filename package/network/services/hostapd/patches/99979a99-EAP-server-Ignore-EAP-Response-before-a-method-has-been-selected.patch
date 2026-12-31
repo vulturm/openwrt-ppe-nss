@@ -1,0 +1,38 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Wed, 30 Dec 2026 02:43:45 +0200
+Subject: [PATCH] EAP server: Ignore EAP-Response before a method has been selected
+
+When EAP-Initiate/Re-auth-Start is sent (erp_send_reauth_start=1), the
+state machine waits for a response without any EAP method having been
+selected. An EAP-Response with Type 0 matched the initial currentMethod
+value (EAP_TYPE_NONE) in that state and resulted in INTEGRITY_CHECK
+dereferencing a NULL sm->m. This could be triggered by an
+unauthenticated station.
+
+Ignore the unexpected response if there is no selected method.
+
+Upstream commit 547a83116.
+
+Fixes: 2a5156a66c27 ("ERP: Add optional EAP-Initiate/Re-auth-Start transmission")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_server/eap_server.c
++++ b/src/eap_server/eap_server.c
+@@ -386,6 +386,16 @@ SM_STATE(EAP, INTEGRITY_CHECK)
+ 		return;
+ 	}
+ 
++	if (!sm->m) {
++		/* EAP-Initiate/Re-auth-Start has been sent, but no EAP method
++		 * has been selected yet. An EAP-Response with Type 0 matches
++		 * currentMethod (EAP_TYPE_NONE) in this state. */
++		wpa_printf(MSG_DEBUG,
++			   "EAP: Ignore EAP-Response without a selected method");
++		sm->ignore = true;
++		return;
++	}
++
+ 	if (sm->m->check) {
+ 		sm->ignore = sm->m->check(sm, sm->eap_method_priv,
+ 					  sm->eap_if.eapRespData);

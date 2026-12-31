@@ -1,0 +1,60 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:15:57 +0200
+Subject: [PATCH] EAP-TEAP server: Do not allow user authentication to be skipped
+
+When both user and machine identities are required (eap_teap_id=5), the
+requested identity type was toggled each time a request was built and the
+authentication was considered complete once the machine credential had been
+authenticated. If the peer did not provide the requested authentication
+response (e.g., sent an empty message or some other TLV), the server sent
+a new request, but now for the machine identity. This allowed the peer to
+be authorized with only the machine credential.
+
+Track whether the user credential has been authenticated and move to
+requesting the machine credential only after that.
+
+Upstream commit 33a432676.
+
+Fixes: 93cd29d2b8b8 ("EAP-TEAP server: Add support for requiring user and machine credentials")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_server/eap_server_teap.c
++++ b/src/eap_server/eap_server_teap.c
+@@ -62,6 +62,8 @@ struct eap_teap_data {
+ 
+ 	enum teap_error_codes error_code;
+ 	enum teap_identity_types cur_id_type;
++	bool user_auth_done; /* user credential has been authenticated when both
++			      * user and machine credentials are required */
+ 
+ 	bool check_crypto_binding;
+ };
+@@ -357,7 +359,7 @@ static struct wpabuf * eap_teap_build_phase2_req(struct eap_sm *sm,
+ 			id_tlv = eap_teap_tlv_identity_type(data->cur_id_type);
+ 			break;
+ 		case EAP_TEAP_ID_REQUIRE_USER_AND_MACHINE:
+-			if (data->cur_id_type == TEAP_IDENTITY_TYPE_USER)
++			if (data->user_auth_done)
+ 				data->cur_id_type = TEAP_IDENTITY_TYPE_MACHINE;
+ 			else
+ 				data->cur_id_type = TEAP_IDENTITY_TYPE_USER;
+@@ -821,6 +823,9 @@ static void eap_teap_process_phase2_response(struct eap_sm *sm,
+ 		     EAP_TEAP_ID_REQUIRE_USER_AND_MACHINE ||
+ 		     data->cur_id_type == TEAP_IDENTITY_TYPE_MACHINE))
+ 			data->inner_eap_not_done = 0;
++		if (data->state == PHASE2_METHOD &&
++		    data->cur_id_type == TEAP_IDENTITY_TYPE_USER)
++			data->user_auth_done = true;
+ 		eap_teap_state(data, CRYPTO_BINDING);
+ 		data->eap_seq++;
+ 		next_vendor = EAP_VENDOR_IETF;
+@@ -984,6 +989,8 @@ static void eap_teap_process_basic_auth_resp(struct eap_sm *sm,
+ 	if (sm->cfg->eap_teap_id != EAP_TEAP_ID_REQUIRE_USER_AND_MACHINE ||
+ 	    data->cur_id_type == TEAP_IDENTITY_TYPE_MACHINE)
+ 		data->basic_auth_not_done = 0;
++	if (data->cur_id_type == TEAP_IDENTITY_TYPE_USER)
++		data->user_auth_done = true;
+ 	eap_teap_state(data, CRYPTO_BINDING);
+ 	eap_teap_update_icmk(sm, data);
+ }
