@@ -1,0 +1,23 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:47:54 +0200
+Subject: [PATCH] WNM: Fix memory leak on WNM Sleep Mode Request error path
+
+The OCI element was not freed if allocation of the buffer for the frame
+failed.
+
+Upstream commit 1a4d6db11.
+
+Fixes: fa979812654b ("OCV: Include and verify OCI in WNM-Sleep Exit frames")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/wpa_supplicant/wnm_sta.c
++++ b/wpa_supplicant/wnm_sta.c
+@@ -202,6 +202,7 @@ int ieee802_11_send_wnmsleep_req(struct wpa_supplicant *wpa_s,
+ 			   "WNM-Sleep Request action frame");
+ 		os_free(wnmsleep_ie);
+ 		os_free(wnmtfs_ie);
++		os_free(oci_ie);
+ 		return -1;
+ 	}
+ 

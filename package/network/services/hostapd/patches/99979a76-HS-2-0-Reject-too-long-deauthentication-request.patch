@@ -1,0 +1,30 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:47:20 +0200
+Subject: [PATCH] HS 2.0: Reject too long deauthentication request
+
+A too long URL in the HS20_DEAUTH_REQ command resulted in the length
+fields of the WNM-Notification subelement being truncated and an invalid
+frame being sent. Reject the operation similarly to the Terms and
+Conditions acceptance case.
+
+Upstream commit 28f7f5483.
+
+Fixes: 8e1146d9da2c ("HS 2.0R2 AP: Add support for deauthentication request")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/hs20.c
++++ b/src/ap/hs20.c
+@@ -54,6 +54,12 @@ int hs20_send_wnm_notification_deauth_req(struct hostapd_data *hapd,
+ 	/* TODO: should refuse to send notification if the STA is not associated
+ 	 * or if the STA did not indicate support for WNM-Notification */
+ 
++	if (4 + wpabuf_len(payload) > 255) {
++		wpa_printf(MSG_INFO,
++			   "HS 2.0: Too long deauthentication request for WNM-Notification");
++		return -1;
++	}
++
+ 	buf = wpabuf_alloc(4 + 6 + wpabuf_len(payload));
+ 	if (buf == NULL)
+ 		return -1;

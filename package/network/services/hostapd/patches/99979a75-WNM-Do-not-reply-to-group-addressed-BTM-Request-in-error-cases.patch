@@ -1,0 +1,63 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:47:54 +0200
+Subject: [PATCH] WNM: Do not reply to group-addressed BTM Request in error cases
+
+BSS Transition Management Response frame is sent only as a response to an
+individually addressed request. This was already covered for most cases,
+but not for all paths that end up rejecting the request or accepting it
+without a transition.
+
+Upstream commit 2d6de73d5.
+
+Fixes: d14e63a2aaa0 ("WNM: Do not scan based on malformed BSS Transition Management Request")
+Fixes: a483c6f1e20c ("WNM: Add testing option to reject BSS Transition Management Request")
+Fixes: 17a2aa822c26 ("WNM: Follow BTM procedure if the last link is dropped")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/wpa_supplicant/wnm_sta.c
++++ b/wpa_supplicant/wnm_sta.c
+@@ -1656,9 +1656,11 @@ static void ieee802_11_rx_bss_trans_mgmt_req(struct wpa_supplicant *wpa_s,
+ 		wpa_printf(MSG_INFO,
+ 			   "WNM: Testing - reject BSS Transition Management Request: reject_btm_req_reason=%d",
+ 			   wpa_s->reject_btm_req_reason);
+-		wnm_send_bss_transition_mgmt_resp(
+-			wpa_s, wpa_s->reject_btm_req_reason,
+-			MBO_TRANSITION_REJECT_REASON_UNSPECIFIED, 0, NULL);
++		if (reply)
++			wnm_send_bss_transition_mgmt_resp(
++				wpa_s, wpa_s->reject_btm_req_reason,
++				MBO_TRANSITION_REJECT_REASON_UNSPECIFIED, 0,
++				NULL);
+ 		goto reset;
+ 	}
+ #endif /* CONFIG_MBO && CONFIG_TESTING_OPTIONS */
+@@ -1728,8 +1730,9 @@ static void ieee802_11_rx_bss_trans_mgmt_req(struct wpa_supplicant *wpa_s,
+ 				   "WNM: BTM request for a single MLO link - ignore disassociation imminent since other links remain associated");
+ 			disassoc_imminent = false;
+ 
+-			wnm_send_bss_transition_mgmt_resp(
+-				wpa_s, WNM_BSS_TM_ACCEPT, 0, 0, NULL);
++			if (reply)
++				wnm_send_bss_transition_mgmt_resp(
++					wpa_s, WNM_BSS_TM_ACCEPT, 0, 0, NULL);
+ 
+ 			goto reset;
+ 		}
+@@ -1768,10 +1771,12 @@ static void ieee802_11_rx_bss_trans_mgmt_req(struct wpa_supplicant *wpa_s,
+ 		if (!wpa_s->wnm_num_neighbor_report) {
+ 			wpa_printf(MSG_DEBUG,
+ 				   "WNM: Candidate list included bit is set, but no candidates found");
+-			wnm_send_bss_transition_mgmt_resp(
+-				wpa_s, WNM_BSS_TM_REJECT_NO_SUITABLE_CANDIDATES,
+-				MBO_TRANSITION_REJECT_REASON_UNSPECIFIED, 0,
+-				NULL);
++			if (reply)
++				wnm_send_bss_transition_mgmt_resp(
++					wpa_s,
++					WNM_BSS_TM_REJECT_NO_SUITABLE_CANDIDATES,
++					MBO_TRANSITION_REJECT_REASON_UNSPECIFIED,
++					0, NULL);
+ 			goto reset;
+ 		}
+ 		wpa_msg(wpa_s, MSG_INFO, "WNM: Preferred List Available");
