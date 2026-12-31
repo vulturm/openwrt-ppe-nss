@@ -1,0 +1,26 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 19:50:57 +0200
+Subject: [PATCH] EAP-AUTH: Use constant time comparison for the MIC
+
+The MIC in the (Re)Association Request frame was compared with
+os_memcmp() which can leak information on the location of the first
+difference through timing. Use os_memcmp_const() just like in the other
+places that verify a MIC. Found through code review.
+
+Upstream commit e8d6a061c4fc.
+
+Fixes: 9f668bc162b2 ("EAP-AUTH: MIC validation in (Re)Association Request frame")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -7741,7 +7741,7 @@ static int __check_assoc_ies(struct hostapd_data *hapd, struct sta_info *sta,
+ 					 NULL, 0, mic);
+ 		wpa_hexdump_key(MSG_DEBUG, "802.1X: Frame MIC",
+ 				elems->mic, elems->mic_len);
+-		if (ret || os_memcmp(mic, elems->mic, mic_len) != 0) {
++		if (ret || os_memcmp_const(mic, elems->mic, mic_len) != 0) {
+ 			wpa_printf(MSG_INFO, "802.1X: Failed MIC verification");
+ 			resp = WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 			goto out;

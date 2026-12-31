@@ -1,0 +1,32 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Sun, 13 Dec 2026 00:05:36 +0200
+Subject: [PATCH] EAP-AUTH: Fix MIC check in (Re)Association Request frame to check RSNE/RSNXE
+
+Calculation of the MIC needs the RSNE and RSNXE from the frame, but the
+code copying those elements did not verify that they were presented.
+This could have resulted in process termination when processing an
+invalid (Re)Association Request frame after successfully completed EAP
+authentication.
+
+Fix this by requiring the RSNE and RSNXE be present before proceeding
+with MIC validation.
+
+Upstream commit 9c6573521e61.
+
+Fixes: 9f668bc162b2 ("EAP-AUTH: MIC validation in (Re)Association Request frame")
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -7652,8 +7652,9 @@ static int __check_assoc_ies(struct hostapd_data *hapd, struct sta_info *sta,
+ 		enum rsn_hash_alg hash_alg = RSN_HASH_NOT_SPECIFIED;
+ 		int ret;
+ 
+-		if (!elems->mic) {
+-			wpa_printf(MSG_DEBUG, "802.1X: Missing MIC element");
++		if (!elems->rsn_ie || !elems->rsnxe || !elems->mic) {
++			wpa_printf(MSG_DEBUG,
++				   "802.1X: Missing RSNE/RSNXE/MIC element");
+ 			resp = WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 			goto out;
+ 		}

@@ -1,0 +1,30 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 19:50:57 +0200
+Subject: [PATCH] EAP-AUTH: Refuse to calculate a MIC without a KCK
+
+wpa_auth_8021x_mic() is called with a pointer to a KCK buffer within
+struct wpa_ptk, so the check for the pointer being NULL did not catch the
+case where no PTK has been derived. HMAC with an empty key is a valid
+operation that anyone can perform, so the result must not be used as a
+proof of the peer having the PTK. Verify the KCK length as well.
+
+This is an additional layer of protection. The known case where this could
+have been reached was with the PQC AKMs before the PTK derivation.
+
+Upstream commit 8c42df2046ee.
+
+Fixes: 8f7f29f9b57b ("EAP-AUTH: MIC computation for Authentication frames")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/common/wpa_common.c
++++ b/src/common/wpa_common.c
+@@ -2226,7 +2226,7 @@ int wpa_auth_8021x_mic(int akmp, enum rsn_hash_alg hash_alg,
+ 	int ret = -1;
+ 	size_t buf_len = 2 * ETH_ALEN + data_len + frame_len;
+ 
+-	if (!kck) {
++	if (!kck || !kck_len) {
+ 		wpa_printf(MSG_INFO, "802.1X: No KCK for MIC calculation");
+ 		return -1;
+ 	}

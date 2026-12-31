@@ -1,0 +1,51 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 19:51:24 +0200
+Subject: [PATCH] EAP-AUTH: Require a single AKM and pairwise cipher in the RSNE
+
+The RSNE in the first IEEE 802.1X Authentication frame indicates the AKM
+and the pairwise cipher that the STA selected. The AP accepted an RSNE
+with multiple suites if at least one of them was enabled and stored the
+resulting bitfield as the selected value. The rest of the implementation
+expects to have a single value there.
+
+In particular, wpa_cipher_to_alg() and wpa_cipher_key_len() do not know
+such a combination of pairwise ciphers, so the exchange was completed
+without configuring any TK to the driver. In addition, a combination of a
+PQC AKM and another AKM was processed as a PQC AKM in some places and as
+an unknown AKM in others, and a suite that is not enabled on the AP was
+accepted when it was combined with one that is.
+
+Reject the frame if more than one AKM or pairwise cipher is included.
+Found through code review.
+
+Upstream commit 3386c2857fbc.
+
+Fixes: d615530a3a24 ("EAP-AUTH: EAP-Request transmission as an Authentication frame")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -3561,6 +3561,22 @@ u16 wpa_auth_validate_802_1x_frame(struct hostapd_data *hapd,
+ 	}
+ 
+ 	if (enc_assoc && elems->rsn_ie) {
++		/* The originator indicates the selected AKM and pairwise
++		 * cipher, i.e., there can be only one of each. */
++		if (rsn.pairwise_cipher & (rsn.pairwise_cipher - 1)) {
++			wpa_printf(MSG_INFO,
++				   "More than one pairwise cipher (0x%x) in RSNE",
++				   rsn.pairwise_cipher);
++			return WLAN_STATUS_INVALID_PAIRWISE_CIPHER;
++		}
++
++		if (rsn.key_mgmt & (rsn.key_mgmt - 1)) {
++			wpa_printf(MSG_INFO,
++				   "More than one key mgmt (0x%x) in RSNE",
++				   rsn.key_mgmt);
++			return WLAN_STATUS_INVALID_AKMP;
++		}
++
+ 		if (!(rsn.pairwise_cipher & hapd->conf->rsn_pairwise)) {
+ 			wpa_printf(MSG_INFO,
+ 				   "Invalid pairwise cipher (0x%x) in RSNE",

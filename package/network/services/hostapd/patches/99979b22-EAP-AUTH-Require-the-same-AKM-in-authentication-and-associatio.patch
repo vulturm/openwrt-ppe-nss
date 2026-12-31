@@ -1,0 +1,49 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 19:51:43 +0200
+Subject: [PATCH] EAP-AUTH: Require the same AKM in authentication and association
+
+The AKM in the RSNE of the (Re)Association Request frame was validated
+only against the AP configuration and not against the AKM that was used
+in the preceding IEEE 802.1X authentication using Authentication frames.
+A STA could have authenticated with an AKM that does not use PQC and then
+claimed to be using a PQC AKM in the association. The AP would have
+reported the association to be using the PQC AKM even though there was no
+ML-KEM exchange.
+
+Reject the association if the AKMs do not match similarly to what is
+already done for EPPKE. Found through code review.
+
+Upstream commit 0f2dcd4fe5bd.
+Adapted to the code of this tree.
+
+Fixes: 2d4740dabd15 ("EAP-AUTH: Skip 4-way handshake and move PTK state to PTKINITDONE")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -7943,6 +7943,24 @@ static int __check_assoc_ies(struct hostapd_data *hapd, struct sta_info *sta,
+ 		if (resp != WLAN_STATUS_SUCCESS)
+ 			goto out;
+ 
++#ifdef CONFIG_IEEE8021X_AUTH
++		/* The PMK (and with encrypted association, also the PTK) was
++		 * derived based on the AKM used in the Authentication frames.
++		 */
++		if (ap_sta_is_epp(sta) && sta->auth_alg == WLAN_AUTH_802_1X &&
++		    !assoc_wpa_sm &&
++		    wpa_auth_sta_key_mgmt(sta->wpa_sm) !=
++		    sta->eap_auth_data.akm) {
++			wpa_printf(MSG_INFO, "802.1X: " MACSTR
++				   " tried to associate with AKM 0x%x that was not used in authentication (0x%x)",
++				   MAC2STR(sta->addr),
++				   wpa_auth_sta_key_mgmt(sta->wpa_sm),
++				   sta->eap_auth_data.akm);
++			resp = WLAN_STATUS_INVALID_AKMP;
++			goto out;
++		}
++#endif /* CONFIG_IEEE8021X_AUTH */
++
+ 		if (wpa_auth_uses_mfp(sta->wpa_sm))
+ 			sta->flags |= WLAN_STA_MFP;
+ 		else

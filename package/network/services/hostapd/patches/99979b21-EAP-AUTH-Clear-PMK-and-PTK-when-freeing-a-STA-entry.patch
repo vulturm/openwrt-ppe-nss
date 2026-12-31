@@ -1,0 +1,25 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 19:52:33 +0200
+Subject: [PATCH] EAP-AUTH: Clear PMK and PTK when freeing a STA entry
+
+The PMK and PTK from IEEE 802.1X authentication using Authentication
+frames are stored within struct sta_info and they were left in heap when
+the STA entry was freed. Clear them explicitly. Found through code review.
+
+Upstream commit ba1aff616851.
+
+Fixes: d615530a3a24 ("EAP-AUTH: EAP-Request transmission as an Authentication frame")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/sta_info.c
++++ b/src/ap/sta_info.c
+@@ -717,6 +717,8 @@ void ap_free_sta(struct hostapd_data *hapd, struct sta_info *sta)
+ 	crypto_ecdh_deinit(sta->eap_auth_data.ecdh);
+ 	wpabuf_clear_free(sta->eap_auth_data.dhss);
+ 	os_free(sta->eap_auth_data.rsnxe);
++	forced_memzero(sta->eap_auth_data.pmk, sizeof(sta->eap_auth_data.pmk));
++	forced_memzero(&sta->eap_auth_data.ptk, sizeof(sta->eap_auth_data.ptk));
+ #ifdef CONFIG_PQC
+ 	ap_sta_free_ml_kem_data(&sta->eap_auth_data);
+ 	crypto_hash_finish(sta->eap_auth_data.transcript, NULL, 0);
