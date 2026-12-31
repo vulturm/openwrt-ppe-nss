@@ -1,0 +1,34 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Thu, 10 Dec 2026 00:03:43 +0200
+Subject: [PATCH] EAP-AUTH: Fix bounds checking for EAPOL PDU in first Authentication frame
+
+The encapsulation length was verified to be small enough for the
+Encapsulation field to fit into the received frame, but the length was
+not verified to be large enough to include an EAPOL header. This might
+have resulted in an invalid frame resulting in reading one byte beyond
+the end of the buffer.
+
+Fix this by checking that there is enough room for the EAPOL header
+before reading the Type field from it.
+
+Upstream commit 3672200a4.
+
+Fixes: 27ad75545a04 ("EAP-AUTH: IEEE 802.1X (EAP) using Authentication frames in AP mode")
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -4006,9 +4006,11 @@ static void handle_auth_802_1x(struct hostapd_data *hapd, struct sta_info *sta,
+ 	eapol_pdu = (struct ieee802_1x_hdr *) pos;
+ 
+ 	if (auth_transaction == 1 &&
+-	    eapol_pdu->type != IEEE802_1X_TYPE_EAPOL_START) {
++	    (encap_len < sizeof(*eapol_pdu) ||
++	     eapol_pdu->type != IEEE802_1X_TYPE_EAPOL_START)) {
+ 		wpa_printf(MSG_INFO,
+-			   "Received unexpected EAPOL PDU type %u in the first Authentication frame",
++			   "Received unexpected EAPOL PDU type %d or truncated EAPOL PDU in the first Authentication frame",
++			   encap_len < sizeof(*eapol_pdu) ? -1 :
+ 			   eapol_pdu->type);
+ 		resp = WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 		goto fail;

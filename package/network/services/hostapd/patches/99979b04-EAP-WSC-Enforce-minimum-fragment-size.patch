@@ -1,0 +1,51 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sun, 27 Dec 2026 20:46:12 +0200
+Subject: [PATCH] EAP-WSC: Enforce minimum fragment size
+
+A configured fragment size that does not leave room for any data in the
+first fragment resulted in an integer underflow or in no progress being
+made in sending the message. The former terminated the process due to
+wpabuf overflow detection. Use the minimum size that can work in such
+a case.
+
+Upstream commit cfec7864c.
+
+Fixes: ad08c3633cc2 ("Added preliminary Wi-Fi Protected Setup (WPS) implementation")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_common/eap_wsc_common.h
++++ b/src/eap_common/eap_wsc_common.h
+@@ -21,6 +21,10 @@
+ 
+ #define WSC_FRAGMENT_SIZE 1400
+ 
++/* Minimum fragment size to allow the first fragment to include at least one
++ * octet of data after the Op-Code, Flags, and Message Length fields */
++#define WSC_MIN_FRAGMENT_SIZE 5
++
+ 
+ struct wpabuf * eap_wsc_build_frag_ack(u8 id, u8 code);
+ 
+--- a/src/eap_peer/eap_wsc.c
++++ b/src/eap_peer/eap_wsc.c
+@@ -279,6 +279,8 @@ static void * eap_wsc_init(struct eap_sm *sm)
+ 		data->fragment_size = res;
+ 	else
+ 		data->fragment_size = WSC_FRAGMENT_SIZE;
++	if (data->fragment_size < WSC_MIN_FRAGMENT_SIZE)
++		data->fragment_size = WSC_MIN_FRAGMENT_SIZE;
+ 	wpa_printf(MSG_DEBUG, "EAP-WSC: Fragment size limit %u",
+ 		   (unsigned int) data->fragment_size);
+ 
+--- a/src/eap_server/eap_server_wsc.c
++++ b/src/eap_server/eap_server_wsc.c
+@@ -148,6 +148,8 @@ static void * eap_wsc_init(struct eap_sm *sm)
+ 	}
+ 	data->fragment_size = sm->cfg->fragment_size > 0 ?
+ 		sm->cfg->fragment_size : WSC_FRAGMENT_SIZE;
++	if (data->fragment_size < WSC_MIN_FRAGMENT_SIZE)
++		data->fragment_size = WSC_MIN_FRAGMENT_SIZE;
+ 
+ 	return data;
+ }

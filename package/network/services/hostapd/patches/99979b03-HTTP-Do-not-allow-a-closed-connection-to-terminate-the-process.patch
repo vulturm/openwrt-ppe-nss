@@ -1,0 +1,69 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Sun, 27 Dec 2026 20:41:49 +0200
+Subject: [PATCH] HTTP: Do not allow a closed connection to terminate the process
+
+A write to a TCP socket that the peer has already reset results in the
+SIGPIPE signal being delivered. Neither hostapd nor wpa_supplicant
+handles that signal, so the default action, i.e., termination of the
+process, was taken. Any device in the local network was able to do this
+to an AP that uses WPS UPnP by sending an HTTP request and closing the
+connection in a way that results in a TCP RST before the response was
+sent out. Similarly, an HTTP server that claims to be a WPS AP was able
+to do this to a WPS ER.
+
+Use MSG_NOSIGNAL to get an error from send() instead. That is already
+handled in both the server and client implementation.
+
+Upstream commit 70c1def4d.
+
+Fixes: 875a4e5936ee ("WPS: Read HTTP request within HTTP server code")
+Fixes: 092794f48029 ("WPS: Add HTTP client module to clean up code")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/wps/http_client.c
++++ b/src/wps/http_client.c
+@@ -14,6 +14,10 @@
+ #include "httpread.h"
+ #include "http_client.h"
+ 
++#ifndef MSG_NOSIGNAL
++#define MSG_NOSIGNAL 0
++#endif /* MSG_NOSIGNAL */
++
+ 
+ #define HTTP_CLIENT_TIMEOUT_SEC 30
+ 
+@@ -94,7 +98,8 @@ static void http_client_tx_ready(int sock, void *eloop_ctx, void *sock_ctx)
+ 		   (unsigned long) wpabuf_len(c->req),
+ 		   (unsigned long) send_len);
+ 
+-	res = send(c->sd, wpabuf_head_u8(c->req) + c->req_pos, send_len, 0);
++	res = send(c->sd, wpabuf_head_u8(c->req) + c->req_pos, send_len,
++		   MSG_NOSIGNAL);
+ 	if (res < 0) {
+ 		wpa_printf(MSG_DEBUG, "HTTP: Failed to send buffer: %s",
+ 			   strerror(errno));
+--- a/src/wps/http_server.c
++++ b/src/wps/http_server.c
+@@ -14,6 +14,10 @@
+ #include "httpread.h"
+ #include "http_server.h"
+ 
++#ifndef MSG_NOSIGNAL
++#define MSG_NOSIGNAL 0
++#endif /* MSG_NOSIGNAL */
++
+ #define HTTP_SERVER_TIMEOUT 30
+ #define HTTP_SERVER_MAX_REQ_LEN 8000
+ #define HTTP_SERVER_MAX_CONNECTIONS 10
+@@ -141,7 +145,8 @@ void http_request_send(struct http_request *req, struct wpabuf *resp)
+ 		   inet_ntoa(req->cli.sin_addr),
+ 		   ntohs(req->cli.sin_port));
+ 
+-	res = send(req->fd, wpabuf_head(resp), wpabuf_len(resp), 0);
++	res = send(req->fd, wpabuf_head(resp), wpabuf_len(resp),
++		   MSG_NOSIGNAL);
+ 	if (res < 0) {
+ 		wpa_printf(MSG_DEBUG, "HTTP: Send failed: %s",
+ 			   strerror(errno));
