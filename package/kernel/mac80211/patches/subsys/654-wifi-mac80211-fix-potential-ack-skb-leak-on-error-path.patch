@@ -1,0 +1,25 @@
+From: Johannes Berg <johannes.berg@intel.com>
+Date: Tue, 22 Sep 2026 14:48:45 +0200
+Subject: [PATCH] wifi: mac80211: fix potential ack-skb leak on error path
+
+In case this warning hits, which shouldn't but could at
+least due to an unrelated mesh bug, an ack SKB will not
+be freed correctly if present. Fix that.
+
+Upstream commit 5cb31978dd.
+
+Reported-by: syzbot+ac648b0525be1feba506@syzkaller.appspotmail.com
+Link: https://patch.msgid.link/20260922144845.729cf61a017b.Iabf0248920a1e70c9f6f321fbf163fc10e5f0884@changeid
+Signed-off-by: Johannes Berg <johannes.berg@intel.com>
+---
+--- a/net/mac80211/tx.c
++++ b/net/mac80211/tx.c
+@@ -7348,7 +7348,7 @@ void ieee80211_tx_skb_tid(struct ieee80211_sub_if_data *sdata,
+ 			rcu_dereference(sdata->vif.bss_conf.chanctx_conf);
+ 		if (WARN_ON(!chanctx_conf)) {
+ 			rcu_read_unlock();
+-			kfree_skb(skb);
++			ieee80211_free_txskb(&sdata->local->hw, skb);
+ 			return;
+ 		}
+ 		band = chanctx_conf->def.chan->band;
