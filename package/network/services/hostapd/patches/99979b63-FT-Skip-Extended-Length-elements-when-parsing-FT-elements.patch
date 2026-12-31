@@ -1,0 +1,37 @@
+From: Ilan Peer <ilan.peer@intel.com>
+Date: Mon, 21 Dec 2026 17:41:52 +0200
+Subject: [PATCH] FT: Skip Extended Length elements when parsing FT elements
+
+wpa_ft_parse_ies() treated an Extended Length element as a regular
+element with a one octet length, so the following elements were parsed
+from wrong offsets. Fix this by skipping such elements.
+
+Upstream commit ff9221572b28.
+
+Signed-off-by: Ilan Peer <ilan.peer@intel.com>
+---
+--- a/src/common/wpa_common.c
++++ b/src/common/wpa_common.c
+@@ -1502,6 +1502,22 @@ int wpa_ft_parse_ies(const u8 *ies, size_t ies_len, struct wpa_ft_ies *parse,
+ 	while (end - pos >= 2) {
+ 		u8 id, len;
+ 
++		/* Extended Length elements are not parsed here; skip them */
++		if (*pos == WLAN_EID_EXT_LENGTH) {
++			const struct element *elem =
++				(const struct element *) pos;
++			size_t left = end - pos;
++			size_t hdr_len = element_hdr_size(elem);
++
++			if (left < hdr_len ||
++			    element_datalen(elem) > left - hdr_len)
++				break;
++
++			pos = (const u8 *) element_next(elem);
++			is_fte = false;
++			continue;
++		}
++
+ 		id = *pos++;
+ 		len = *pos++;
+ 		if (len > end - pos)

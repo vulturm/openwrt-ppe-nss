@@ -1,0 +1,31 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Sun, 13 Dec 2026 11:38:10 +0200
+Subject: [PATCH] AP MLD: Explicitly reject a link on MLE defragmentation failure
+
+If ieee802_11_defrag() were to fail, a link could be marked as accepted,
+but not authorized. This might result in the non-AP MLD trying to use a
+link that is not really in functional state. However,
+ieee802_11_defrag() would fail only if running out of memory, so this is
+unlikely to show up in practice. In any case, handle this failure case
+similarly to other failures and report a failure status code for the
+link.
+
+Upstream commit 210dd9ac4514.
+
+Fixes: 5f5db9366cde ("AP: MLO: Process Multi-Link element from (Re)Association Request frame")
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -8757,8 +8757,10 @@ int ieee80211_ml_process_link(struct hostapd_data *hapd,
+ 	if (type != LINK_PARSE_RECONF) {
+ 		mlbuf = ieee802_11_defrag(elems.basic_mle, elems.basic_mle_len,
+ 					  true);
+-		if (!mlbuf)
++		if (!mlbuf) {
++			status = WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 			goto out;
++		}
+ 
+ 		if (ieee802_11_parse_link_assoc_req(&elems, mlbuf,
+ 						    hapd->mld_link_id, true) ==

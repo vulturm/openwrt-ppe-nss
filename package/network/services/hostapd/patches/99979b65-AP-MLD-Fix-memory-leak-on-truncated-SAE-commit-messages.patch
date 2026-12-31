@@ -1,0 +1,70 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 01:29:05 +0200
+Subject: [PATCH] AP MLD: Fix memory leak on truncated SAE commit messages
+
+sae_commit_skip_fixed_fields() did not free the crypto_ec context if the
+SAE commit message was too short to include the scalar and the element.
+This is called for each received Authentication frame before any
+authentication state has been established, so any device within radio
+range of an AP MLD could make hostapd leak memory (about 7 kB for each
+frame when using group 21) until the process runs out of memory.
+
+Fix this by freeing the context immediately after having fetched the
+length of the prime from it. In addition, check the full length of the
+fixed fields in one place.
+
+Upstream commit aa72a7b4e8ed.
+
+Fixes: c3ee46bcbe51 ("AP MLD: Check SAE message length without depending on pointer arithemetic")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ieee802_11_eht.c
++++ b/src/ap/ieee802_11_eht.c
+@@ -1084,7 +1084,7 @@ sae_commit_skip_fixed_fields(const struct ieee80211_mgmt *mgmt, size_t len,
+ 			     const u8 *pos, u16 status_code)
+ {
+ 	u16 group;
+-	size_t prime_len;
++	size_t prime_len, commit_len;
+ 	struct crypto_ec *ec;
+ 
+ 	if (status_code != WLAN_STATUS_SAE_HASH_TO_ELEMENT)
+@@ -1112,30 +1112,23 @@ sae_commit_skip_fixed_fields(const struct ieee80211_mgmt *mgmt, size_t len,
+ 		}
+ 
+ 		prime_len = dh->prime_len;
++		/* scalar and element */
++		commit_len = 2 * prime_len;
+ 	} else {
+ 		prime_len = crypto_ec_prime_len(ec);
++		crypto_ec_deinit(ec);
++		/* scalar and x and y coordinates of the element */
++		commit_len = 3 * prime_len;
+ 	}
+ 
+ 	wpa_printf(MSG_DEBUG, "EHT: SAE scalar length is %zu", prime_len);
+ 
+-	if (len - 2 < prime_len * (ec ? 3 : 2))
+-		goto truncated;
+-	/* scalar */
+-	pos += prime_len;
+-
+-	if (ec) {
+-		pos += prime_len * 2;
+-		crypto_ec_deinit(ec);
+-	} else {
+-		pos += prime_len;
+-	}
+-
+-	if (pos - mgmt->u.auth.variable > (int) len) {
+-	truncated:
++	if (len - 2 < commit_len) {
+ 		wpa_printf(MSG_DEBUG,
+ 			   "EHT: Too short SAE commit Authentication frame");
+ 		return NULL;
+ 	}
++	pos += commit_len;
+ 
+ 	wpa_hexdump(MSG_DEBUG, "EHT: SAE: Authentication frame elements",
+ 		    pos, (int) len - (pos - mgmt->u.auth.variable));

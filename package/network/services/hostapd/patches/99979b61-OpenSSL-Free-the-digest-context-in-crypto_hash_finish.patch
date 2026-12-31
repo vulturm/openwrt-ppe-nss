@@ -1,0 +1,28 @@
+From: Ilan Peer <ilan.peer@intel.com>
+Date: Sun, 13 Dec 2026 15:04:48 +0200
+Subject: [PATCH] OpenSSL: Free the digest context in crypto_hash_finish()
+
+The EVP_MD_CTX of a plain (non-HMAC) hash was only freed on the error
+path, leaking it on every successful PQC authentication transcript.
+
+Upstream commit 9eaf943a7cb4.
+
+Fixes: 79f2c65cc43d ("OpenSSL: Extend crypto_hash_*() to support SHA256/384/512 without HMAC")
+Signed-off-by: Ilan Peer <ilan.peer@intel.com>
+---
+--- a/src/crypto/crypto_openssl.c
++++ b/src/crypto/crypto_openssl.c
+@@ -1578,11 +1578,12 @@ int crypto_hash_finish(struct crypto_hash *ctx, u8 *mac, size_t *len)
+ 		unsigned int hlen;
+ 
+ 		res = EVP_DigestFinal(ctx->md_ctx, mac, &hlen);
++		EVP_MD_CTX_free(ctx->md_ctx);
+ 		if (res != 1) {
+-			EVP_MD_CTX_free(ctx->md_ctx);
+ 			bin_clear_free(ctx, sizeof(*ctx));
+ 			return -1;
+ 		}
++
+ 		mdlen = hlen;
+ 		goto done;
+ 	}

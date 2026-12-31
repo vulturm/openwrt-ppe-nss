@@ -1,0 +1,38 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Wed, 9 Dec 2026 23:48:13 +0200
+Subject: [PATCH] WEP: Verify that rc4_skip() succeeds for Shared Key authentication
+
+In theory, rc4_skip() might fail (even though it won't do that in
+practical cases) and that would have resulted in all zeros challenge
+being used with Shared Key authentication (which is obsolete and should
+not have been used for over 20 years). This could allow replaying of a
+valid Authentication frame from another device to be used to pass Shared
+Key authentication.
+
+Check the return value to avoid this theoretical case.
+
+Upstream commit 3eb2a73a0788.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -701,14 +701,14 @@ static u16 auth_shared_key(struct hostapd_data *hapd, struct sta_info *sta,
+ 			if (sta->challenge == NULL)
+ 				return WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 
+-			if (os_get_random(key, sizeof(key)) < 0) {
++			if (os_get_random(key, sizeof(key)) < 0 ||
++			    rc4_skip(key, sizeof(key), 0,
++				     sta->challenge, WLAN_AUTH_CHALLENGE_LEN) <
++			    0) {
+ 				os_free(sta->challenge);
+ 				sta->challenge = NULL;
+ 				return WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 			}
+-
+-			rc4_skip(key, sizeof(key), 0,
+-				 sta->challenge, WLAN_AUTH_CHALLENGE_LEN);
+ 		}
+ 		return 0;
+ 	}

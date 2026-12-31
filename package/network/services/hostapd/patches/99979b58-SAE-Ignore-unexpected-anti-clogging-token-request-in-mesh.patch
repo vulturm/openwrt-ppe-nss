@@ -1,0 +1,56 @@
+From: Mike Witkowski <mike@srsheavyindustries.com>
+Date: Thu, 3 Dec 2026 16:23:42 -0700
+Subject: [PATCH] SAE: Ignore unexpected anti-clogging token request in mesh
+
+An Authentication frame with status code 76 (anti-clogging token
+required) was processed in mesh regardless of the local SAE state. If
+the frame named another enabled group, sae_group_allowed() changed the
+group, which cleared the SAE data including the own commit-scalar.
+auth_sae_send_commit() was then called without updating the commit, so
+sae_write_commit() dereferenced a NULL commit-scalar. A single
+unprotected frame using the address of an established mesh peer was
+enough to crash wpa_supplicant. The same frame with the current group
+moved an accepted peering back to the Committed state without any proof
+of knowledge of the password.
+
+A valid anti-clogging token request is a response to the Commit message
+that was sent, so it uses the group of that Commit message and arrives
+while the Commit message is still outstanding. Ignore the request if
+the SAE instance is in the Accepted state, if the requested group
+differs from the current group, or if there is no own commit-scalar to
+resend. Group negotiation continues to use status code 77.
+
+Upstream commit 88beef4b836a.
+
+Fixes: a959a3b69dd2 ("SAE: Fix Anti-Clogging Token request frame format")
+Signed-off-by: Mike Witkowski <mike@srsheavyindustries.com>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -2559,6 +2559,26 @@ static void handle_auth_sae(struct hostapd_data *hapd, struct sta_info *sta,
+ 				resp = WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 				goto reply;
+ 			}
++
++			/*
++			 * A valid anti-clogging token request is a response to
++			 * the Commit message we sent, so it uses the group of
++			 * that Commit message and arrives while the Commit
++			 * message is still outstanding. Do not allow an
++			 * unprotected frame to reset an accepted SAE instance
++			 * or to change the group, since a group change clears
++			 * the own commit-scalar that would need to be resent
++			 * here.
++			 */
++			if (sta->sae->state == SAE_ACCEPTED ||
++			    WPA_GET_LE16(pos) != sta->sae->group ||
++			    !sta->sae->tmp->own_commit_scalar) {
++				wpa_printf(MSG_DEBUG,
++					   "SAE: Ignore unexpected anti-clogging token request from "
++					   MACSTR, MAC2STR(sta->addr));
++				return;
++			}
++
+ 			resp = sae_group_allowed(sta->sae, groups,
+ 						 WPA_GET_LE16(pos));
+ 			if (resp != WLAN_STATUS_SUCCESS) {

@@ -1,0 +1,41 @@
+From: Mike Witkowski <mike@srsheavyindustries.com>
+Date: Thu, 3 Dec 2026 16:23:42 -0700
+Subject: [PATCH] SAE: Limit anti-clogging token length in mesh token request
+
+The anti-clogging token in an Authentication frame with status code 76
+was stored in mesh without an upper bound and then added to the resent
+Commit message. auth_build_sae_commit() allocates SAE_COMMIT_MAX_LEN
+octets for the Commit message, so a long enough token (1696 octets with
+group 19) made wpabuf_put() abort() the process. The frame is
+unprotected, so this did not need any knowledge of the password.
+
+SAE_COMMIT_MAX_LEN leaves room for 255 octets of token, including the
+three octet container header used with H2E. Ignore anti-clogging token
+requests with a longer token.
+
+Upstream commit 1bbd6d1f963b.
+
+Fixes: 872b75451241 ("mesh: Fix SAE anti-clogging functionality for mesh")
+Signed-off-by: Mike Witkowski <mike@srsheavyindustries.com>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -2568,6 +2568,18 @@ static void handle_auth_sae(struct hostapd_data *hapd, struct sta_info *sta,
+ 			}
+ 			pos += sizeof(le16);
+ 
++			/*
++			 * SAE_COMMIT_MAX_LEN leaves room for 255 octets of
++			 * token, including the three octet container header
++			 * used with H2E.
++			 */
++			if (end - pos > 252) {
++				wpa_printf(MSG_DEBUG,
++					   "SAE: Ignore anti-clogging token request with too long token from "
++					   MACSTR, MAC2STR(sta->addr));
++				return;
++			}
++
+ 			wpabuf_free(sta->sae->tmp->anti_clogging_token);
+ 			sta->sae->tmp->anti_clogging_token =
+ 				wpabuf_alloc_copy(pos, end - pos);

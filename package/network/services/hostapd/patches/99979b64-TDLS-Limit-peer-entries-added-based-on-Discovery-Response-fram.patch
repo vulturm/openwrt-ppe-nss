@@ -1,0 +1,113 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 01:43:04 +0200
+Subject: [PATCH] TDLS: Limit peer entries added based on Discovery Response frames
+
+The TDLS Discovery Response frame is an unprotected Public Action frame
+that is received directly from the peer. When associated with an AP MLD,
+a new peer entry was added for each source address seen in such frames,
+even if TDLS was disabled and no discovery had been started. There was
+no limit on the number of these entries and they were removed only when
+the association ended. Any device within range could use this to make
+wpa_supplicant allocate an unlimited amount of memory.
+
+In addition, the link ID of an existing peer entry was replaced based on
+the unprotected frame even if TDLS setup with that peer had already been
+started or completed. That would result in the following TDLS frames
+with the peer being rejected due to use of incorrect BSSID.
+
+Ignore Discovery Response frames if TDLS is not enabled, do not modify
+entries that are already used for TDLS setup, and store at most 32 peers
+that have only been discovered by removing the oldest such entry.
+
+Upstream commit 1cefb231e57e.
+
+Fixes: 626501434be1 ("TDLS: Learn MLD link ID from TDLS Discovery Response")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/rsn_supp/tdls.c
++++ b/src/rsn_supp/tdls.c
+@@ -90,6 +90,8 @@ static int wpa_tdls_send_teardown(struct wpa_sm *sm, const u8 *addr,
+ 				  u16 reason_code);
+ 
+ 
++/* Maximum number of discovered peers to track without TDLS setup */
++#define TDLS_MAX_DISCOVERED_PEERS 32
+ #define TDLS_MAX_IE_LEN 80
+ #define IEEE80211_MAX_SUPP_RATES 32
+ 
+@@ -3196,6 +3198,35 @@ int wpa_tdls_is_external_setup(struct wpa_sm *sm)
+ }
+ 
+ 
++static bool wpa_tdls_peer_only_discovered(const struct wpa_tdls_peer *peer)
++{
++	return !peer->tpk_in_progress && !peer->tpk_success &&
++		!peer->setup_req_rcvd;
++}
++
++
++static void wpa_tdls_limit_discovered_peers(struct wpa_sm *sm)
++{
++	struct wpa_tdls_peer *peer, *oldest = NULL;
++	unsigned int count = 0;
++
++	/* New entries are added to the beginning of the list */
++	for (peer = sm->tdls; peer; peer = peer->next) {
++		if (wpa_tdls_peer_only_discovered(peer)) {
++			count++;
++			oldest = peer;
++		}
++	}
++
++	if (oldest && count > TDLS_MAX_DISCOVERED_PEERS) {
++		wpa_printf(MSG_DEBUG,
++			   "TDLS: Too many discovered peers - remove the oldest one "
++			   MACSTR, MAC2STR(oldest->addr));
++		wpa_tdls_peer_free(sm, oldest);
++	}
++}
++
++
+ int wpa_tdls_process_discovery_response(struct wpa_sm *sm, const u8 *addr,
+ 					const u8 *buf, size_t len)
+ {
+@@ -3209,6 +3240,12 @@ int wpa_tdls_process_discovery_response(struct wpa_sm *sm, const u8 *addr,
+ 	wpa_printf(MSG_DEBUG, "TDLS: Process Discovery Response from " MACSTR,
+ 		   MAC2STR(addr));
+ 
++	if (sm->tdls_disabled || !sm->tdls_supported) {
++		wpa_printf(MSG_DEBUG,
++			   "TDLS: Ignore Discovery Response - TDLS disabled or unsupported by driver");
++		return -1;
++	}
++
+ 	if (len < min_req_len) {
+ 		wpa_printf(MSG_DEBUG, "TDLS Discovery Resp is too short: %zu",
+ 			   len);
+@@ -3245,6 +3282,14 @@ int wpa_tdls_process_discovery_response(struct wpa_sm *sm, const u8 *addr,
+ 		return -1;
+ 	}
+ 
++	if (peer->tpk_in_progress || peer->tpk_success) {
++		/* This frame is not protected, so do not allow it to modify the
++		 * link that is used with an already started TDLS setup. */
++		wpa_printf(MSG_DEBUG,
++			   "TDLS: Ignore Discovery Response from a peer with TDLS setup already started");
++		return 0;
++	}
++
+ 	peer->mld_link_id = link_id;
+ 	wpa_printf(MSG_DEBUG, "TDLS: Link identifier BSS: " MACSTR
+ 		   " , link id: %u", MAC2STR(lnkid->bssid), link_id);
+@@ -3256,6 +3301,10 @@ int wpa_tdls_process_discovery_response(struct wpa_sm *sm, const u8 *addr,
+ 		return wpa_tdls_start(sm, addr);
+ 	}
+ 
++	/* Anyone within range can send Discovery Response frames with different
++	 * source addresses, so limit the number of stored entries. */
++	wpa_tdls_limit_discovered_peers(sm);
++
+ 	return 0;
+ }
+ 
