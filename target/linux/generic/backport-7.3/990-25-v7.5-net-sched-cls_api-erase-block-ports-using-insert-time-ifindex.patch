@@ -1,0 +1,80 @@
+From: Xin Yi Hsu <xy@heapracer.io>
+Date: Fri, 18 Dec 2026 05:24:48 +0000
+Subject: [PATCH] net/sched: cls_api: erase block->ports using insert-time ifindex
+
+tcf_block->ports is an xarray storing non-refcounted struct net_device
+pointers keyed by dev->ifindex. tcf_block_get_ext() inserts an entry
+using dev->ifindex, and tcf_block_put_ext() erases it using the current
+dev->ifindex.
+
+During a network namespace move, __dev_change_net_namespace() calls
+dev_shutdown() (dropping the device's Qdisc reference via qdisc_put())
+and then updates dev->ifindex to the new ifindex. If another reference
+to the ingress/clsact Qdisc is held across dev_shutdown() (for example
+by a concurrent unlocked filter request taking a Qdisc reference in
+__tcf_qdisc_find()), the Qdisc is destroyed and calls
+tcf_block_put_ext() only after dev->ifindex has changed.
+
+xa_erase(&block->ports, dev->ifindex) then targets the new ifindex
+instead of the original insertion key, leaving a stale net_device
+pointer in the shared block's ports xarray. Once the net_device is
+subsequently freed, walkers of block->ports such as
+tcf_blockcast_mirror() / tcf_blockcast_redir() dereference the freed
+net_device, causing a slab-use-after-free.
+
+Store the insertion-time ifindex in struct tcf_block_ext_info and pass
+it to xa_erase() in tcf_block_put_ext(). Because the Qdisc retains a
+net_device reference until after ops->destroy() completes in
+__qdisc_destroy(), the entry is erased before netdev_wait_allrefs_any()
+can release the net_device.
+
+This issue was discovered by an AI-assisted code review agent and
+validated on an unmodified v7.4-rc7 (c562ba94045a) KASAN kernel in QEMU
+without kernel modifications or error injection. A standalone reproducer
+is available and shared separately in private with the maintainers. The
+fix was verified against the reproducer on a rebuilt v7.4-rc7 KASAN
+kernel; kernel selftests were not run.
+
+Upstream commit 31739389f260.
+
+Fixes: 94e2557d086a ("net: sched: move block device tracking into tcf_block_get/put_ext()")
+Signed-off-by: Xin Yi Hsu <xy@heapracer.io>
+Acked-by: Jamal Hadi Salim <jhs@mojatatu.com>
+Reviewed-by: Victor Nogueira <victor@mojatatu.com>
+Link: https://patch.msgid.link/20261218052448.2344143-1-xy@heapracer.io
+Signed-off-by: Willem de Bruijn <willemb@google.com>
+---
+--- a/include/net/pkt_cls.h
++++ b/include/net/pkt_cls.h
+@@ -32,6 +32,7 @@ struct tcf_block_ext_info {
+ 	tcf_chain_head_change_t *chain_head_change;
+ 	void *chain_head_change_priv;
+ 	u32 block_index;
++	int dev_ifindex;
+ };
+ 
+ struct tcf_qevent {
+--- a/net/sched/cls_api.c
++++ b/net/sched/cls_api.c
+@@ -1520,6 +1520,7 @@ int tcf_block_get_ext(struct tcf_block **p_block, struct Qdisc *q,
+ 			NL_SET_ERR_MSG(extack, "block dev insert failed");
+ 			goto err_dev_insert;
+ 		}
++		ei->dev_ifindex = dev->ifindex;
+ 	}
+ 
+ 	*p_block = block;
+@@ -1565,12 +1566,10 @@ EXPORT_SYMBOL(tcf_block_get);
+ void tcf_block_put_ext(struct tcf_block *block, struct Qdisc *q,
+ 		       struct tcf_block_ext_info *ei)
+ {
+-	struct net_device *dev = qdisc_dev(q);
+-
+ 	if (!block)
+ 		return;
+ 	if (tcf_block_tracks_dev(block, ei))
+-		xa_erase(&block->ports, dev->ifindex);
++		xa_erase(&block->ports, ei->dev_ifindex);
+ 	tcf_chain0_head_change_cb_del(block, ei);
+ 	tcf_block_owner_del(block, q, ei->binder_type);
+ 

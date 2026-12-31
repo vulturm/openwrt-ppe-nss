@@ -1,0 +1,74 @@
+From: Florian Westphal <fw@strlen.de>
+Date: Thu, 10 Dec 2026 14:36:03 +0100
+Subject: [PATCH] netfilter: conntrack: do not let userspace clear IPS_HELPER
+
+IPS_HELPER is set whenever the helper extension is added and tells the
+conntrack GC to reap expired expectations of that entry.  Its meaning
+changed from "helper was explicitly attached, don't auto-assign" to
+"has helper extension, run expectation GC".
+
+The bit is not part of IPS_UNCHANGEABLE_MASK, so userspace can clear it
+on an existing conntrack.  Direct ctnetlink CTA_STATUS updates cannot
+clear bits (nf_ct_change_status_common() passes off = 0), but
+ctnetlink_update_status() does, and it is reachable via nfnetlink_queue
+NFQA_CT (nfqnl_ct_parse()).
+
+Once the bit is cleared, nf_ct_help_gc() and the gc_worker check are
+skipped for the entry.  Expired expectations of the master stay hashed
+and accounted in expect_count until another reaper gets to them: a
+lookup in the same bucket or eviction on the same master.  If
+expect_count reaches nf_ct_expect_max, __nf_ct_expect_check() only logs
+a ratelimited warning and returns -EMFILE.
+
+Add IPS_HELPER to IPS_UNCHANGEABLE_MASK to prevent clearing it.  As a
+side effect, setting it from userspace is now ignored too.  Both
+__nf_ct_try_assign_helper() and nft_ct_helper_obj_eval() return early on
+IPS_HELPER_BIT without checking nfct_help(ct), so previously setting the
+bit on an unconfirmed entry without a helper extension suppressed helper
+assignment for it.  That is no longer possible; the kernel now alone
+decides when the bit is set.
+
+Also update the IPS_HELPER_BIT comment to reflect the new meaning, and
+drop the open-coded IPS_HELPER assignment in ctnetlink_create_conntrack():
+nf_ct_helper_ext_add() already sets the bit.
+
+Upstream commit 515197fb5cf9.
+
+Fixes: b8b09dc2bf35 ("netfilter: nf_conntrack_expect: use conntrack GC to reap expectations")
+Signed-off-by: Florian Westphal <fw@strlen.de>
+Signed-off-by: Pablo Neira Ayuso <pablo@netfilter.org>
+---
+--- a/include/uapi/linux/netfilter/nf_conntrack_common.h
++++ b/include/uapi/linux/netfilter/nf_conntrack_common.h
+@@ -106,7 +106,10 @@ enum ip_conntrack_status {
+ 	IPS_NAT_CLASH = IPS_UNTRACKED,
+ #endif
+ 
+-	/* Conntrack got a helper explicitly attached (ruleset, ctnetlink). */
++	/* Conntrack has the helper extension; set by the kernel when it is
++	 * added, which also makes the conntrack GC reap expired expectations
++	 * of this entry.  Cannot be changed from userspace.
++	 */
+ 	IPS_HELPER_BIT = 13,
+ 	IPS_HELPER = (1 << IPS_HELPER_BIT),
+ 
+@@ -124,7 +127,7 @@ enum ip_conntrack_status {
+ 	IPS_UNCHANGEABLE_MASK = (IPS_NAT_DONE_MASK | IPS_NAT_MASK |
+ 				 IPS_EXPECTED | IPS_CONFIRMED | IPS_DYING |
+ 				 IPS_SEQ_ADJUST | IPS_TEMPLATE | IPS_UNTRACKED |
+-				 IPS_OFFLOAD | IPS_HW_OFFLOAD),
++				 IPS_HELPER | IPS_OFFLOAD | IPS_HW_OFFLOAD),
+ 
+ 	__IPS_MAX_BIT = 16,
+ };
+--- a/net/netfilter/nf_conntrack_netlink.c
++++ b/net/netfilter/nf_conntrack_netlink.c
+@@ -2305,8 +2305,6 @@ ctnetlink_create_conntrack(struct net *net,
+ 			    helper->from_nlattr)
+ 				helper->from_nlattr(helpinfo, ct);
+ 
+-			/* disable helper auto-assignment for this entry */
+-			ct->status |= IPS_HELPER;
+ 			if (!refcount_inc_not_zero(&helper->ct_refcnt)) {
+ 				err = -ENOENT;
+ 				goto err2;

@@ -1,0 +1,85 @@
+From: Baiting Jiang <jbt24@mails.tsinghua.edu.cn>
+Date: Mon, 21 Dec 2026 02:36:53 +0800
+Subject: [PATCH] net/sched: sch_htb: avoid signed deficit underflow in htb_dequeue_tree()
+
+htb_dequeue_tree() first dequeues a packet on a leaf class's turn
+without checking the signed int cl->leaf.deficit[level], then subtracts
+qdisc_pkt_len(skb) from it. If the deficit is negative, it adds
+cl->quantum once and rotates to the next class. As a result, if packets
+larger than cl->quantum keep arriving, deficit drops monotonically until
+it underflows INT_MIN and wraps to a large positive value near INT_MAX.
+
+Even under the default HTB configuration, a low-rate class gets the
+minimum auto-derived quantum of 1000 bytes, which is smaller than
+standard 1500-byte MTU or GSO packets. The deficit is also never reset
+when a class goes idle. Once wrapped, the class stops rotating and
+starves same-priority siblings for ~2 GiB of traffic.
+
+Perform the deficit update in s64 and bound the result from below at
+INT_MIN before storing it back into cl->leaf.deficit[level]. This
+prevents the 32-bit counter from underflowing and wrapping positive.
+
+Found by a formal verification tool under development and reproduced in
+a QEMU/KVM guest without kernel changes or error injection:
+
+  ip netns add t
+  ip -n t link add d0 type dummy
+  ip -n t link set d0 mtu 65535 up
+  ip -n t addr add 10.77.0.1/24 dev d0
+  tc -n t qdisc add dev d0 root handle 1: htb
+  tc -n t class add dev d0 parent 1: classid 1:1 htb rate 1000gbit \
+    ceil 1000gbit
+  tc -n t class add dev d0 parent 1:1 classid 1:2 htb rate 1kbit \
+    ceil 1000gbit
+  tc -n t class add dev d0 parent 1:1 classid 1:3 htb rate 1kbit \
+    ceil 1000gbit quantum 200000
+  tc -n t filter add dev d0 parent 1: protocol ip u32 \
+    match ip dst 10.77.0.2 flowid 1:2
+  tc -n t filter add dev d0 parent 1: protocol ip u32 \
+    match ip dst 10.77.0.3 flowid 1:3
+  ip netns exec t ping -q -l 35000 -c 35000 -w 2 -s 64000 10.77.0.2
+  tc -n t class change dev d0 parent 1: classid 1:1 htb \
+    rate 500kbit ceil 500kbit burst 1600 cburst 1600
+  ip netns exec t ping -q -f -w 1 -s 1000 10.77.0.2 &
+  ip netns exec t ping -q -f -w 1 -s 1000 10.77.0.3 &
+  wait
+  tc -n t -s -d class show dev d0
+  ip netns del t
+
+After the 35000 large ICMP packets pass through class 1:2, both leaves
+contend for borrowed bandwidth from class 1:1. Before the fix, class
+1:2 takes all borrowed packets and sibling 1:3 sends none despite its
+larger quantum. After the fix, sibling 1:3 takes most of the borrowed
+packets. The fix was also verified with local tdc tests along with the
+existing tdc htb selftests.
+
+Upstream commit 5c30b18f54e0.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Signed-off-by: Baiting Jiang <jbt24@mails.tsinghua.edu.cn>
+Reviewed-by: Vineet Thakran <vineet789thakran@gmail.com>
+Link: https://patch.msgid.link/20261220183654.419829-2-jbt24@mails.tsinghua.edu.cn
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/sched/sch_htb.c
++++ b/net/sched/sch_htb.c
+@@ -925,13 +925,16 @@ next:
+ 	} while (cl != start);
+ 
+ 	if (likely(skb != NULL)) {
++		s64 deficit;
++
+ 		bstats_update(&cl->bstats, skb);
+-		cl->leaf.deficit[level] -= qdisc_pkt_len(skb);
+-		if (cl->leaf.deficit[level] < 0) {
+-			cl->leaf.deficit[level] += cl->quantum;
++		deficit = (s64)cl->leaf.deficit[level] - qdisc_pkt_len(skb);
++		if (deficit < 0) {
++			deficit = max_t(s64, deficit + cl->quantum, INT_MIN);
+ 			htb_next_rb_node(level ? &cl->parent->inner.clprio[prio].ptr :
+ 						 &q->hlevel[0].hprio[prio].ptr);
+ 		}
++		cl->leaf.deficit[level] = deficit;
+ 		/* this used to be after charge_class but this constelation
+ 		 * gives us slightly better performance
+ 		 */

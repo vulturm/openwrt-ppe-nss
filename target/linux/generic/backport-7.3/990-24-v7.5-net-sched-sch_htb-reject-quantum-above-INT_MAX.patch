@@ -1,0 +1,73 @@
+From: Baiting Jiang <jbt24@mails.tsinghua.edu.cn>
+Date: Mon, 21 Dec 2026 02:36:54 +0800
+Subject: [PATCH] net/sched: sch_htb: reject quantum above INT_MAX
+
+htb_change_class() assigns the userspace __u32 hopt->quantum directly to
+the signed int cl->quantum without an upper bound check, while the
+auto-derived path (!hopt->quantum) clamps its result to [1000, 200000].
+
+Any hopt->quantum > INT_MAX therefore becomes a negative int. When
+deficit drops below zero in htb_dequeue_tree(), adding this negative
+cl->quantum decreases deficit instead of increasing it, keeping deficit
+negative and rotating the class after every packet. This inverts
+borrowed-bandwidth sharing and causes tc class dumps to report negative
+quantum values.
+
+Reject hopt->quantum > INT_MAX with -EINVAL early in htb_change_class(),
+before allocating or modifying class state, and report the error via
+extack. This keeps cl->quantum in [1, INT_MAX], avoiding signed wrap to
+negative values.
+
+Found by a formal verification tool under development and reproduced in
+a QEMU/KVM guest without kernel changes or error injection:
+
+  Q=4294967295
+  ip netns add t
+  ip -n t link add d0 type dummy
+  ip -n t link set d0 up
+  ip -n t addr add 10.77.0.1/24 dev d0
+  tc -n t qdisc add dev d0 root handle 1: htb
+  tc -n t class add dev d0 parent 1: classid 1:1 htb rate 500kbit \
+    ceil 500kbit burst 1600 cburst 1600
+  tc -n t class add dev d0 parent 1:1 classid 1:2 htb rate 1kbit \
+    ceil 500kbit burst 1600 cburst 1600 quantum $Q
+  tc -n t class add dev d0 parent 1:1 classid 1:3 htb rate 1kbit \
+    ceil 500kbit burst 1600 cburst 1600 quantum 10000
+  tc -n t filter add dev d0 parent 1: protocol ip u32 \
+    match ip dst 10.77.0.2 flowid 1:2
+  tc -n t filter add dev d0 parent 1: protocol ip u32 \
+    match ip dst 10.77.0.3 flowid 1:3
+  ip netns exec t ping -q -f -w 1 -s 1000 10.77.0.2 &
+  ip netns exec t ping -q -f -w 1 -s 1000 10.77.0.3 &
+  wait
+  tc -n t -s -d class show dev d0
+  ip netns del t
+
+Before the fix, Q=2147483647 lets class 1:2 take most borrowed packets,
+while Q=4294967295 shows "quantum -1" for 1:2 and inverts sharing so
+sibling 1:3 takes most borrowed packets. After the fix, tc class add and
+change reject quantum > INT_MAX with -EINVAL. The fix was also verified
+with local tdc tests along with the existing tdc htb selftests.
+
+Upstream commit 101c268d2495.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Signed-off-by: Baiting Jiang <jbt24@mails.tsinghua.edu.cn>
+Reviewed-by: Vineet Thakran <vineet789thakran@gmail.com>
+Link: https://patch.msgid.link/20261220183654.419829-3-jbt24@mails.tsinghua.edu.cn
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/sched/sch_htb.c
++++ b/net/sched/sch_htb.c
+@@ -1800,6 +1800,11 @@ static int htb_change_class(struct Qdisc *sch, u32 classid,
+ 	if (!hopt->rate.rate || !hopt->ceil.rate)
+ 		goto failure;
+ 
++	if (hopt->quantum > INT_MAX) {
++		NL_SET_ERR_MSG_MOD(extack, "quantum exceeds INT_MAX");
++		goto failure;
++	}
++
+ 	if (q->offload) {
+ 		/* Options not supported by the offload. */
+ 		if (hopt->rate.overhead || hopt->ceil.overhead) {

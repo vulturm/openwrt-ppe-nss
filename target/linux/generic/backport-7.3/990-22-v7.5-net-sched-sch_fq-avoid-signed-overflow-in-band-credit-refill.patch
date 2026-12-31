@@ -1,0 +1,59 @@
+From: Baiting Jiang <jbt24@mails.tsinghua.edu.cn>
+Date: Fri, 18 Dec 2026 01:13:38 +0800
+Subject: [PATCH] net/sched: sch_fq: avoid signed overflow in band credit refill
+
+Commit 29f834aa326e ("net_sched: sch_fq: add 3 bands and WRR
+scheduling") refills int pband->credit in fq_dequeue() with
+min(pband->credit + pband->quantum, pband->quantum) using fixed weights,
+and commit 49e7265fd098 ("net_sched: sch_fq: add TCA_FQ_WEIGHTS
+attribute") exposes signed 32-bit weights in [FQ_MIN_WEIGHT, INT_MAX].
+If pband->credit > 0 and the sum exceeds INT_MAX (e.g.
+weight >= 0x40000000, or on the next refill after lowering a weight from
+INT_MAX via fq_change()), the addition wraps negative and min() selects
+that negative debt instead of pband->quantum, starving the band.
+
+Since commit bc21000e99f9 ("net_sched: sch_fq: fix incorrect behavior
+for small weights") resets retry = 0 whenever pband->credit <= 0,
+setting all three weights to 0x40000000 with a low maxrate lets a
+CAP_NET_ADMIN user (including in a user and network namespace) leave
+band 0 with slightly less credit than bands 1 and 2 after dequeuing one
+packet from band 0; once a second packet on that flow is throttled, at
+least one band refills to <= 0 on every pass, so ++retry never exceeds
+FQ_BANDS and fq_dequeue() loops forever under qdisc_lock with BH
+disabled.
+
+Clamp pband->credit to at most zero before adding pband->quantum:
+min(pband->credit, 0) + pband->quantum. On refill, non-negative credit
+resets to pband->quantum without overflowing and negative deficit
+(<= -1) adds pband->quantum <= INT_MAX without overflowing, preserving
+multi-round deficit repayment for small weights without imposing a new
+UAPI upper bound on TCA_FQ_WEIGHTS.
+
+Found by a formal verification tool under development, reproduced and
+tested with a local in-kernel ARCH=um KUnit + KASAN test against
+unmodified net/sched code without error injection (covering band
+starvation, dynamic weight reduction, small-weight deficit regression,
+and the two-packet throttled loop, which timed out in UML before the
+fix); tc-testing selftests were not run.
+
+Upstream commit e2f64e35adb3.
+
+Fixes: 49e7265fd098 ("net_sched: sch_fq: add TCA_FQ_WEIGHTS attribute")
+Cc: stable@vger.kernel.org
+Signed-off-by: Baiting Jiang <jbt24@mails.tsinghua.edu.cn>
+Reviewed-by: Eric Dumazet <edumazet@kernel.org>
+Link: https://patch.msgid.link/20261217171338.1107500-1-jbt24@mails.tsinghua.edu.cn
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/sched/sch_fq.c
++++ b/net/sched/sch_fq.c
+@@ -735,8 +735,7 @@ begin:
+ 			if (++q->band_nr == FQ_BANDS)
+ 				q->band_nr = 0;
+ 			pband = &q->band_flows[q->band_nr];
+-			pband->credit = min(pband->credit + pband->quantum,
+-					    pband->quantum);
++			pband->credit = min(pband->credit, 0) + pband->quantum;
+ 			if (pband->credit > 0)
+ 				goto begin;
+ 			retry = 0;
