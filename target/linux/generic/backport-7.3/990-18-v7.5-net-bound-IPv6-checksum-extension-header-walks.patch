@@ -1,0 +1,46 @@
+From: Shawn Shao <shawnq1@163.com>
+Date: Fri, 25 Dec 2026 10:39:19 +0000
+Subject: [PATCH] net: bound IPv6 checksum extension-header walks
+
+A code review found that skb_checksum_setup_ipv6() did not bound its
+extension-header walk. A nonlinear skb with a long chain can cause repeated
+pull-tail work before the packet is rejected.
+
+Keep the walk within IP6_MAX_EXT_HDRS_CNT. The existing -EPROTO path
+rejects a chain that does not reach a transport header.
+
+Upstream commit 9b1ed5751a0a.
+
+Fixes: 3744b0964d52 ("ipv6: Implement limits on extension header parsing")
+Signed-off-by: Shawn Shao <shawnq1@163.com>
+Link: https://patch.msgid.link/20261225103919.2552792-1-shawnq1@163.com
+Signed-off-by: Willem de Bruijn <willemb@google.com>
+---
+--- a/net/core/skbuff.c
++++ b/net/core/skbuff.c
+@@ -6014,6 +6014,7 @@ static int skb_checksum_setup_ipv6(struct sk_buff *skb, bool recalculate)
+ 	u8 nexthdr;
+ 	unsigned int off;
+ 	unsigned int len;
++	int exthdr_cnt = 0;
+ 	bool fragment;
+ 	bool done;
+ 	__sum16 *csum;
+@@ -6030,7 +6031,7 @@ static int skb_checksum_setup_ipv6(struct sk_buff *skb, bool recalculate)
+ 	nexthdr = ipv6_hdr(skb)->nexthdr;
+ 
+ 	len = sizeof(struct ipv6hdr) + ntohs(ipv6_hdr(skb)->payload_len);
+-	while (off <= len && !done) {
++	while (off <= len) {
+ 		switch (nexthdr) {
+ 		case IPPROTO_DSTOPTS:
+ 		case IPPROTO_HOPOPTS:
+@@ -6090,6 +6091,8 @@ static int skb_checksum_setup_ipv6(struct sk_buff *skb, bool recalculate)
+ 			done = true;
+ 			break;
+ 		}
++		if (done || unlikely(exthdr_cnt++ >= IP6_MAX_EXT_HDRS_CNT))
++			break;
+ 	}
+ 
+ 	err = -EPROTO;

@@ -1,0 +1,51 @@
+From: Zixuan Wang <x24n8t@gmail.com>
+Date: Sat, 19 Dec 2026 03:18:36 +0800
+Subject: [PATCH] ipv6: cap RTA_DST and RTA_SRC copy size in rtm_to_fib6_config()
+
+rtm_to_fib6_config() computes plen as (rtm->rtm_dst_len + 7) >> 3 and
+(rtm->rtm_src_len + 7) >> 3 before prefix lengths are validated.
+Because rtm_ipv6_policy does not cap RTA_DST or RTA_SRC, a prefix
+length > 128 causes nla_memcpy() into the 16-byte struct in6_addr
+fields (cfg->fc_dst and cfg->fc_src) to copy up to 32 bytes,
+triggering a stack out-of-bounds write into adjacent fields of struct
+fib6_config (including from fc_src into fc_prefsrc regardless of
+CONFIG_IPV6_SUBTREES).
+
+Cap the nla_memcpy() length to sizeof(cfg->fc_dst) and
+sizeof(cfg->fc_src) instead of rejecting prefix lengths > 128 in
+rtm_to_fib6_config(), preventing the stack out-of-bounds write without
+altering existing RTM_DELROUTE behaviour.
+
+Upstream commit 1652daa01848.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Cc: stable@vger.kernel.org
+Reported-by: Vega <vega@nebusec.ai>
+Signed-off-by: Zixuan Wang <x24n8t@gmail.com>
+Signed-off-by: Ren Wei <weir@nebusec.ai>
+Reviewed-by: Ido Schimmel <idosch@nvidia.com>
+Link: https://patch.msgid.link/20261218191836.4000637-1-weir@nebusec.ai
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/ipv6/route.c
++++ b/net/ipv6/route.c
+@@ -5280,7 +5280,8 @@ static int rtm_to_fib6_config(struct sk_buff *skb, struct nlmsghdr *nlh,
+ 		if (nla_len(tb[RTA_DST]) < plen)
+ 			goto errout;
+ 
+-		nla_memcpy(&cfg->fc_dst, tb[RTA_DST], plen);
++		nla_memcpy(&cfg->fc_dst, tb[RTA_DST],
++			   min_t(int, plen, sizeof(cfg->fc_dst)));
+ 	}
+ 
+ 	if (tb[RTA_SRC]) {
+@@ -5289,7 +5290,8 @@ static int rtm_to_fib6_config(struct sk_buff *skb, struct nlmsghdr *nlh,
+ 		if (nla_len(tb[RTA_SRC]) < plen)
+ 			goto errout;
+ 
+-		nla_memcpy(&cfg->fc_src, tb[RTA_SRC], plen);
++		nla_memcpy(&cfg->fc_src, tb[RTA_SRC],
++			   min_t(int, plen, sizeof(cfg->fc_src)));
+ 	}
+ 
+ 	if (tb[RTA_PREFSRC])

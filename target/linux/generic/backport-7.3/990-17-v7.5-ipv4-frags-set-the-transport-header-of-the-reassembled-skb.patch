@@ -1,0 +1,45 @@
+From: Sanghyun Park <z2ad0nam@gmail.com>
+Date: Mon, 21 Dec 2026 20:04:00 +0900
+Subject: [PATCH] ipv4: frags: set the transport header of the reassembled skb
+
+ip_frag_reasm() turns the fragment that completes a datagram into the
+head of the queue, but it leaves the transport header as it was on the
+fragment that was queued first. For datagrams reassembled on the input
+path this is normally fine, because ip_rcv_core() has already set the
+transport header of every fragment before PRE_ROUTING.
+
+act_ct queues fragments with the same defrag user as the netfilter
+PRE_ROUTING hook (IP_DEFRAG_CONNTRACK_IN + zone), and on a tc egress
+hook those fragments have not been through ip_rcv_core(). Their
+transport header may not follow the IP header, or may not be set at
+all. If the netfilter hook then completes the datagram with a fragment
+received on input, ip_local_deliver_finish() pulls
+skb_network_header_len() bytes computed from that stale value, and the
+transport protocol handler reads its header from outside the packet.
+
+Set the transport header right after the IP header of the rebuilt
+datagram, as ip_rcv_core() does for packets that are not fragmented.
+
+I reproduced this on x86_64 in QEMU with KASAN, which reports a bad
+read in udp_rcv(), using a reproducer that I can share privately.
+With this patch the reproducer gives no warning or KASAN report.
+
+Upstream commit bc400e59afca.
+
+Fixes: b57dc7c13ea9 ("net/sched: Introduce action ct")
+Cc: stable@vger.kernel.org
+Signed-off-by: Sanghyun Park <z2ad0nam@gmail.com>
+Reviewed-by: Ido Schimmel <idosch@nvidia.com>
+Link: https://patch.msgid.link/20261221110400.168736-1-z2ad0nam@gmail.com
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/ipv4/ip_fragment.c
++++ b/net/ipv4/ip_fragment.c
+@@ -436,6 +436,7 @@ static int ip_frag_reasm(struct ipq *qp, struct sk_buff *skb,
+ 
+ 	iph = ip_hdr(skb);
+ 	iph->tot_len = htons(len);
++	skb->transport_header = skb->network_header + ip_hdrlen(skb);
+ 	iph->tos |= ecn;
+ 
+ 	/* When we set IP_DF on a refragmented skb we must also force a

@@ -1,0 +1,74 @@
+From: Jiayuan Chen <jiayuan.chen@linux.dev>
+Date: Tue, 22 Dec 2026 10:39:38 +0800
+Subject: [PATCH] ipv6: fix IPv6 route being linked to an IPv4 nexthop
+
+syzbot reported crashes consistent with this race [1] [2].
+
+Since RTM_NEWROUTE does not hold RTNL anymore, a nexthop can be replaced
+with an IPv4 one after the route checked it and before the route is
+linked to it:
+
+  CPU0 (RTM_NEWROUTE)                 CPU1 (RTM_NEWNEXTHOP, replace)
+
+  ip6_route_info_create_nh()
+    fib6_check_nexthop(nh) // IPv6
+    rt->nh = nh
+                                      rtnl_net_lock()
+                                      replace_nexthop()
+                                        fib6_check_nh_list()
+                                          // old->f6i_list is empty
+                                        replace_nexthop_single()
+                                          old->nh_info = newi // IPv4
+                                      rtnl_net_unlock()
+  fib6_add_rt2node_nh()
+    list_add(&rt->nh_list, &nh->f6i_list)
+
+The IPv6 route then points at an IPv4 nexthop, and a later lookup calls
+nexthop_fib6_nh() which returns NULL, leading to a NULL deref.
+
+nexthop replace runs under RTNL. Take RTNL too when adding an IPv6 route
+with a nexthop id, so the two are serialized: either replace sees the
+route in f6i_list and is rejected, or the route sees the replaced
+nexthop and is rejected.
+
+Routes without a nexthop id stay lockless.
+
+[1] https://syzkaller.appspot.com/bug?id=e17283eb2f8dcf3dd9b47fe6f67a95f71faadad0
+[2] https://syzkaller.appspot.com/bug?id=fe3672b290333aced7f4fbf0d3af5dbe7a933878
+
+Upstream commit 76e08a536900.
+
+Fixes: 169fd62799e8 ("ipv6: Get rid of RTNL for SIOCADDRT and RTM_NEWROUTE.")
+Suggested-by: Ido Schimmel <idosch@nvidia.com>
+Signed-off-by: Jiayuan Chen <jiayuan.chen@linux.dev>
+Reviewed-by: Ido Schimmel <idosch@nvidia.com>
+Link: https://patch.msgid.link/20261222023941.117998-1-jiayuan.chen@linux.dev
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/ipv6/route.c
++++ b/net/ipv6/route.c
+@@ -5690,6 +5690,7 @@ static int inet6_rtm_delroute(struct sk_buff *skb, struct nlmsghdr *nlh,
+ static int inet6_rtm_newroute(struct sk_buff *skb, struct nlmsghdr *nlh,
+ 			      struct netlink_ext_ack *extack)
+ {
++	struct net *net = sock_net(skb->sk);
+ 	struct fib6_config cfg;
+ 	int err;
+ 
+@@ -5702,8 +5703,15 @@ static int inet6_rtm_newroute(struct sk_buff *skb, struct nlmsghdr *nlh,
+ 
+ 	if (cfg.fc_mp)
+ 		return ip6_route_multipath_add(&cfg, extack);
+-	else
++
++	if (!cfg.fc_nh_id)
+ 		return ip6_route_add(&cfg, GFP_KERNEL, extack);
++
++	rtnl_net_lock(net);
++	err = ip6_route_add(&cfg, GFP_KERNEL, extack);
++	rtnl_net_unlock(net);
++
++	return err;
+ }
+ 
+ /* add the overhead of this fib6_nh to nexthop_len */

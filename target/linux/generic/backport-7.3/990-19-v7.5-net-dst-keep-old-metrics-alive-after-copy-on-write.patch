@@ -1,0 +1,108 @@
+From: Hyunwoo Kim <imv4bel@gmail.com>
+Date: Mon, 28 Dec 2026 08:50:43 +0900
+Subject: [PATCH] net: dst: keep old metrics alive after copy-on-write
+
+An IPv6 redirect exception can share metrics with its parent FIB route.
+A TCP send can load the metrics pointer before a Router Advertisement
+updates the exception's MTU. On this shared exception, the MTU update
+triggers copy-on-write, which drops the exception's reference to the old
+metrics. A subsequent Router Advertisement with a zero router lifetime
+removes the FIB route and purges the exception. The purge drops the
+exception's reference to the FIB route even if a socket still holds the
+dst. Once the last reference to the old metrics is dropped, the TCP send
+reads the MTU from freed memory.
+
+The race was reproduced by inserting mdelay() between the pointer load
+and dereference in dst_metric_raw(). KASAN reported:
+
+ BUG: KASAN: slab-use-after-free in ip6_dst_mtu_maybe_forward.constprop.0+0x2f9/0x320
+ Read of size 4 at addr ffff88800bc59804 by task poc/94
+ ...
+ Call Trace:
+  <TASK>
+  ...
+  ip6_dst_mtu_maybe_forward.constprop.0+0x2f9/0x320
+  tcp_current_mss+0x16f/0x510
+  ...
+  tcp_send_mss+0x1c/0x220
+  tcp_sendmsg_locked+0x595/0x3ad0
+  ...
+  tcp_sendmsg+0x26/0x40
+  sock_write_iter+0x361/0x4d0
+  ...
+  </TASK>
+ ...
+ Allocated by task 89:
+  ...
+  fib6_metric_set+0xec/0x1f0
+  ndisc_router_discovery+0x2716/0x3530
+ ...
+ Freed by task 0:
+  ...
+  kfree+0x15c/0x590
+  ip6_dst_destroy+0x29b/0x360
+  dst_destroy+0xaf/0x320
+  rcu_core+0x6b1/0x1e00
+  ...
+
+Transfer the dst's existing reference to the old refcounted metrics to
+the new copy by storing the old metrics pointer in struct dst_metrics.
+Drop it when the copy is freed.
+
+This issue was found through AI-based auditing.
+
+Upstream commit 14fad56fae19.
+
+Fixes: f5b51fe804ec ("ipv6: route: purge exception on removal")
+Cc: stable@vger.kernel.org
+Suggested-by: Ido Schimmel <idosch@nvidia.com>
+Signed-off-by: Hyunwoo Kim <imv4bel@gmail.com>
+Reviewed-by: Ido Schimmel <idosch@nvidia.com>
+Link: https://patch.msgid.link/azGkU00Axj6qyexM@v4bel
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/include/net/dst.h
++++ b/include/net/dst.h
+@@ -100,6 +100,7 @@ struct dst_entry {
+ struct dst_metrics {
+ 	u32		metrics[RTAX_MAX];
+ 	refcount_t	refcnt;
++	struct dst_metrics *old;
+ } __aligned(4);		/* Low pointer bits contain DST_METRICS_FLAGS */
+ extern const struct dst_metrics dst_default_metrics;
+ 
+--- a/include/net/ip.h
++++ b/include/net/ip.h
+@@ -563,8 +563,11 @@ void ip_dst_metrics_put(struct dst_entry *dst)
+ {
+ 	struct dst_metrics *p = (struct dst_metrics *)DST_METRICS_PTR(dst);
+ 
+-	if (p != &dst_default_metrics && refcount_dec_and_test(&p->refcnt))
++	if (p != &dst_default_metrics && refcount_dec_and_test(&p->refcnt)) {
++		if (p->old)
++			ip_fib_metrics_put(p->old);
+ 		kfree(p);
++	}
+ }
+ 
+ void __ip_select_ident(struct net *net, struct iphdr *iph, int segs);
+--- a/net/core/dst.c
++++ b/net/core/dst.c
+@@ -198,6 +198,7 @@ u32 *dst_cow_metrics_generic(struct dst_entry *dst, unsigned long old)
+ 		unsigned long prev, new;
+ 
+ 		refcount_set(&p->refcnt, 1);
++		p->old = old & DST_METRICS_REFCOUNTED ? old_p : NULL;
+ 		memcpy(p->metrics, old_p->metrics, sizeof(p->metrics));
+ 
+ 		new = (unsigned long) p;
+@@ -208,9 +209,6 @@ u32 *dst_cow_metrics_generic(struct dst_entry *dst, unsigned long old)
+ 			p = (struct dst_metrics *)__DST_METRICS_PTR(prev);
+ 			if (prev & DST_METRICS_READ_ONLY)
+ 				p = NULL;
+-		} else if (prev & DST_METRICS_REFCOUNTED) {
+-			if (refcount_dec_and_test(&old_p->refcnt))
+-				kfree(old_p);
+ 		}
+ 	}
+ 	BUILD_BUG_ON(offsetof(struct dst_metrics, metrics) != 0);

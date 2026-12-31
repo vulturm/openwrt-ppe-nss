@@ -1,0 +1,58 @@
+From: Cygnus Qiu <eritque-arcus@ikuyo.dev>
+Date: Wed, 23 Dec 2026 17:56:13 -0500
+Subject: [PATCH] net: lwtunnel: bound the headroom on input
+
+lwtunnel_input() can run many times on one packet: SRv6 behaviors strip
+headers and pass the packet to dst_input(), and its route can lead to
+the next behavior. Nothing bounds how much they strip in total, but the
+skb header offsets are 16 bits wide. The recursion limit does not bound
+it either: one pass can strip 24 KiB.
+
+When an offset wraps, later code computes a negative header offset or
+length, uses it as u32 and moves skb->data out of the buffer, where the
+kernel reads or writes. An unprivileged user can trigger this in a user
+and network namespace, and a remote host can on some SRv6 routers.
+
+Commit b10c986f1769 ("net: prevent receive header offset overflow during
+decapsulation") added a limit to the receive path, which these packets
+do not pass again. Apply the same limit and drop reason on entry to
+lwtunnel_input(). Since commit 3744b0964d52 ("ipv6: Implement limits on
+extension header parsing") one pass of a built-in behavior strips less
+than 25 KiB, so its offsets stay below 64 KiB; trees without that commit
+need it too. The check belongs here and not in one behavior: several of
+them strip headers, and the packet decides how many passes it takes.
+
+Found with afb-afl, an LLM-driven kernel audit/repro pipeline; the fix
+and this changelog were drafted with LLM assistance. Tested in QEMU on
+7.4.0-gc4a6ad67fcaf, 6.18.71-rc1, 6.12.124-rc1, 6.6.166, and 6.1.196
+plus the extension header limit: the packets that panic unmodified KASAN
+builds are dropped in 3 of 3 runs each. Mainline without KASAN drops
+them too. Normal nested packets are delivered. On mainline the srv6
+selftests give the same result with and without the patch: all pass (8
+flavors checks and csum_complete skipped), except 24 of 66 checks of
+srv6_encap_lookup_l3vpn. lwt_dst_cache_ref_loop passes without a
+kmemleak report. A reproducer is available on request.
+
+Upstream commit 79f976e8d1eb.
+
+Fixes: 140f04c33bbc ("ipv6: sr: implement several seg6local actions")
+Cc: <stable@vger.kernel.org> # 6.1.x: 3744b0964d52: ipv6: Implement limits on extension header parsing
+Signed-off-by: Cygnus Qiu <eritque-arcus@ikuyo.dev>
+Reviewed-by: Ido Schimmel <idosch@nvidia.com>
+Link: https://patch.msgid.link/20261223225613.1998114-1-eritque-arcus@ikuyo.dev
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/core/lwtunnel.c
++++ b/net/core/lwtunnel.c
+@@ -444,6 +444,11 @@ int lwtunnel_input(struct sk_buff *skb)
+ 		goto drop;
+ 	}
+ 
++	if (unlikely(skb_headroom(skb) > SKB_MAX_RX_HEADROOM)) {
++		kfree_skb_reason(skb, SKB_DROP_REASON_SKB_RX_HEADROOM);
++		return -EINVAL;
++	}
++
+ 	dst = skb_dst(skb);
+ 	if (!dst) {
+ 		ret = -EINVAL;

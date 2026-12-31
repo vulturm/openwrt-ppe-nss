@@ -1,0 +1,67 @@
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Thu, 24 Dec 2026 21:28:27 +0000
+Subject: [PATCH] ipv6: bound routing header recursion
+
+The SRH and RPL receivers call dst_input() after looking up each next
+segment. A non-loopback local route can re-enter ip6_input() without
+consuming Hop Limit, so a long routing header can exhaust the kernel
+stack.
+
+Bound these non-loopback handoffs with dev_xmit_recursion(), as
+lwtunnel_input() already does. At the limit, count an input discard and
+drop the packet with RECURSION_LIMIT.
+
+This bug was found and fixed with AI coding tools (OpenAI Codex agents,
+with review by Claude).
+
+Upstream commit c61150301906.
+
+Cc: stable@vger.kernel.org
+Fixes: 1ababeba4a21 ("ipv6: implement dataplane support for rthdr type 4 (Segment Routing Header)")
+Fixes: 8610c7c6e3bd ("net: ipv6: add support for rpl sr exthdr")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Reviewed-by: Ido Schimmel <idosch@nvidia.com>
+Link: https://patch.msgid.link/20261224-ipv6-rthdr-bound-v7-v7-1-c79b075e5a85@certik.com
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/ipv6/exthdrs.c
++++ b/net/ipv6/exthdrs.c
+@@ -368,6 +368,20 @@ static void seg6_update_csum(struct sk_buff *skb)
+ 			   (__be32 *)addr);
+ }
+ 
++static void ipv6_rthdr_dst_input(struct sk_buff *skb, struct net *net,
++				 struct inet6_dev *idev)
++{
++	if (dev_xmit_recursion()) {
++		__IP6_INC_STATS(net, idev, IPSTATS_MIB_INDISCARDS);
++		kfree_skb_reason(skb, SKB_DROP_REASON_RECURSION_LIMIT);
++		return;
++	}
++
++	dev_xmit_recursion_inc();
++	dst_input(skb);
++	dev_xmit_recursion_dec();
++}
++
+ static int ipv6_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
+ {
+ 	struct inet6_skb_parm *opt = IP6CB(skb);
+@@ -473,7 +487,7 @@ looped_back:
+ 		goto looped_back;
+ 	}
+ 
+-	dst_input(skb);
++	ipv6_rthdr_dst_input(skb, net, idev);
+ 
+ 	return -1;
+ }
+@@ -639,7 +653,7 @@ looped_back:
+ 		goto looped_back;
+ 	}
+ 
+-	dst_input(skb);
++	ipv6_rthdr_dst_input(skb, net, idev);
+ 
+ 	return -1;
+ }
