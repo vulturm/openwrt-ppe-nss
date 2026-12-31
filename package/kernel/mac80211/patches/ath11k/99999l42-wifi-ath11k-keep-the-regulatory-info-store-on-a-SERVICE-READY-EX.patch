@@ -1,0 +1,50 @@
+From: Zhao Li <enderaoelyther@gmail.com>
+Date: Wed, 18 Nov 2026 23:29:42 +0800
+Subject: [PATCH] wifi: ath11k: keep the regulatory info store on a SERVICE_READY_EXT error
+
+ab->reg_info_store lives as long as the device. The first
+SERVICE_READY_EXT event allocates it, every later firmware start reuses
+it, the regulatory events keep the rules of each radio in it, and
+ath11k_reg_free() frees it together with those rules when the device is
+freed.
+
+Commit 64828f091c7d ("wifi: ath11k: fix reg_info_store leak in
+ath11k_service_ready_ext_event()") frees the store and clears the
+pointer on the SERVICE_READY_EXT error path. When the event fails after
+a firmware restart, that leaks the rules the store holds and leaves the
+store NULL while the radios stay registered with mac80211:
+ath11k_reg_handle_chan_list() then writes through the NULL pointer, and
+the 6 GHz paths of ath11k_mac_op_add_interface(),
+ath11k_mac_parse_tx_pwr_env() and ath11k_mac_op_sta_state() read
+through it. The leak that commit addressed, a store allocated by a
+first start that later fails, no longer needs it: ath11k_core_free()
+frees the regulatory state on every teardown path.
+
+Do not free the store on the error path.
+
+AI assistance was used.
+
+Submitted, not merged yet: https://patchwork.kernel.org/patch/14997627/
+
+Fixes: 64828f091c7d ("wifi: ath11k: fix reg_info_store leak in ath11k_service_ready_ext_event()")
+Cc: stable@vger.kernel.org
+Signed-off-by: Zhao Li <enderaoelyther@gmail.com>
+---
+--- a/drivers/net/wireless/ath/ath11k/wmi.c
++++ b/drivers/net/wireless/ath/ath11k/wmi.c
+@@ -5426,15 +5426,6 @@ static int ath11k_service_ready_ext_event(struct ath11k_base *ab,
+ 
+ err:
+ 	kfree(svc_rdy_ext.mac_phy_caps);
+-
+-	/*
+-	 * During TLV iteration the WMI_TAG_SOC_HAL_REG_CAPABILITIES
+-	 * handler may have allocated ab->reg_info_store, so free it
+-	 * on error to avoid a memory leak
+-	 */
+-	kfree(ab->reg_info_store);
+-	ab->reg_info_store = NULL;
+-
+ 	ath11k_wmi_free_dbring_caps(ab);
+ 	return ret;
+ }

@@ -1,0 +1,47 @@
+From: Julius Bairaktaris <julius@bairaktaris.de>
+Date: Sat, 19 Dec 2026 06:59:46 +0100
+Subject: [PATCH] wifi: ath11k: clear is_reset before a reset ends
+
+ath11k_mac_op_reconfig_complete() ends a reset by decrementing
+reset_count and completing reset_complete, and only then clears
+is_reset. A firmware crash reported in between queues a reset that finds
+reset_count back at zero, does not wait, and sets is_reset; the late
+store of the ending reset then clears it again. The new reset runs with
+is_reset clear: ath11k_mac_op_start() does not wait for its firmware in
+ath11k_mac_wait_reconfigure(), and ath11k_core_restart() treats its
+restart as one without a reset and never ends it.
+
+Clear is_reset and update fail_cont_count first, and order those
+stores before the decrement with smp_mb__before_atomic(). The
+atomic_inc_return() in ath11k_core_reset() is fully ordered, so a reset
+that sees the decremented count also sees is_reset cleared, and its own
+store wins.
+
+Submitted, not merged yet: https://patchwork.kernel.org/patch/15110926/
+
+Fixes: 13da397f884d ("ath11k: add support for device recovery for QCA6390/WCN6855")
+Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -10522,10 +10522,18 @@ ath11k_mac_op_reconfig_complete(struct ieee80211_hw *hw,
+ 			 * the recovery has to be done for each radio
+ 			 */
+ 			if (recovery_count == ab->num_radios) {
+-				atomic_dec(&ab->reset_count);
+-				complete(&ab->reset_complete);
+ 				ab->is_reset = false;
+ 				atomic_set(&ab->fail_cont_count, 0);
++
++				/*
++				 * A reset that starts once reset_count is
++				 * down sets is_reset; order the stores above
++				 * before it. Pairs with the
++				 * atomic_inc_return() in ath11k_core_reset().
++				 */
++				smp_mb__before_atomic();
++				atomic_dec(&ab->reset_count);
++				complete(&ab->reset_complete);
+ 				ath11k_dbg(ab, ATH11K_DBG_BOOT, "reset success\n");
+ 			}
+ 		}

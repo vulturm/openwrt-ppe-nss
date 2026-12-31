@@ -1,0 +1,44 @@
+From: Zhao Li <enderaoelyther@gmail.com>
+Date: Wed, 18 Nov 2026 23:29:41 +0800
+Subject: [PATCH] wifi: ath11k: free the regulatory state when the device is freed
+
+The regulatory state of struct ath11k_base, the reg_info_store array
+with the rules it holds and the default_regd[] and new_regd[] domains,
+lives as long as the device, but ath11k_reg_free() runs from
+ath11k_core_soc_destroy(), which only ath11k_core_deinit() calls. The
+teardown paths that follow a failed start skip ath11k_core_deinit():
+ath11k_pci_remove() when ATH11K_FLAG_QMI_FAIL is set, and
+ath11k_ahb_remove() and ath11k_ahb_shutdown() when
+ATH11K_FLAG_REGISTERED is clear. They reach ath11k_core_free(), which
+frees ab, and whatever regulatory state the failed start allocated
+leaks.
+
+Free the regulatory state in ath11k_core_free(), which every teardown
+path reaches, right before ab itself.
+
+AI assistance was used.
+
+Submitted, not merged yet: https://patchwork.kernel.org/patch/14997626/
+
+Fixes: 61a57e51e46e ("ath11k: fix rmmod failure if qmi sequence fails")
+Cc: stable@vger.kernel.org # needs adjustments for <= 5.15
+Signed-off-by: Zhao Li <enderaoelyther@gmail.com>
+---
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -2197,7 +2197,6 @@ static void ath11k_core_soc_destroy(struct ath11k_base *ab)
+ {
+ 	ath11k_debugfs_soc_destroy(ab);
+ 	ath11k_dp_free(ab);
+-	ath11k_reg_free(ab);
+ 	ath11k_qmi_deinit_service(ab);
+ }
+ 
+@@ -3251,6 +3250,7 @@ void ath11k_core_free(struct ath11k_base *ab)
+ 	ath11k_wds_stop(ab);
+ 	destroy_workqueue(ab->workqueue_aux);
+ 	destroy_workqueue(ab->workqueue);
++	ath11k_reg_free(ab);
+ 
+ 	kfree(ab);
+ }
