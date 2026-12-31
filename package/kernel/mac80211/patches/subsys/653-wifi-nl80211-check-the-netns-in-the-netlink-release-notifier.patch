@@ -1,0 +1,53 @@
+From: =?utf-8?q?Andreas_Lindstr=C3=B6m-=C3=85berg?=
+Date: Wed, 30 Dec 2026 19:15:21 +0100
+Subject: [PATCH] wifi: nl80211: check the netns in the netlink release notifier
+
+nl80211_netlink_notify() cleans up what was tied to a released socket
+by comparing portids only: socket-owned interfaces and connections,
+scheduled scans, frame and beacon registrations, peer measurements.
+Netlink portids are only unique within a network namespace, and autobind
+takes them from the PID as seen in the caller's PID namespace, so a
+process in a container routinely gets the portid of an unrelated
+process on the host. When it closes its socket, everything the host
+process owns is torn down.
+
+This took down iwd's interfaces when a container health check ran
+"wg show" with a PID equal to iwd's portid. No privilege is needed.
+
+Commands only reach a wiphy from the namespace it is in, so whatever
+is tied to a socket was set up from the wiphy's namespace. Skip the
+wiphys that are not in the namespace of the released socket.
+
+Not covered: a wiphy moved with NL80211_CMD_SET_WIPHY_NETNS keeps its
+recorded portids, and the indoor regulatory setting is not per wiphy.
+
+The same was fixed for hwsim radios in commit c74619e7602e ("wifi:
+mac80211_hwsim: Limit destroy_on_close radio removal to netgroup"),
+where this case came up in review.
+
+Submitted, not merged yet: https://patchwork.kernel.org/patch/15136456/
+
+Link: https://lore.kernel.org/linux-wireless/20251103082436.30483-1-martin@strongswan.org/
+Fixes: 026331c4d9b5 ("cfg80211/mac80211: allow registering for and sending action frames")
+Cc: stable@vger.kernel.org
+Assisted-by: Claude:claude-fable-5-2
+Signed-off-by: Andreas Lindström-Åberg <andreas@lindstrom-aberg.se>
+---
+--- a/net/wireless/nl80211.c
++++ b/net/wireless/nl80211.c
+@@ -24905,6 +24905,15 @@ static int nl80211_netlink_notify(struct notifier_block * nb,
+ 	list_for_each_entry_rcu(rdev, &cfg80211_rdev_list, list) {
+ 		struct cfg80211_sched_scan_request *sched_scan_req;
+ 
++		/*
++		 * Netlink portids are only unique within a network namespace,
++		 * so a socket in a different namespace can share the portid of
++		 * an object's owner here. Only releases from the wiphy's own
++		 * namespace can refer to its owners; skip all others.
++		 */
++		if (!net_eq(wiphy_net(&rdev->wiphy), notify->net))
++			continue;
++
+ 		list_for_each_entry_rcu(sched_scan_req,
+ 					&rdev->sched_scan_req_list,
+ 					list) {
