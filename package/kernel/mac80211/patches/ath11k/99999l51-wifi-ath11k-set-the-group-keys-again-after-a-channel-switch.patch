@@ -1,0 +1,88 @@
+From: Christopher Griffin <christophergriffin05@gmail.com>
+Date: Sun, 29 Nov 2026 22:53:59 -0600
+Subject: [PATCH] wifi: ath11k: set the group keys again after a channel switch
+
+After a channel switch an AP vdev goes on sending its group addressed
+frames under the group key index it used before the switch, and the
+firmware does not take the next new group key for them. hostapd rotates
+the group key to the other index, the driver installs it, the firmware
+acknowledges it, and the frames still go out under the old index. A
+station that was associated across the rotation holds both keys and
+notices nothing. A station that joins after it is given the new key
+only and cannot decrypt a single group addressed frame, so no ARP
+request and no DHCP answer sent as a broadcast reaches it, until the
+next rotation gives the old index a new key: a day later with
+hostapd's default.
+
+Seen on IPQ8074 with WLAN.HK.2.9.0.1 and on IPQ6018 with
+WLAN.HK.2.5.0.1, on every BSS of the radio, with the vdev restart of
+ath11k_mac_update_vif_chan() as well as when the vdevs are stopped and
+started again. A monitor shows the group frames under the old key
+index with their packet numbers running on.
+
+The first group key command after the switch is the one that has no
+effect on the key the firmware transmits with. Setting an unchanged
+key again never moves that key, which is why setting the keys again
+when the first station joins (commit 97acb0259cc9 ("wifi: ath11k: fix
+group data packet drops during rekey")) does not cure a BSS in this
+state. But sent right after the switch, for the keys already in place,
+it costs nothing and the rotation's key that follows is taken. It does
+not restart the packet numbers of the keys either, so stations already
+associated are not disturbed.
+
+Set the group keys of an AP vdev again once it is up on the new
+channel. On IPQ6018 a station that joined after a switch and one
+rotation was deaf in each of three runs without the change and
+decrypted both BSSs of the radio with it; on IPQ8074 both BSSs
+decrypted after each of two switches and rotations with it.
+
+The change and this message were written with Claude, an AI coding
+assistant.
+
+Submitted, not merged yet: https://patchwork.kernel.org/patch/15035842/ Adapted to this tree.
+
+Tested-on: IPQ6018 hw1.0 AHB WLAN.HK.2.5.0.1-03982-QCAHKSWPL_SILICONZ-3
+Tested-on: IPQ8074 hw2.0 AHB WLAN.HK.2.9.0.1-02146-QCAHKSWPL_SILICONZ-1
+Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -1735,6 +1735,8 @@ void ath11k_mac_bcn_tx_event(struct ath11k_vif *arvif)
+ 	ath11k_mac_setup_bcn_tmpl(arvif);
+ }
+ 
++static int ath11k_set_group_keys(struct ath11k_vif *arvif);
++
+ static void ath11k_mac_vdev_up_after_switch(struct ath11k_vif *arvif)
+ {
+ 	struct ath11k_vif *tx_arvif = ath11k_mac_get_tx_arvif(arvif);
+@@ -1749,9 +1751,28 @@ static void ath11k_mac_vdev_up_after_switch(struct ath11k_vif *arvif)
+ 				 tx_arvif ? tx_arvif->bssid : NULL,
+ 				 arvif->vif->bss_conf.bssid_index,
+ 				 1 << arvif->vif->bss_conf.bssid_indicator);
+-	if (ret)
++	if (ret) {
+ 		ath11k_warn(ar->ab, "failed to bring vdev up %d: %d\n",
+ 			    arvif->vdev_id, ret);
++		return;
++	}
++
++	if (arvif->vdev_type != WMI_VDEV_TYPE_AP)
++		return;
++
++	/* After a channel switch the firmware goes on sending group
++	 * addressed frames under the key index it used before, and
++	 * the first group key command after the switch does not
++	 * change that: stations that join after the next rekey could
++	 * not decrypt them until the rekey after it. Set the group
++	 * keys again as they are, so that the next new key is taken.
++	 * This neither restarts their packet numbers nor changes the
++	 * key in use.
++	 */
++	ret = ath11k_set_group_keys(arvif);
++	if (ret)
++		ath11k_warn(ar->ab, "failed to set group keys of vdev %d after channel switch: %d\n",
++			    arvif->vdev_id, ret);
+ }
+ 
+ /* mac80211 has set the beacon for the channel that the AP switched to */

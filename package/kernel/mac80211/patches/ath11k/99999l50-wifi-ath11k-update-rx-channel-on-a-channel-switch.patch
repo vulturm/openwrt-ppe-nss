@@ -1,0 +1,38 @@
+From: Christopher Griffin <christophergriffin05@gmail.com>
+Date: Sat, 24 Oct 2026 19:32:35 -0500
+Subject: [PATCH] wifi: ath11k: update rx_channel on a channel switch
+
+ath11k keeps the radio's current channel in ar->rx_channel: survey dumps
+flag that channel as in use, and only for it is the bss channel info
+requested. ath11k_mac_op_add_chanctx() sets it, but a channel switch
+(CSA, or hostapd's switch_chan) goes through ath11k_mac_update_vif_chan(),
+which leaves it at the old channel ("TODO: Update ar->rx_channel"). After
+a switch the survey keeps marking the old channel as in use and never
+refreshes the new one.
+
+Set it to the new context's channel, as ath10k does in its
+ath10k_mac_update_vif_chan(). ath11k uses one channel context per radio,
+so every vif in the switch moves to the same channel.
+
+Tested-on: IPQ8074 hw2.0 AHB WLAN.HK.2.9.0.1-02146-QCAHKSWPL_SILICONZ-1
+
+Submitted, not merged yet: https://patchwork.kernel.org/patch/14912604/
+
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -8972,7 +8972,11 @@ ath11k_mac_update_vif_chan(struct ath11k *ar,
+ 	 * should be available for the channel switch now.
+ 	 */
+ 
+-	/* TODO: Update ar->rx_channel */
++	if (n_vifs) {
++		spin_lock_bh(&ar->data_lock);
++		ar->rx_channel = vifs[0].new_ctx->def.chan;
++		spin_unlock_bh(&ar->data_lock);
++	}
+ 
+ 	for (i = 0; i < n_vifs; i++) {
+ 		arvif = ath11k_vif_to_arvif(vifs[i].vif);
