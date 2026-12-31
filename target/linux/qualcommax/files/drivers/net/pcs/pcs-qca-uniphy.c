@@ -878,7 +878,8 @@ static int uniphy_link_up_usxgmii(struct phylink_pcs *pcs, int speed)
 
 	/* Configure XPCS speed */
 	ret = regmap_update_bits(uniphy->regmap, XPCS_MII_CTRL,
-				 XPCS_SPEED_MASK, val | XPCS_DUPLEX_FULL);
+				 XPCS_SPEED_MASK | XPCS_DUPLEX_FULL,
+				 val | XPCS_DUPLEX_FULL);
 	if (ret)
 		return ret;
 
