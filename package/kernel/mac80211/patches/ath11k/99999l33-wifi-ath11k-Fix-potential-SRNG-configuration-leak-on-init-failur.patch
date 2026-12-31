@@ -1,0 +1,42 @@
+From: Guangshuo Li <liguangshuo@mail.sdu.edu.cn>
+Date: Wed, 4 Nov 2026 10:33:42 +0800
+Subject: [PATCH] wifi: ath11k: Fix potential SRNG configuration leak on init failure
+
+If either DMA pointer-buffer allocation fails after the SRNG
+configuration is copied, HAL initialization returns without freeing
+the copy. Its callers skip HAL deinitialization on this error.
+
+Free the configuration on both allocation failure paths and clear
+its pointer before returning.
+
+Upstream commit 924f3233c5.
+
+Fixes: f7eb4b04ce6f ("ath11k: hal: create hw_srng_config dynamically")
+Signed-off-by: Guangshuo Li <liguangshuo@mail.sdu.edu.cn>
+Reviewed-by: Rameshkumar Sundaram <rameshkumar.sundaram@oss.qualcomm.com>
+Reviewed-by: Baochen Qiang <baochen.qiang@oss.qualcomm.com>
+Link: https://patch.msgid.link/20261104-db9e3c75b3-wifi-ath11k-1@mail.sdu.edu.cn
+Signed-off-by: Jeff Johnson <jeff.johnson@oss.qualcomm.com>
+---
+--- a/drivers/net/wireless/ath/ath11k/hal.c
++++ b/drivers/net/wireless/ath/ath11k/hal.c
+@@ -1374,7 +1374,7 @@ int ath11k_hal_srng_init(struct ath11k_base *ab)
+ 
+ 	ret = ath11k_hal_alloc_cont_rdp(ab);
+ 	if (ret)
+-		goto err_hal;
++		goto err_free_config;
+ 
+ 	ret = ath11k_hal_alloc_cont_wrp(ab);
+ 	if (ret)
+@@ -1386,7 +1386,9 @@ int ath11k_hal_srng_init(struct ath11k_base *ab)
+ 
+ err_free_cont_rdp:
+ 	ath11k_hal_free_cont_rdp(ab);
+-
++err_free_config:
++	kfree(hal->srng_config);
++	hal->srng_config = NULL;
+ err_hal:
+ 	return ret;
+ }

@@ -1,0 +1,28 @@
+From: Jiale Yao <yaojiale02@163.com>
+Date: Thu, 29 Oct 2026 12:18:09 +0800
+Subject: [PATCH] wifi: ath11k: validate DMA ring capability TLVs
+
+The service-ready parser counts DMA ring capability TLVs and later
+indexes the firmware array using the full structure stride.  It does not
+validate that each TLV payload covers that structure, so a short element
+can cause out-of-bounds reads.
+
+Add a minimum-length policy for DMA ring capability TLVs.
+
+Submitted, not merged yet: https://patchwork.kernel.org/patch/14922998/
+
+Fixes: bd6478559e27 ("ath11k: Add direct buffer ring support")
+Cc: stable@vger.kernel.org
+Signed-off-by: Jiale Yao <yaojiale02@163.com>
+---
+--- a/drivers/net/wireless/ath/ath11k/wmi.c
++++ b/drivers/net/wireless/ath/ath11k/wmi.c
+@@ -169,6 +169,8 @@ static const struct wmi_tlv_policy wmi_tlv_policies[] = {
+ 		.min_len = sizeof(struct wmi_dma_buf_release_meta_data) - TLV_HDR_SIZE },
+ 	[WMI_TAG_HW_MODE_CAPABILITIES] = {
+ 		.min_len = sizeof(struct wmi_hw_mode_capabilities) - TLV_HDR_SIZE },
++	[WMI_TAG_DMA_RING_CAPABILITIES] = {
++		.min_len = sizeof(struct wmi_dma_ring_capabilities) - TLV_HDR_SIZE },
+ };
+ 
+ #define PRIMAP(_hw_mode_) \
