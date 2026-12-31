@@ -1,0 +1,27 @@
+From: Johannes Berg <johannes.berg@intel.com>
+Date: Mon, 5 Oct 2026 22:48:01 +0200
+Subject: [PATCH] wifi: mac80211: fix TDLS setup frame length check
+
+If TDLS setup packets are created by AF_PACKET or so, then
+the payload may not be present. Since we only care about
+those mac80211 generated (which are linear), just replace
+the skb->len check with a skb_headlen() check to avoid any
+out-of-bounds accesses.
+
+Upstream commit 2f4bb025e9.
+
+Assisted-by: LLM
+Link: https://patch.msgid.link/20261005224950.c3cf023d5191.Id537db8aca13e6df999938a3bc4cc6ce2a28f733@changeid
+Signed-off-by: Johannes Berg <johannes.berg@intel.com>
+---
+--- a/net/mac80211/tx.c
++++ b/net/mac80211/tx.c
+@@ -2661,7 +2661,7 @@ static inline bool ieee80211_is_tdls_setup(struct sk_buff *skb)
+ 	u16 ethertype = (skb->data[12] << 8) | skb->data[13];
+ 
+ 	return ethertype == ETH_P_TDLS &&
+-	       skb->len > 14 &&
++	       skb_headlen(skb) > 14 &&
+ 	       skb->data[14] == WLAN_TDLS_SNAP_RFTYPE;
+ }
+ 
