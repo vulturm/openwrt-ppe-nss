@@ -1,0 +1,38 @@
+From: Felix Fietkau <nbd@nbd.name>
+Date: Tue, 10 Nov 2026 19:54:35 +0100
+Subject: [PATCH] wifi: mac80211: remove real monitors from the driver on suspend
+
+With NO_VIRTUAL_MONITOR, ieee80211_reconfig() adds running monitors to
+the driver on resume, but __ieee80211_suspend() does not remove them.
+Each resume without WoWLAN thus adds an interface that the driver
+already has.
+
+Remove these monitors on suspend, like all other interfaces that
+ieee80211_reconfig() adds.
+
+Upstream commit cdfd08165b88.
+CVE-2026-157684.
+Adapted to the code of this tree.
+
+Fixes: 9d40f7e32774 ("wifi: mac80211: add flag to opt out of virtual monitor support")
+Signed-off-by: Felix Fietkau <nbd@nbd.name>
+Tested-by: Devin Wittmayer <lucid_duck@justthetip.ca>
+Link: https://patch.msgid.link/20261110185436.2015505-3-nbd@nbd.name
+Signed-off-by: Johannes Berg <johannes.berg@intel.com>
+Signed-off-by: Sasha Levin <sashal@kernel.org>
+---
+--- a/net/mac80211/pm.c
++++ b/net/mac80211/pm.c
+@@ -150,8 +150,11 @@ int __ieee80211_suspend(struct ieee80211_hw *hw, struct cfg80211_wowlan *wowlan)
+ 			continue;
+ 		switch (sdata->vif.type) {
+ 		case NL80211_IFTYPE_AP_VLAN:
+-		case NL80211_IFTYPE_MONITOR:
+ 			continue;
++		case NL80211_IFTYPE_MONITOR:
++			if (!ieee80211_hw_check(hw, NO_VIRTUAL_MONITOR))
++				continue;
++			break;
+ 		case NL80211_IFTYPE_STATION:
+ 			ieee80211_mgd_quiesce(sdata);
+ 			break;
