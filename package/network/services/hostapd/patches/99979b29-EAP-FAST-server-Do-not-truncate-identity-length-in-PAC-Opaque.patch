@@ -1,0 +1,32 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:16:22 +0200
+Subject: [PATCH] EAP-FAST server: Do not truncate identity length in PAC-Opaque
+
+The identity is stored in PAC-Opaque with a one octet length field. The
+length was truncated if the identity was longer than 255 octets while the
+full identity was still copied into the buffer. When such a PAC was used,
+the remaining octets of the identity, i.e., data controlled by the peer,
+were parsed as PAC-Opaque attributes and could have replaced the lifetime
+and identity. Refuse to generate a PAC if the identity does not fit.
+
+Upstream commit bd6b841d8682.
+
+Fixes: 829f14be171f ("EAP-FAST: Add peer identity into EAP-FAST PAC-Opaque")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_server/eap_server_fast.c
++++ b/src/eap_server/eap_server_fast.c
+@@ -687,6 +687,12 @@ static struct wpabuf * eap_fast_build_pac(struct eap_sm *sm,
+ 	if (random_get_bytes(pac_key, EAP_FAST_PAC_KEY_LEN) < 0 ||
+ 	    os_get_time(&now) < 0)
+ 		return NULL;
++	if (sm->identity && sm->identity_len > 255) {
++		/* PAC-Opaque uses a one octet length field for the identity */
++		wpa_printf(MSG_INFO,
++			   "EAP-FAST: Too long identity for PAC-Opaque");
++		return NULL;
++	}
+ 	wpa_hexdump_key(MSG_DEBUG, "EAP-FAST: Generated PAC-Key",
+ 			pac_key, EAP_FAST_PAC_KEY_LEN);
+ 

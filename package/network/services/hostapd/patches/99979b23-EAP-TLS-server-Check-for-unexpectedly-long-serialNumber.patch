@@ -1,0 +1,28 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Tue, 15 Dec 2026 14:59:27 +0200
+Subject: [PATCH] EAP-TLS server: Check for unexpectedly long serialNumber
+
+While RFC 4280, Chapter 4.1.2.2 disallows use of serialNumber on X.509
+certificates it is possible that longer values are used and the used TLS
+library might accept them (e.g., OpenSSL does). Explicitly check that
+the generation of the user name from the certificate serial number does
+not get truncated to avoid a potnetial lookup using a not-nul-terminated
+string and read beyond th eend of the buffer.
+
+Upstream commit 0cd2c8c42157.
+
+Fixes: 11adf76a71ce ("EAP-TLS server: Update user information based on serial number")
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/eap_server/eap_server_tls.c
++++ b/src/eap_server/eap_server_tls.c
+@@ -189,7 +189,8 @@ check_established:
+ 
+ 			user_len = os_snprintf(user, sizeof(user), "cert-%s",
+ 					       sm->serial_num);
+-			if (eap_user_get(sm, (const u8 *) user, user_len,
++			if (os_snprintf_error(sizeof(user), user_len) ||
++			    eap_user_get(sm, (const u8 *) user, user_len,
+ 					 data->phase2) < 0)
+ 				wpa_printf(MSG_DEBUG,
+ 					   "EAP-TLS: No user entry found based on the serial number of the client certificate ");

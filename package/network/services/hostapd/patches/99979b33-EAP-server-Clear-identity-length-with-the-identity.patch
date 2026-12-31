@@ -1,0 +1,23 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:15:06 +0200
+Subject: [PATCH] EAP server: Clear identity length with the identity
+
+sm->identity_len was left to its old value when sm->identity was freed.
+Clear it as well to keep the two fields consistent.
+
+Upstream commit fef5e8206996.
+
+Fixes: 6fc58a89e1dc ("Fix EAP standalone server")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_server/eap_server.c
++++ b/src/eap_server/eap_server.c
+@@ -2082,6 +2082,7 @@ void eap_server_clear_identity(struct eap_sm *sm)
+ {
+ 	os_free(sm->identity);
+ 	sm->identity = NULL;
++	sm->identity_len = 0;
+ }
+ 
+ 

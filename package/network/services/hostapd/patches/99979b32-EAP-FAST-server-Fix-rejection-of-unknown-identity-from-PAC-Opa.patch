@@ -1,0 +1,30 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:15:57 +0200
+Subject: [PATCH] EAP-FAST server: Fix rejection of unknown identity from PAC-Opaque
+
+The FAILURE state was immediately replaced with PHASE2_METHOD if the
+identity from PAC-Opaque was not found in the EAP user database. There
+was no Phase 2 method in this case, so authentication ended up getting
+rejected only after an additional roundtrip due to the method not being
+able to build a request. Maintain the FAILURE state to reject the
+authentication explicitly instead of depending on that.
+
+Upstream commit fa7fb7546dc0.
+
+Fixes: 829f14be171f ("EAP-FAST: Add peer identity into EAP-FAST PAC-Opaque")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_server/eap_server_fast.c
++++ b/src/eap_server/eap_server_fast.c
+@@ -1505,8 +1505,8 @@ static int eap_fast_process_phase2_start(struct eap_sm *sm,
+ 					  "Phase2 Identity not found "
+ 					  "in the user database",
+ 					  sm->identity, sm->identity_len);
+-			next_vendor = EAP_VENDOR_IETF;
+-			next_type = eap_fast_req_failure(sm, data);
++			eap_fast_req_failure(sm, data);
++			return -1;
+ 		} else {
+ 			wpa_printf(MSG_DEBUG, "EAP-FAST: Identity already "
+ 				   "known - skip Phase 2 Identity Request");
