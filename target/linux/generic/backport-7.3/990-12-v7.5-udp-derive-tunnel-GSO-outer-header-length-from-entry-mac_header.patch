@@ -1,0 +1,50 @@
+From: Weiming Shi <bestswngs@gmail.com>
+Date: Thu, 24 Dec 2026 05:02:29 -0800
+Subject: [PATCH] udp: derive tunnel GSO outer header length from entry mac_header
+
+__skb_udp_tunnel_segment() calculates the outer header length to push back
+onto each segment after inner segmentation returns, measuring from the
+outermost frame start to the parent skb's current MAC header.
+
+When a UDP tunnel (e.g. VXLAN-GPE or Geneve) is stacked with NSH in either
+order, that span includes the NSH header too, even though NSH GSO already
+restores its own header on each segment. Pushing the NSH length a second
+time can underflow skb->head and wrap the 16-bit MAC header offset, causing
+out-of-bounds header writes.
+
+Calculate this tunnel's outer header length from its entry MAC offset
+before running inner segmentation.
+
+Discovered by Sashiko while reviewing the matching GRE GSO fix [1], and
+compile-tested only.
+
+Upstream commit 8e365e195d03.
+
+Fixes: c411ed854584 ("nsh: add GSO support")
+Cc: stable@vger.kernel.org
+Link: https://lore.kernel.org/netdev/179809259157.179043.1785032580392231265@kernel.org/ # [1]
+Signed-off-by: Weiming Shi <bestswngs@gmail.com>
+Link: https://patch.msgid.link/20261224130228.2545831-2-bestswngs@gmail.com
+Signed-off-by: Willem de Bruijn <willemb@google.com>
+---
+--- a/net/ipv4/udp_offload.c
++++ b/net/ipv4/udp_offload.c
+@@ -241,6 +241,9 @@ static struct sk_buff *__skb_udp_tunnel_segment(struct sk_buff *skb,
+ 			features |= NETIF_F_HW_CSUM;
+ 	}
+ 
++	outer_hlen = skb->mac_header - mac_offset;
++	udp_offset = outer_hlen - tnl_hlen;
++
+ 	/* segment inner packet. */
+ 	segs = gso_inner_segment(skb, features);
+ 	if (IS_ERR_OR_NULL(segs)) {
+@@ -251,8 +254,6 @@ static struct sk_buff *__skb_udp_tunnel_segment(struct sk_buff *skb,
+ 
+ 	gso_partial = !!(skb_shinfo(segs)->gso_type & SKB_GSO_PARTIAL);
+ 
+-	outer_hlen = skb_tnl_header_len(skb);
+-	udp_offset = outer_hlen - tnl_hlen;
+ 	skb = segs;
+ 	do {
+ 		unsigned int len;

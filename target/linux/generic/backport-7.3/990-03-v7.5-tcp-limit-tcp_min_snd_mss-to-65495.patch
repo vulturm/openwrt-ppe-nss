@@ -1,0 +1,84 @@
+From: Eric Dumazet <edumazet@kernel.org>
+Date: Wed, 16 Dec 2026 10:59:29 +0100
+Subject: [PATCH] tcp: limit tcp_min_snd_mss to 65495
+
+tcp_min_snd_mss can be set up to 65535. __tcp_mtu_to_mss() uses it as
+a floor for the MSS, regardless of the path MTU.
+
+When TCP timestamps are disabled, a value of 65535 gives an MSS of
+65535, and TSO packets are sent with gso_size == GSO_BY_FRAGS (0xFFFF),
+a value reserved for SCTP. skb_segment() then expects a frag_list that
+a TCP skb does not have, and dereferences a NULL list_skb:
+
+BUG: kernel NULL pointer dereference, address: 0000000000000070
+Oops: Oops: 0000 [#1] SMP NOPTI
+Call Trace:
+ <TASK>
+ tcp_gso_segment (net/ipv4/tcp_offload.c:185)
+ inet_gso_segment (net/ipv4/af_inet.c:1414)
+ skb_mac_gso_segment (net/core/gso.c:53)
+ __skb_gso_segment (net/core/gso.c:129)
+ validate_xmit_skb (net/core/dev.c:4241)
+ __dev_queue_xmit (net/core/dev.c:5090)
+ ip_finish_output2 (./include/linux/netdevice.h:3485 ./include/net/neighbour.h:538 ./include/net/neighbour.h:552 net/ipv4/ip_output.c:236)
+ ip_output (./include/linux/netfilter.h:314 net/ipv4/ip_output.c:437)
+ __ip_queue_xmit (net/ipv4/ip_output.c:533)
+ __tcp_transmit_skb (net/ipv4/tcp_output.c:1772 (discriminator 5))
+ tcp_write_xmit (net/ipv4/tcp_output.c:1790 net/ipv4/tcp_output.c:3131)
+ __tcp_push_pending_frames (net/ipv4/tcp_output.c:3314 (discriminator 1))
+ tcp_rcv_established (./include/net/tcp.h:2412 (discriminator 1) net/ipv4/tcp_input.c:6208 (discriminator 1) net/ipv4/tcp_input.c:6795 (discriminator 1))
+ tcp_v4_do_rcv (net/ipv4/tcp_ipv4.c:1867)
+ __release_sock (./include/net/sock.h:1194 (discriminator 5) net/core/sock.c:3349 (discriminator 5))
+ release_sock (net/core/sock.c:3946)
+ tcp_sendmsg (net/ipv4/tcp.c:1468)
+ __sys_sendto (net/socket.c:798 (discriminator 9) net/socket.c:816 (discriminator 9) net/socket.c:2281 (discriminator 9))
+ __x64_sys_sendto (net/socket.c:2288 net/socket.c:2284 net/socket.c:2284)
+ do_syscall_64 (arch/x86/entry/syscall_64.c:61 arch/x86/entry/syscall_64.c:89)
+ entry_SYSCALL_64_after_hwframe (arch/x86/entry/entry_64.S:121)
+ </TASK>
+
+The sysctl is per netns, so this can be triggered from an unprivileged
+user namespace.
+
+Values between 65496 and 65534 do not hit GSO_BY_FRAGS, but make TCP
+build IPv4 segments that do not fit in the 16bit tot_len field.
+
+Limit the sysctl to IP_MAX_MTU - sizeof(struct iphdr) -
+sizeof(struct tcphdr) = 65495, the largest MSS an IPv4 packet can
+carry. tcp_mtu_probe_floor shares the same upper bound and is limited
+the same way.
+
+The issue was reported privately by Manas, with a reproducer. It was
+reproduced on an unmodified kernel, in a virtme-ng guest:
+
+  unshare -n sh -c '
+    ip link set lo up
+    sysctl -wq net.ipv4.tcp_timestamps=0
+    sysctl -wq net.ipv4.tcp_min_snd_mss=65535
+    <send 131070 bytes over a TCP connection on 127.0.0.1>'
+
+With this patch, the reproducer fails to set the sysctl (-EINVAL for
+65535, 65534 and 65496), 65495 is accepted, 131070 bytes are sent and
+received over loopback, and the crash is gone.
+
+Upstream commit d8c41f8aceb7.
+
+Fixes: 5f3e2bf008c2 ("tcp: add tcp_min_snd_mss sysctl")
+Reported-by: Manas <manas@hacktron.ai>
+Signed-off-by: Eric Dumazet <edumazet@kernel.org>
+Link: https://patch.msgid.link/20261216095929.98273-1-edumazet@kernel.org
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/ipv4/sysctl_net_ipv4.c
++++ b/net/ipv4/sysctl_net_ipv4.c
+@@ -28,7 +28,9 @@ static int tcp_adv_win_scale_max = 31;
+ static int tcp_app_win_max = 31;
+ static int tcp_tso_rtt_log_max = 31;
+ static int tcp_min_snd_mss_min = TCP_MIN_SND_MSS;
+-static int tcp_min_snd_mss_max = 65535;
++/* Largest MSS fitting in an IPv4 packet, and below GSO_BY_FRAGS. */
++static int tcp_min_snd_mss_max = IP_MAX_MTU - sizeof(struct iphdr) -
++				 sizeof(struct tcphdr);
+ static int tcp_rto_max_max = TCP_RTO_MAX_SEC * MSEC_PER_SEC;
+ static int ip_privileged_port_min;
+ static int ip_privileged_port_max = 65535;

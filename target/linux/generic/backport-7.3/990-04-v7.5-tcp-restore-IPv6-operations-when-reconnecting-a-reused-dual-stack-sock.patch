@@ -1,0 +1,84 @@
+From: Eric Dumazet <edumazet@kernel.org>
+Date: Wed, 16 Dec 2026 16:50:02 +0100
+Subject: [PATCH] tcp: restore IPv6 operations when reconnecting a reused dual-stack socket
+
+When a dual-stack AF_INET6 socket connects to an IPv4-mapped address,
+tcp_v6_connect() switches it to the mapped operations:
+
+	WRITE_ONCE(icsk->icsk_af_ops, &ipv6_mapped);
+	sk->sk_backlog_rcv = tcp_v4_do_rcv;
+	tp->af_specific = &tcp_sock_ipv6_mapped_specific;
+
+These are only reverted on the tcp_v4_connect() error path. Neither
+tcp_disconnect() nor a later connect() to a native IPv6 address restores
+them. A socket that did a mapped connect, was disconnected with
+AF_UNSPEC and then reconnected to a native IPv6 destination therefore
+keeps the AF_INET receive path while carrying IPv6 packets.
+
+Incoming IPv6 segments are then processed by tcp_v4_do_rcv() and, for a
+segment that triggers a reset, tcp_v4_send_reset(). __ip_options_echo()
+reads the IPv6 header bytes as IPv4 options and copies an
+attacker-controlled length into the reply option buffer on the stack:
+
+  BUG: KASAN: stack-out-of-bounds in __ip_options_echo+0xc35/0x13d0
+  Write of size 47 ...
+   __ip_options_echo+0xc35/0x13d0
+   ip_send_unicast_reply+0x192/0x1420
+   tcp_v4_send_reset+0x131e/0x2a20
+   tcp_v4_do_rcv+0x57f/0x1140
+   __release_sock+0x27c/0x360
+   release_sock+0x18a/0x230
+   do_tcp_setsockopt+0xbfd/0x2d80
+
+(the backlog is drained under the socket lock taken by a concurrent
+setsockopt(), hence the release_sock() path).
+
+Restore the native IPv6 operations on the non-mapped path of
+tcp_v6_connect(), symmetrically with the mapped branch, so a reused
+socket is always put back into a consistent state.
+
+The reproducer performs a mapped connect, an AF_UNSPEC disconnect and a
+native ::1 reconnect, then injects crafted IPv6 segments carrying a
+384-byte destination options header from a raw socket. With the fix the
+KASAN report is gone; the reused socket now processes the IPv6 segments
+through tcp_v6_do_rcv() as expected.
+
+The analysis, the fix and the KASAN verification (generic+inline+stack,
+unpatched vs patched A/B on the same reproducer) were done with the help
+of an AI coding assistant (Claude). The report included a reproducer but
+did not state how the issue was discovered.
+
+Upstream commit a970e67a3d50.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Reported-by: Manas <manas@hacktron.ai>
+Signed-off-by: Eric Dumazet <edumazet@kernel.org>
+Link: https://patch.msgid.link/20261216155002.361760-1-edumazet@kernel.org
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/ipv6/tcp_ipv6.c
++++ b/net/ipv6/tcp_ipv6.c
+@@ -258,6 +258,23 @@ static int tcp_v6_connect(struct sock *sk, struct sockaddr_unsized *uaddr,
+ 		return err;
+ 	}
+ 
++	/* A socket that was connected to an IPv4-mapped address and then
++	 * disconnected keeps the mapped (AF_INET) operations: tcp_disconnect()
++	 * does not restore them, and the mapped block above only reverts them
++	 * on the tcp_v4_connect() error path.  Reconnecting to a native IPv6
++	 * address must therefore restore the IPv6 operations, otherwise an
++	 * IPv6 skb is processed by tcp_v4_do_rcv() / tcp_v4_send_reset(),
++	 * confusing IPv6 header bytes for IPv4 options.
++	 * Paired with READ_ONCE() in tcp_(get|set)sockopt().
++	 */
++	WRITE_ONCE(icsk->icsk_af_ops, &ipv6_specific);
++	if (sk_is_mptcp(sk))
++		mptcpv6_handle_mapped(sk, false);
++	sk->sk_backlog_rcv = tcp_v6_do_rcv;
++#if defined(CONFIG_TCP_MD5SIG) || defined(CONFIG_TCP_AO)
++	tp->af_specific = &tcp_sock_ipv6_specific;
++#endif
++
+ 	if (!ipv6_addr_any(&sk->sk_v6_rcv_saddr))
+ 		saddr = &sk->sk_v6_rcv_saddr;
+ 

@@ -1,0 +1,77 @@
+From: Juan Agustin Niccolini <juanagusnicco@gmail.com>
+Date: Sat, 19 Dec 2026 11:21:12 -0500
+Subject: [PATCH] tcp: fix UAF when listen() fails on a previously connected socket
+
+inet_csk_listen_start() sets TCP_LISTEN before calling get_port() and
+hash(). A socket that was hashed as a connection cannot listen: hash()
+rejects it since commit 8cc3aef0cb19 ("tcp: Do not allow buggy
+transitions between ehash and lhash2."), and get_port() fails when no
+port is free. Either way, the socket is in TCP_LISTEN for a while
+before listen() fails.
+
+tcp_v4_rcv() and tcp_v6_rcv() test for TCP_LISTEN without the socket
+lock, so a SYN found while the socket was still connected can be
+handled as one for a listener during that window, and queues a request
+on it. The final ACK of that request goes through the same lockless
+test, so one that arrives during a second failed listen() is passed on
+to tcp_check_req(). If the socket has connected again by then,
+tcp_check_req() clones a live connection. tcp_create_openreq_child()
+does not reset the out-of-order queue, and as the parent is not
+listening, the child is destroyed at once, freeing the parent's
+out-of-order skbs:
+
+  BUG: KASAN: slab-use-after-free in skb_rbtree_purge+0x2c/0x90
+  Read of size 8 at addr ff110000111219f8 by task listenclone/256
+
+The parent still points to the freed skbs, and closing it frees them
+again, along with the pages they hold. The sender chooses those pages:
+with sendfile(), they are the page cache of a file it can only read.
+The second free then releases a page that the page cache still holds,
+and once the page is reused, reads of the file return whatever its new
+owner writes there. Any local user who can create user and network
+namespaces can widen the race enough to trigger it.
+
+Fix this by rejecting such a socket before TCP_LISTEN is set. The check
+comes after reqsk_queue_alloc(), as mptcp_listen() drains the subflow's
+accept queue when listen() fails. A listen() that failed with
+EADDRINUSE now fails with EINVAL, as it already does when a port is
+free. After the failed listen(), getsockname() now shows the port left
+by the disconnect, where it used to show 0.
+
+The check relies on unhashed_state, which inet_unhash() records when a
+socket leaves ehash. __inet_hash_connect() also takes a socket out of
+ehash, when it cannot allocate a bind2 bucket, without recording it, so
+record it there too.
+
+Upstream commit 589cd1356f75.
+
+Fixes: e994b2f0fb92 ("tcp: do not lock listener to process SYN packets")
+Cc: <stable@vger.kernel.org> # 8cc3aef0cb19: tcp: Do not allow buggy transitions between ehash and lhash2.
+Signed-off-by: Juan Agustin Niccolini <juanagusnicco@gmail.com>
+Reviewed-by: Jiayuan Chen <jiayuan.chen@linux.dev>
+Link: https://patch.msgid.link/20261219162112.25733-1-juanagusnicco@gmail.com
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/ipv4/inet_connection_sock.c
++++ b/net/ipv4/inet_connection_sock.c
+@@ -1385,6 +1385,10 @@ int inet_csk_listen_start(struct sock *sk)
+ 	sk->sk_ack_backlog = 0;
+ 	inet_csk_delack_init(sk);
+ 
++	if (unlikely(icsk->unhashed_state &&
++		     icsk->unhashed_state != TCP_LISTEN))
++		return -EINVAL;
++
+ 	/* There is race window here: we announce ourselves listening,
+ 	 * but this transition is still not validated by get_port().
+ 	 * This socket enters to hash table only after validation is
+--- a/net/ipv4/inet_hashtables.c
++++ b/net/ipv4/inet_hashtables.c
+@@ -1234,6 +1234,7 @@ error:
+ 	if (sk_hashed(sk)) {
+ 		spinlock_t *lock = inet_ehash_lockp(hinfo, sk->sk_hash);
+ 
++		inet_csk(sk)->unhashed_state = sk->sk_state;
+ 		sock_prot_inuse_add(net, sk->sk_prot, -1);
+ 
+ 		spin_lock(lock);

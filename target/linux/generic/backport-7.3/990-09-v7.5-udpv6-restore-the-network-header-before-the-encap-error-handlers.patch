@@ -1,0 +1,58 @@
+From: "JongHyuk Kim(MalHyuk)" <malhyuk97@gmail.com>
+Date: Tue, 22 Dec 2026 03:26:19 +0900
+Subject: [PATCH] udpv6: restore the network header before the encap error handlers
+
+__udp6_lib_err_encap() mirrors the IPv4 helper: it points the network
+header at the IPv6 header quoted in the ICMPv6 payload for the
+encap_err_lookup() callbacks and only restores it after
+__udp6_lib_err_encap_no_sk() has run the FOU/GUE error handler. The
+inner err_handlers therefore run with ipv6_hdr() on the quoted packet
+while IP6CB(skb) still describes the received ICMPv6 packet.
+
+With fou6 loaded the chain is udpv6_err() -> __udp6_lib_err_encap() ->
+__udp6_lib_err_encap_no_sk() -> gue6_err() -> icmpv6_err() ->
+ping_err() -> ipv6_icmp_error(). icmpv6_err() reads the ICMPv6 type from
+the quoted UDP header, so a quoted source port of 0x8000 reaches
+ping_err(), and the clone queued on the ping socket error queue keeps the
+mismatched header. On recvmsg(MSG_ERRQUEUE) ipv6_recv_error() reports the
+quoted source as the offender and ip6_datagram_recv_specific_ctl() builds
+the cmsg (HOPLIMIT/TCLASS/FLOWINFO/PKTINFO and the extension headers)
+from the quoted header.
+
+Unlike __ip_options_echo() on IPv4, these consumers are bounded by
+skb_tail_pointer(), so the result is wrong error-queue contents, offender
+address and ping socket matching rather than an out-of-bounds access.
+Restore the network header before the dispatch, as on IPv4, so ipv6_hdr()
+and IP6CB(skb) describe the ICMPv6 packet again.
+
+Upstream commit 19502d669ad5.
+
+Fixes: e7cc082455cb ("udp: Support for error handlers of tunnels with arbitrary destination port")
+Signed-off-by: JongHyuk Kim(MalHyuk) <malhyuk97@gmail.com>
+Link: https://patch.msgid.link/e22431e388a1de06e11b0d44b96db54546ea04cc.1797877463.git.malhyuk97@gmail.com
+Signed-off-by: Willem de Bruijn <willemb@google.com>
+---
+--- a/net/ipv6/udp.c
++++ b/net/ipv6/udp.c
+@@ -680,13 +680,20 @@ static struct sock *__udp6_lib_err_encap(struct net *net,
+ 	}
+ 
+ out:
++	/* Only the encap_err_lookup() callbacks above need the network
++	 * header on the quoted packet; restore it before
++	 * __udp6_lib_err_encap_no_sk() dispatches to the inner protocol
++	 * error handlers, which expect it on the received packet. The
++	 * transport header is restored afterwards.
++	 */
++	skb_set_network_header(skb, network_offset);
++
+ 	if (!sk) {
+ 		sk = ERR_PTR(__udp6_lib_err_encap_no_sk(skb, opt, type, code,
+ 							offset, info));
+ 	}
+ 
+ 	skb_set_transport_header(skb, transport_offset);
+-	skb_set_network_header(skb, network_offset);
+ 
+ 	return sk;
+ }

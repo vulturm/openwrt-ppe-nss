@@ -1,0 +1,57 @@
+From: Juan Agustin Niccolini <juanagusnicco@gmail.com>
+Date: Sat, 19 Dec 2026 17:32:15 -0500
+Subject: [PATCH] udp: fix IPv4/IPv6 route type confusion in udp_sendmsg()
+
+udpv6_sendmsg() passes a send without an address to udp_sendmsg() when
+an IPv4 datagram is corked on the socket, so that it is appended, but it
+checks the cork without the socket lock. If another thread sends the
+corked datagram first, udp_sendmsg() finds no cork and handles the send
+as one on a connected IPv4 socket: it uses the socket's cached route or
+caches its own, whatever the family of the socket and of the route.
+
+On a socket connected to a native IPv6 peer, this caches an IPv4 route.
+L2TP transmits on such a tunnel socket with inet6_csk_xmit(), whose
+__sk_dst_check() accepts the route, and ip6_xmit() reads rt6i_idev past
+the end of the rtable:
+
+  BUG: KASAN: slab-out-of-bounds in ip6_xmit+0x1411/0x18d0
+  Read of size 8 at addr ff110000206c6ad0 by task cfroute/208
+
+ip6_xmit() then increments a per-CPU counter through the pointer it
+read. On a v4-mapped socket, the same path can use a cached IPv6 route
+as an rtable, when one has been left there.
+
+An unprivileged user can trigger this on their own UDPv6 socket, with
+one thread corking and sending IPv4 datagrams, another sending without
+an address, and a PPPoL2TP session on the socket.
+
+Fix this by refusing a send without an address from an IPv6 socket in
+udp_sendmsg(). An IPv6 socket only gets there in this race. A send that
+loses it now fails with -EINVAL, also on a v4-mapped socket, where it
+used to go out correctly as IPv4. Sending it as an unconnected IPv4 send
+would keep that working, but needs the IPv6 peer address in IPv4 code for
+a send that only happens in this race.
+
+Upstream commit ab2887e0b85a.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Cc: stable@vger.kernel.org
+Signed-off-by: Juan Agustin Niccolini <juanagusnicco@gmail.com>
+Link: https://patch.msgid.link/20261219223215.43919-1-juanagusnicco@gmail.com
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+---
+--- a/net/ipv4/udp.c
++++ b/net/ipv4/udp.c
+@@ -1354,6 +1354,12 @@ int udp_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
+ 	} else {
+ 		if (sk->sk_state != TCP_ESTABLISHED)
+ 			return -EDESTADDRREQ;
++		/* An IPv6 socket only gets here to append to an IPv4 cork
++		 * that another thread has since flushed. Its cached route
++		 * can be an IPv6 one, which IPv4 code must not use or replace.
++		 */
++		if (unlikely(sk->sk_family == AF_INET6))
++			return -EINVAL;
+ 		daddr = inet->inet_daddr;
+ 		dport = inet->inet_dport;
+ 		/* Open fast path for connected socket.

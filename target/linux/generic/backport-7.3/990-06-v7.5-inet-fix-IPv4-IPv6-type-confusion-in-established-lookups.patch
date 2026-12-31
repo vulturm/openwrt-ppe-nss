@@ -1,0 +1,65 @@
+From: Juan Agustin Niccolini <juanagusnicco@gmail.com>
+Date: Sat, 19 Dec 2026 23:14:07 -0500
+Subject: [PATCH] inet: fix IPv4/IPv6 type confusion in established lookups
+
+Native IPv6 TCP sockets, requests and TIME_WAIT sockets hold
+LOOPBACK4_IPV6 (127.0.0.6) as their IPv4 local address, and they share
+the established hash table with IPv4 sockets. inet_match() does not
+check the family, so an IPv4 segment to 127.0.0.6 whose inet_ehashfn()
+value equals a native socket's inet6_ehashfn() value is matched to it.
+
+tcp_v4_rcv() then delivers IPv4 data to a native IPv6 connection, or
+completes a native IPv6 request through the IPv4 branch of
+tcp_v6_syn_recv_sock(). That child gets the v4-mapped handlers while
+its peer stays native, so its backlogged IPv6 segments go to
+tcp_v4_do_rcv(), and the reset for one that carries a Destination
+Options header overflows the options buffer on the stack:
+
+  BUG: KASAN: stack-out-of-bounds in __ip_options_echo+0x4bd/0x650
+  Write of size 100 at addr ffa0000003077888 by task l1/633
+
+Packets from 127.0.0.0/8 are dropped on the wire by default, but a user
+who can create a user namespace can send them on its own loopback.
+Before commit 49e60a8b6101 ("tcp_metrics: use SipHash to fix remote
+infoleak of client addresses"), merged for v7.4 and marked for stable,
+the order of the tcp_metrics dump also gives away the per-netns hash mix
+that a colliding tuple needs.
+
+Fix this in inet_match(): an IPv6 socket matches only if its peer is
+v4-mapped, the test sk_ehashfn() uses to choose inet_ehashfn(), so a
+socket that fails it is only ever found through a hash collision. The
+check runs only when the socket's IPv4 local address, which was just
+compared, is LOOPBACK4_IPV6, so other lookups read nothing more.
+
+Upstream commit 9fc835710ec0.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Cc: stable@vger.kernel.org
+Signed-off-by: Juan Agustin Niccolini <juanagusnicco@gmail.com>
+Link: https://patch.msgid.link/20261220041408.79968-2-juanagusnicco@gmail.com
+Signed-off-by: Willem de Bruijn <willemb@google.com>
+---
+--- a/include/net/inet_hashtables.h
++++ b/include/net/inet_hashtables.h
+@@ -27,6 +27,7 @@
+ #include <net/sock.h>
+ #include <net/route.h>
+ #include <net/tcp_states.h>
++#include <net/transp_v6.h>
+ #include <net/netns/hash.h>
+ 
+ #include <linux/refcount.h>
+@@ -364,6 +365,13 @@ static inline bool inet_match(const struct net *net, const struct sock *sk,
+ 	    sk->sk_addrpair != cookie)
+ 	        return false;
+ 
++#if IS_ENABLED(CONFIG_IPV6)
++	if (unlikely(sk->sk_rcv_saddr == LOOPBACK4_IPV6) &&
++	    sk->sk_family == AF_INET6 &&
++	    !ipv6_addr_v4mapped(&sk->sk_v6_daddr))
++		return false;
++#endif
++
+ 	/* READ_ONCE() paired with WRITE_ONCE() in sock_bindtoindex_locked() */
+ 	return inet_sk_bound_dev_eq(net, READ_ONCE(sk->sk_bound_dev_if), dif,
+ 				    sdif);

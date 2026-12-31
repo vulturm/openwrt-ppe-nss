@@ -1,0 +1,81 @@
+From: "JongHyuk Kim(MalHyuk)" <malhyuk97@gmail.com>
+Date: Tue, 22 Dec 2026 03:26:18 +0900
+Subject: [PATCH] udp: restore the network header before the encap error handlers
+
+__udp4_lib_err_encap() handles ICMP errors for UDP tunnels. It points
+the network header at the IPv4 header quoted in the ICMP payload and the
+transport header at the UDP header behind it, so the encap_err_lookup()
+callbacks can match the tunnel on the quoted packet. Both stay there
+across __udp4_lib_err_encap_no_sk(), where the FOU/GUE error handler
+runs.
+
+gue_err() dispatches to the inner protocol's err_handler via
+inet_protos[]. For IPPROTO_ICMP that is icmp_err(), which calls
+ping_err() once the byte it reads as the ICMP type (here the first byte
+of the quoted UDP source port) is not ICMP_ECHOREPLY. ping_err() then
+queues a clone on the ping socket error queue with ip_icmp_error(), so
+the chain is gue_err() -> icmp_err() -> ping_err() -> ip_icmp_error().
+
+Those handlers are otherwise reached from icmp_socket_deliver(), where
+ip_hdr() is the received ICMP packet and IPCB(skb)->opt describes that
+same packet. On the tunnel path the option offsets still describe the
+ICMP packet while the network header has been moved to the quoted one.
+The clone keeps the stale IPCB, so on recvmsg(MSG_ERRQUEUE):
+
+  - IP_RETOPTS runs __ip_options_echo(), which applies the ICMP packet's
+    srr/rr/ts offsets to the quoted header and copies an option length
+    read from there into the 40-byte optbuf on the stack in
+    ip_cmsg_recv_offset(). The length byte comes from the sender, so up
+    to 255 bytes are written past the buffer:
+
+      BUG: KASAN: stack-out-of-bounds in __ip_options_echo
+      Write of size 255
+
+    and on a non-KASAN build "stack-protector: Kernel stack is corrupted
+    in: ip_cmsg_recv_offset". An unprivileged task can reach this over
+    lo once fou is built in and ping sockets are allowed.
+
+  - IP_RECVOPTS runs ip_cmsg_recv_opts(), which copies the ICMP packet's
+    optlen bytes from just past the quoted header.
+
+gue_err() works off the transport header and does not read ip_hdr(),
+and only the encap_err_lookup() callbacks need the network header on the
+quoted packet. Put the network header back before
+__udp4_lib_err_encap_no_sk() so ip_hdr() and IPCB(skb)->opt describe the
+ICMP packet again, as on the plain ICMP path. The error handlers and the
+queued clone then see a consistent header, and the echoed options are
+the ICMP packet's own instead of an out-of-bounds read of the quoted
+one.
+
+Found during static analysis of the callers that hand a stale
+IPCB(skb)->opt to __ip_options_echo().
+
+Upstream commit ed1bbbcba212.
+
+Fixes: e7cc082455cb ("udp: Support for error handlers of tunnels with arbitrary destination port")
+Signed-off-by: JongHyuk Kim(MalHyuk) <malhyuk97@gmail.com>
+Link: https://patch.msgid.link/3b40365b9f78501308ece360385a7ba3c225b40d.1797877463.git.malhyuk97@gmail.com
+Signed-off-by: Willem de Bruijn <willemb@google.com>
+---
+--- a/net/ipv4/udp.c
++++ b/net/ipv4/udp.c
+@@ -927,11 +927,18 @@ static struct sock *__udp4_lib_err_encap(struct net *net,
+ 	}
+ 
+ out:
++	/* Only the encap_err_lookup() callbacks above need the network
++	 * header on the quoted packet; restore it before
++	 * __udp4_lib_err_encap_no_sk() dispatches to the inner protocol
++	 * error handlers, which expect it on the received packet. The
++	 * transport header is restored afterwards.
++	 */
++	skb_set_network_header(skb, network_offset);
++
+ 	if (!sk)
+ 		sk = ERR_PTR(__udp4_lib_err_encap_no_sk(skb, info));
+ 
+ 	skb_set_transport_header(skb, transport_offset);
+-	skb_set_network_header(skb, network_offset);
+ 
+ 	return sk;
+ }

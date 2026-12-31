@@ -1,0 +1,64 @@
+From: Juan Agustin Niccolini <juanagusnicco@gmail.com>
+Date: Sat, 19 Dec 2026 23:14:08 -0500
+Subject: [PATCH] tcp: fix IPv4/IPv6 type confusion on ICMPv6 errors
+
+tcp_v6_err() looks up the socket that sent the quoted packet by its IPv6
+addresses and handles the error as IPv6, but the socket can be one that
+sends IPv4: a v4-mapped socket, found when the quoted ::ffff:L ->
+::ffff:R header's inet6_ehashfn() value equals its IPv4 hash, or a
+native socket that its owner reconnects to a v4-mapped peer before
+tcp_v6_err() takes the socket lock.
+
+A Packet Too Big then makes tcp_v6_mtu_reduced() store an IPv6 route in
+the socket. If the route uses a nexthop object, ip6_dst_check() keeps it
+and __ip_queue_xmit() uses the rt6_info as an rtable; otherwise the IPv4
+packets are misrouted until a retransmission timeout. With an IPv4
+Record Route option, ip_rt_get_source() then reads rt_is_input from
+bits 16-23 of rt6_info.sernum, which are set once the netns has inserted
+65536 routes (Packet Too Big messages that create exceptions count), and
+dereferences skb->dev, which is still NULL:
+
+  BUG: KASAN: null-ptr-deref in ip_rt_get_source+0x2ef/0x480
+  Read of size 4 at addr 00000000000000e0 by task python3/321
+
+A remote attacker can send the error, but must be the connection's IPv4
+peer, to know the sequence numbers, and must find a 32-bit hash
+collision between the connection's IPv4 tuple and the quoted IPv6 one.
+The race needs no collision, but only the socket's owner can reconnect
+the socket. The report above is from the collision, with a colliding
+tuple given to the reproducer. With a 1 ms delay added before
+bh_lock_sock() to widen the window, the race gives the same report
+within seconds, with the owner reconnecting fresh sockets in a loop.
+
+Fix this where tcp_v6_err() acts on the socket, as tcp_v4_err() does
+since commit 10d1066aa67c ("ipv4: ignore ICMP errors for IPv6 sockets
+that never send IPv4"): under bh_lock_sock(), ignore the error if the
+socket's icsk_af_ops do not build an IPv6 header. A request socket found
+this way can only be dropped, as tcp_req_err() does nothing
+family-specific.
+
+Upstream commit 06cf503ceb9b.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Cc: stable@vger.kernel.org
+Signed-off-by: Juan Agustin Niccolini <juanagusnicco@gmail.com>
+Link: https://patch.msgid.link/20261220041408.79968-3-juanagusnicco@gmail.com
+Signed-off-by: Willem de Bruijn <willemb@google.com>
+---
+--- a/net/ipv6/tcp_ipv6.c
++++ b/net/ipv6/tcp_ipv6.c
+@@ -475,6 +475,14 @@ static int tcp_v6_err(struct sk_buff *skb, struct inet6_skb_parm *opt,
+ 	}
+ 
+ 	bh_lock_sock(sk);
++	if (unlikely(READ_ONCE(inet_csk(sk)->icsk_af_ops)->net_header_len !=
++		     sizeof(struct ipv6hdr))) {
++		bh_unlock_sock(sk);
++		sock_put(sk);
++		__ICMP6_INC_STATS(net, __in6_dev_get(skb->dev),
++				  ICMP6_MIB_INERRORS);
++		return -ENOENT;
++	}
+ 	if (sock_owned_by_user(sk) && type != ICMPV6_PKT_TOOBIG)
+ 		__NET_INC_STATS(net, LINUX_MIB_LOCKDROPPEDICMPS);
+ 
