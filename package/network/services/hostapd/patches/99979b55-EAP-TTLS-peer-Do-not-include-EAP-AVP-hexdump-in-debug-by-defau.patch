@@ -1,0 +1,24 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Sat, 5 Dec 2026 11:22:42 +0200
+Subject: [PATCH] EAP-TTLS peer: Do not include EAP AVP hexdump in debug by default
+
+Require -K on the command line for the full hexdump of the EAP response
+to avoid printing sensitive information.
+
+Upstream commit 80a14fbf23e6.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/eap_peer/eap_ttls.c
++++ b/src/eap_peer/eap_ttls.c
+@@ -522,8 +522,8 @@ static int eap_ttls_phase2_request_eap(struct eap_sm *sm,
+ 	if (*resp == NULL)
+ 		return -1;
+ 
+-	wpa_hexdump_buf(MSG_DEBUG, "EAP-TTLS: AVP encapsulate EAP Response",
+-			*resp);
++	wpa_hexdump_buf_key(MSG_DEBUG, "EAP-TTLS: AVP encapsulate EAP Response",
++			    *resp);
+ 	return eap_ttls_avp_encapsulate(resp, RADIUS_ATTR_EAP_MESSAGE, 1);
+ }
+ 

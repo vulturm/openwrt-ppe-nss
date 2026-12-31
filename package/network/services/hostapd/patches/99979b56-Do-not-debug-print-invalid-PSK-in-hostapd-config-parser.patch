@@ -1,0 +1,24 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Sat, 5 Dec 2026 11:54:52 +0200
+Subject: [PATCH] Do not debug print invalid PSK in hostapd config parser
+
+While this is only for invalid configuration entries, there is no need
+to expose the exact invalid value in the debug log.
+
+Upstream commit d9da66b835c7.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/ap/ap_config.c
++++ b/src/ap/ap_config.c
+@@ -459,8 +459,8 @@ static int hostapd_config_read_wpa_psk(const char *fname,
+ 			ok = 1;
+ 		if (!ok) {
+ 			wpa_printf(MSG_ERROR,
+-				   "Invalid PSK '%s' on line %d in '%s'",
+-				   pos, line, fname);
++				   "Invalid PSK on line %d in '%s'",
++				   line, fname);
+ 			os_free(psk);
+ 			ret = -1;
+ 			break;

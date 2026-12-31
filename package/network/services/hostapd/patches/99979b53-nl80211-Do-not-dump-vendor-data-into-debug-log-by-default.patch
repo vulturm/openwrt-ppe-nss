@@ -1,0 +1,23 @@
+From: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+Date: Fri, 4 Dec 2026 17:02:50 +0200
+Subject: [PATCH] nl80211: Do not dump vendor data into debug log by default
+
+Some of the vendor events might contain keying material (e.g.,
+authorized roam), so include the MSGDUMP level hexdump in debug log only
+if explicitly requested with -K on the command line.
+
+Upstream commit e50c78a5887f.
+
+Signed-off-by: Jouni Malinen <jouni.malinen@oss.qualcomm.com>
+---
+--- a/src/drivers/driver_nl80211_event.c
++++ b/src/drivers/driver_nl80211_event.c
+@@ -3967,7 +3967,7 @@ static void nl80211_vendor_event(struct i802_bss *bss, struct nlattr **tb)
+ 	if (tb[NL80211_ATTR_VENDOR_DATA]) {
+ 		data = nla_data(tb[NL80211_ATTR_VENDOR_DATA]);
+ 		len = nla_len(tb[NL80211_ATTR_VENDOR_DATA]);
+-		wpa_hexdump(MSG_MSGDUMP, "nl80211: Vendor data", data, len);
++		wpa_hexdump_key(MSG_MSGDUMP, "nl80211: Vendor data", data, len);
+ 	}
+ 
+ 	wiphy_idx = nl80211_get_wiphy_index(drv->first_bss);
