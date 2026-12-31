@@ -1,0 +1,141 @@
+From: Myeonghun Pak <mhun512@gmail.com>
+Date: Wed, 30 Dec 2026 14:46:24 -0500
+Subject: [PATCH] wifi: cfg80211: update RCU pointers before freeing in reg.c
+
+reg_update_last_request() and reset_regdomains() pass the old object to
+kfree_rcu() before they replace the RCU pointer to it. If the updater is
+preempted in between, a reader that starts after the grace period has
+begun still finds the old object, and can use it after it is freed. Any
+user can be that reader with NL80211_CMD_GET_REG:
+
+  CPU 0                             CPU 1
+  -----                             -----
+  reg_update_last_request()
+    kfree_rcu(lr)
+    // preempted, grace period
+    // starts
+                                    nl80211_get_reg_do()
+                                      rcu_read_lock()
+                                      lr = rcu_dereference(last_request)
+    // grace period ends, lr is freed
+                                      lr->user_reg_hint_type // UAF
+    rcu_assign_pointer(last_request)
+
+Replace the pointers first. wiphy_regulatory_deregister() has the same
+order, but wiphy_unregister() has already unlinked the rdev and waited
+for readers that find it through the list, so that change is mainly for
+consistency.
+
+The case of last_request was found by fuzzing, the others by code
+inspection. The first two were reproduced with a test module that holds
+the updater between the two statements, and not without it. With the
+patch, the same test is clean. The KASAN report for last_request:
+
+  BUG: KASAN: slab-use-after-free in reg_last_request_cell_base+0x76/0x80
+  Read of size 4 at addr ffff88800bf5f814 by task python3/194
+  Call Trace:
+   reg_last_request_cell_base+0x76/0x80
+   nl80211_get_reg_do+0x393/0x560
+   genl_family_rcv_msg_doit+0x1e5/0x2c0
+   genl_rcv_msg+0x41e/0x6d0
+   netlink_rcv_skb+0x124/0x350
+  Allocated by task 178:
+   regulatory_hint_user+0x185/0x3b0
+  Freed by task 0:
+   rcu_free_sheaf_nobarn+0x1d/0x50
+   rcu_core+0x55f/0x1830
+
+Loading and unloading mac80211_hwsim 44 times under concurrent regdomain
+updates and NL80211_CMD_GET_REG reads gives no report with or without
+the patch.
+
+The analysis, the fix, the reproducer and this changelog were made with
+AI assistance.
+
+Submitted, not merged yet: https://patchwork.kernel.org/patch/15136696/ Adapted to this tree.
+
+Fixes: 458f4f9e960b ("regulatory: use RCU to protect global and wiphy regdomains")
+Fixes: c492db370c17 ("regulatory: use RCU to protect last_request")
+Signed-off-by: Myeonghun Pak <mhun512@gmail.com>
+---
+--- a/net/wireless/reg.c
++++ b/net/wireless/reg.c
+@@ -289,14 +289,6 @@ static void reg_free_request(struct regulatory_request *request)
+ 		kfree(request);
+ }
+ 
+-static void reg_free_last_request(void)
+-{
+-	struct regulatory_request *lr = get_last_request();
+-
+-	if (lr != &core_request_world && lr)
+-		kfree_rcu(lr, rcu_head);
+-}
+-
+ static void reg_update_last_request(struct regulatory_request *request)
+ {
+ 	struct regulatory_request *lr;
+@@ -305,32 +297,35 @@ static void reg_update_last_request(struct regulatory_request *request)
+ 	if (lr == request)
+ 		return;
+ 
+-	reg_free_last_request();
+ 	rcu_assign_pointer(last_request, request);
++
++	if (lr != &core_request_world && lr)
++		kfree_rcu(lr, rcu_head);
+ }
+ 
+ static void reset_regdomains(bool full_reset,
+ 			     const struct ieee80211_regdomain *new_regdom)
+ {
+-	const struct ieee80211_regdomain *r;
++	const struct ieee80211_regdomain *r, *old_world;
+ 
+ 	ASSERT_RTNL();
+ 
+ 	r = get_cfg80211_regdom();
++	old_world = cfg80211_world_regdom;
++
++	cfg80211_world_regdom = &world_regdom;
++	rcu_assign_pointer(cfg80211_regdomain, new_regdom);
+ 
+ 	/* avoid freeing static information or freeing something twice */
+-	if (r == cfg80211_world_regdom)
++	if (r == old_world)
+ 		r = NULL;
+-	if (cfg80211_world_regdom == &world_regdom)
+-		cfg80211_world_regdom = NULL;
++	if (old_world == &world_regdom)
++		old_world = NULL;
+ 	if (r == &world_regdom)
+ 		r = NULL;
+ 
+ 	rcu_free_regdom(r);
+-	rcu_free_regdom(cfg80211_world_regdom);
+-
+-	cfg80211_world_regdom = &world_regdom;
+-	rcu_assign_pointer(cfg80211_regdomain, new_regdom);
++	rcu_free_regdom(old_world);
+ 
+ 	if (!full_reset)
+ 		return;
+@@ -4126,6 +4121,7 @@ void wiphy_regulatory_register(struct wiphy *wiphy)
+ 
+ void wiphy_regulatory_deregister(struct wiphy *wiphy)
+ {
++	const struct ieee80211_regdomain *regd;
+ 	struct wiphy *request_wiphy = NULL;
+ 	struct regulatory_request *lr;
+ 
+@@ -4134,8 +4130,9 @@ void wiphy_regulatory_deregister(struct wiphy *wiphy)
+ 	if (!reg_dev_ignore_cell_hint(wiphy))
+ 		reg_num_devs_support_basehint--;
+ 
+-	rcu_free_regdom(get_wiphy_regdom(wiphy));
++	regd = get_wiphy_regdom(wiphy);
+ 	RCU_INIT_POINTER(wiphy->regd, NULL);
++	rcu_free_regdom(regd);
+ 
+ 	if (lr)
+ 		request_wiphy = wiphy_idx_to_wiphy(lr->wiphy_idx);
