@@ -1,0 +1,60 @@
+From: Changyul Lee <lcy8047@gmail.com>
+Date: Thu, 12 Nov 2026 23:38:13 -0500
+Subject: [PATCH] wifi: ath11k: hold txmgmt_idr_lock while freeing pending mgmt frames
+
+ath11k_mac_vif_txmgmt_cleanup() and ath11k_mac_tx_mgmt_pending_free()
+walk ar->txmgmt_idr without txmgmt_idr_lock. A WMI management TX
+completion can meanwhile remove an entry and pass its skb to mac80211,
+which frees it. ath11k_mac_vif_txmgmt_cleanup() then reads skb_cb->vif
+from the freed skb, and both walks can read an IDR node that was freed
+after an RCU grace period.
+
+Hold txmgmt_idr_lock over both walks and make ath11k_mac_tx_mgmt_free()
+expect it to be held.
+
+Submitted, not merged yet: https://patchwork.kernel.org/patch/14978177/
+
+Fixes: d5c65159f289 ("ath11k: driver for Qualcomm IEEE 802.11ax devices")
+Suggested-by: Rameshkumar Sundaram <rameshkumar.sundaram@oss.qualcomm.com>
+Signed-off-by: Changyul Lee <lcy8047@gmail.com>
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -6734,10 +6734,9 @@ static void ath11k_mac_tx_mgmt_free(struct ath11k *ar, int buf_id)
+ 	struct sk_buff *msdu;
+ 	struct ieee80211_tx_info *info;
+ 
+-	spin_lock_bh(&ar->txmgmt_idr_lock);
+-	msdu = idr_remove(&ar->txmgmt_idr, buf_id);
+-	spin_unlock_bh(&ar->txmgmt_idr_lock);
++	lockdep_assert_held(&ar->txmgmt_idr_lock);
+ 
++	msdu = idr_remove(&ar->txmgmt_idr, buf_id);
+ 	if (!msdu)
+ 		return;
+ 
+@@ -6755,8 +6754,10 @@ void ath11k_mac_tx_mgmt_pending_free(struct ath11k *ar)
+ 	struct sk_buff *msdu;
+ 	int buf_id;
+ 
++	spin_lock_bh(&ar->txmgmt_idr_lock);
+ 	idr_for_each_entry(&ar->txmgmt_idr, msdu, buf_id)
+ 		ath11k_mac_tx_mgmt_free(ar, buf_id);
++	spin_unlock_bh(&ar->txmgmt_idr_lock);
+ }
+ 
+ static void ath11k_mac_vif_txmgmt_cleanup(struct ath11k *ar,
+@@ -6766,11 +6767,13 @@ static void ath11k_mac_vif_txmgmt_cleanup(struct ath11k *ar,
+ 	struct sk_buff *skb;
+ 	int buf_id;
+ 
++	spin_lock_bh(&ar->txmgmt_idr_lock);
+ 	idr_for_each_entry(&ar->txmgmt_idr, skb, buf_id) {
+ 		skb_cb = ATH11K_SKB_CB(skb);
+ 		if (skb_cb->vif == vif)
+ 			ath11k_mac_tx_mgmt_free(ar, buf_id);
+ 	}
++	spin_unlock_bh(&ar->txmgmt_idr_lock);
+ }
+ 
+ static int ath11k_mac_mgmt_tx_wmi(struct ath11k *ar, struct ath11k_vif *arvif,

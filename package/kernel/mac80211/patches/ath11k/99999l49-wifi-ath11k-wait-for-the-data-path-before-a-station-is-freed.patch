@@ -1,0 +1,44 @@
+From: Julius Bairaktaris <julius@bairaktaris.de>
+Date: Fri, 18 Dec 2026 12:52:47 +0100
+Subject: [PATCH] wifi: ath11k: wait for the data path before a station is freed
+
+The RX and TX completion paths take the station of a frame from
+peer->sta under base_lock and use it after the unlock:
+ath11k_dp_rx_deliver_msdu() passes it to ieee80211_rx_napi(),
+ath11k_dp_tx_htt_tx_complete_buf() and ath11k_dp_tx_complete_msdu() to
+ieee80211_tx_status_ext(). Nothing holds the station between the unlock
+and that call.
+
+mac80211 frees the station right after the driver's NONE -> NOTEXIST
+transition returns (__sta_info_destroy_part2() -> cleanup_single_sta()
+-> sta_info_free()); its synchronize_net() comes before that
+transition, while ath11k still has the station in its peer. So a frame
+whose peer lookup finds the station while ath11k_mac_station_remove()
+runs on another CPU can reach mac80211 with a freed station.
+
+These paths run in softirq context, which is an RCU read-side critical
+section. Call synchronize_net() at the end of the NOTEXIST transition,
+after the peer is gone, so every user that found the station through
+the peer has finished before mac80211 frees it.
+
+Submitted, not merged yet: https://patchwork.kernel.org/patch/15107053/
+
+Fixes: d5c65159f289 ("ath11k: driver for Qualcomm IEEE 802.11ax devices")
+Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -11384,6 +11384,13 @@ static int ath11k_mac_op_sta_state(struct ieee80211_hw *hw,
+ 		spin_unlock_bh(&ar->ab->base_lock);
+ 		mutex_unlock(&ar->ab->tbl_mtx_lock);
+ 
++		/* The data path takes the station from peer->sta under
++		 * base_lock and passes it to mac80211 after the unlock, in
++		 * softirq context. mac80211 frees the station when this
++		 * returns, so wait until those users are done with it.
++		 */
++		synchronize_net();
++
+ 		ath11k_cfr_decrement_peer_count(ar, arsta);
+ 	} else if (old_state == IEEE80211_STA_AUTH &&
+ 		   new_state == IEEE80211_STA_ASSOC &&
