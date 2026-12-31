@@ -1,0 +1,47 @@
+From: Kavita Kavita <kavita.kavita@oss.qualcomm.com>
+Date: Thu, 10 Dec 2026 14:14:38 +0530
+Subject: [PATCH] OpenSSL: Reject ECDH peer keys with unexpected length
+
+With OpenSSL 3.0 and newer, crypto_ecdh_set_peerkey() parses the peer
+public key with EVP_PKEY_set1_encoded_public_key(), which requires the
+key to have exactly the length of the selected representation. The
+implementation for older OpenSSL versions did not validate the length
+and assumed the caller had already done so.
+
+Without that check, a peer public key with an unexpected length, e.g.,
+due to the peers using different representations for the public key,
+was processed further. With inc_y=0, the whole buffer was used as the x
+coordinate and reduced modulo the prime. Depending on the value, this
+either failed to find a point on the curve or resulted in a valid point
+that is unrelated to the actual public key of the peer. In the latter
+case, a DH shared secret was derived from that point and the exchange
+failed only later, e.g., due to a MIC mismatch, which hides the actual
+cause of the failure. With inc_y=1, the buffer was split into the x and
+y coordinates at an incorrect position.
+
+Validate the length of the peer public key before processing it any
+further and reject it unless it is exactly prime_len octets for inc_y=0
+or 2 * prime_len octets for inc_y=1.
+
+Upstream commit 8ba935ff6.
+
+Signed-off-by: Kavita Kavita <kavita.kavita@oss.qualcomm.com>
+---
+--- a/src/crypto/crypto_openssl.c
++++ b/src/crypto/crypto_openssl.c
+@@ -3092,6 +3092,15 @@ struct wpabuf * crypto_ecdh_set_peerkey(struct crypto_ecdh *ecdh, int inc_y,
+ 	size_t secret_len;
+ 	EC_POINT *pub;
+ 	EC_KEY *eckey = NULL;
++	size_t prime_len;
++
++	prime_len = crypto_ec_prime_len(ecdh->ec);
++	if (len != (inc_y ? 2 * prime_len : prime_len)) {
++		wpa_printf(MSG_INFO,
++			   "OpenSSL: Unexpected ECDH peer public key length %zu (expected %zu)",
++			   len, inc_y ? 2 * prime_len : prime_len);
++		return NULL;
++	}
+ 
+ 	x = BN_bin2bn(key, inc_y ? len / 2 : len, NULL);
+ 	pub = EC_POINT_new(ecdh->ec->group);
