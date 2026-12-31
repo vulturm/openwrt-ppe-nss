@@ -1,0 +1,55 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:14:40 +0200
+Subject: [PATCH] ERP: Use constant time comparison for Authentication Tag
+
+Use os_memcmp_const() to compare the received Authentication Tag against
+the locally derived value to avoid leaking information about the location
+of the first difference through timing.
+
+Upstream commit 3c82d5f2e.
+
+Fixes: 02a8d45ace29 ("ERP: Add support for ERP on EAP peer")
+Fixes: d3bddd8b84dc ("ERP: Add support for ERP on EAP server and authenticator")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_peer/eap.c
++++ b/src/eap_peer/eap.c
+@@ -1985,7 +1985,7 @@ void eap_peer_finish(struct eap_sm *sm, const struct eap_hdr *hdr, size_t len)
+ 	if (hmac_sha256(erp->rIK, erp->rIK_len, (const u8 *) hdr,
+ 			end - ((const u8 *) hdr) - hash_len, hash) < 0)
+ 		return;
+-	if (os_memcmp(end - hash_len, hash, hash_len) != 0) {
++	if (os_memcmp_const(end - hash_len, hash, hash_len) != 0) {
+ 		wpa_printf(MSG_DEBUG,
+ 			   "EAP: Authentication Tag mismatch");
+ 		return;
+--- a/src/eap_server/eap_server.c
++++ b/src/eap_server/eap_server.c
+@@ -929,7 +929,7 @@ SM_STATE(EAP, INITIATE_RECEIVED)
+ 		if (hmac_sha256(erp->rIK, erp->rIK_len, hdr,
+ 				end - hdr - hash_len, hash) < 0)
+ 			goto fail;
+-		if (os_memcmp(end - hash_len, hash, hash_len) != 0) {
++		if (os_memcmp_const(end - hash_len, hash, hash_len) != 0) {
+ 			wpa_printf(MSG_DEBUG,
+ 				   "EAP: Authentication Tag mismatch");
+ 			goto fail;
+@@ -942,7 +942,7 @@ SM_STATE(EAP, INITIATE_RECEIVED)
+ 		if (hmac_sha256(erp->rIK, erp->rIK_len, hdr,
+ 				end - hdr - 32, hash) < 0)
+ 			goto fail;
+-		if (os_memcmp(end - 32, hash, 32) == 0) {
++		if (os_memcmp_const(end - 32, hash, 32) == 0) {
+ 			wpa_printf(MSG_DEBUG,
+ 				   "EAP: Authentication Tag match using HMAC-SHA256-256");
+ 			hash_len = 32;
+@@ -954,7 +954,7 @@ SM_STATE(EAP, INITIATE_RECEIVED)
+ 		if (hmac_sha256(erp->rIK, erp->rIK_len, hdr,
+ 				end - hdr - 16, hash) < 0)
+ 			goto fail;
+-		if (os_memcmp(end - 16, hash, 16) == 0) {
++		if (os_memcmp_const(end - 16, hash, 16) == 0) {
+ 			wpa_printf(MSG_DEBUG,
+ 				   "EAP: Authentication Tag match using HMAC-SHA256-128");
+ 			hash_len = 16;

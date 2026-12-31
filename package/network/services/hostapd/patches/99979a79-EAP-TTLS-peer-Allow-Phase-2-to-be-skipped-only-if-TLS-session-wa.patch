@@ -1,0 +1,27 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:11:15 +0200
+Subject: [PATCH] EAP-TTLS peer: Allow Phase 2 to be skipped only if TLS session was resumed
+
+EAP-Success was accepted without Phase 2 authentication whenever the peer
+tried to use session resumption even if the server went through the full
+TLS handshake instead of resuming the session. Fix this by checking that
+the TLS session was really resumed before allowing Phase 2 to be skipped,
+similarly to the way this is already done in eap_ttls_phase2_start().
+
+Upstream commit 08f6de18a.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_peer/eap_ttls.c
++++ b/src/eap_peer/eap_ttls.c
+@@ -1600,7 +1600,8 @@ static int eap_ttls_process_handshake(struct eap_sm *sm,
+ 	if (tls_connection_established(sm->ssl_ctx, data->ssl.conn)) {
+ 		wpa_printf(MSG_DEBUG, "EAP-TTLS: TLS done, proceed to "
+ 			   "Phase 2");
+-		if (data->resuming) {
++		if (data->resuming &&
++		    tls_connection_resumed(sm->ssl_ctx, data->ssl.conn)) {
+ 			wpa_printf(MSG_DEBUG, "EAP-TTLS: fast reauth - may "
+ 				   "skip Phase 2");
+ 			ret->decision = DECISION_COND_SUCC;

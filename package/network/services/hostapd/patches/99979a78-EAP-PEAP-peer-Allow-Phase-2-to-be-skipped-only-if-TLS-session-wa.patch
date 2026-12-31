@@ -1,0 +1,46 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:11:00 +0200
+Subject: [PATCH] EAP-PEAP peer: Allow Phase 2 to be skipped only if TLS session was resumed
+
+The workaround for allowing outer EAP-Success to terminate PEAP session
+resumption was enabled whenever the peer tried to use session resumption.
+It is up to the server to decide whether the TLS session is actually
+resumed. If the server went through the full TLS handshake instead, the
+peer accepted the authentication without any Phase 2 authentication. An
+attacker that is able to terminate the TLS tunnel (e.g., due to the
+network profile not being configured to validate the server certificate)
+could have used this to bypass the requirement for the server to
+participate in Phase 2 authentication.
+
+Fix this by checking that the TLS session was really resumed. If not, go
+through the normal Phase 2 authentication.
+
+Upstream commit 7aca5a3b7.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_peer/eap_peap.c
++++ b/src/eap_peer/eap_peap.c
+@@ -1183,7 +1183,9 @@ static struct wpabuf * eap_peap_process(struct eap_sm *sm, void *priv,
+ 					   "derive Session-Id");
+ 			}
+ 
+-			if (sm->workaround && data->resuming) {
++			if (sm->workaround && data->resuming &&
++			    tls_connection_resumed(sm->ssl_ctx,
++						   data->ssl.conn)) {
+ 				/*
+ 				 * At least few RADIUS servers (Aegis v1.1.6;
+ 				 * but not v1.1.4; and Cisco ACS) seem to be
+@@ -1192,7 +1194,9 @@ static struct wpabuf * eap_peap_process(struct eap_sm *sm, void *priv,
+ 				 * EAP-Success. This does not seem to follow
+ 				 * draft-josefsson-pppext-eap-tls-eap-05.txt
+ 				 * section 4.2, so only allow this if EAP
+-				 * workarounds are enabled.
++				 * workarounds are enabled and the TLS session
++				 * was really resumed, i.e., the server did not
++				 * go through a full TLS handshake.
+ 				 */
+ 				wpa_printf(MSG_DEBUG, "EAP-PEAP: Workaround - "
+ 					   "allow outer EAP-Success to "

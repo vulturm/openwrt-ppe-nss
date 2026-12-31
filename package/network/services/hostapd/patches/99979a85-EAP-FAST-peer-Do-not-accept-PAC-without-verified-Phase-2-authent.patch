@@ -1,0 +1,73 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:12:46 +0200
+Subject: [PATCH] EAP-FAST peer: Do not accept PAC without verified Phase 2 authentication
+
+The PAC TLV was accepted together with the Result TLV indicating success
+even if there had not been any inner authentication or cryptobinding. This
+is particularly problematic for unauthenticated provisioning, where the
+inner EAP-MSCHAPv2 authentication and the Crypto-Binding TLV are the only
+things that authenticate the server. A rogue server could have used this
+to provision its own PAC into the peer (including replacing an already
+provisioned PAC for the same A-ID) and to use that PAC to be accepted as
+an authenticated server in following exchanges.
+
+Require Phase 2 authentication to have been completed and cryptobinding to
+have been verified before accepting a PAC.
+
+Upstream commit 02500724b.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_peer/eap_fast.c
++++ b/src/eap_peer/eap_fast.c
+@@ -38,6 +38,8 @@ struct eap_fast_data {
+ 	const struct eap_method *phase2_method;
+ 	void *phase2_priv;
+ 	int phase2_success;
++	bool phase2_verified; /* Phase 2 authentication completed and verified
++			       * with cryptobinding */
+ 
+ 	struct eap_method_type phase2_type;
+ 	struct eap_method_type *phase2_types;
+@@ -1049,6 +1051,14 @@ static struct wpabuf * eap_fast_process_pac(struct eap_sm *sm,
+ 	    eap_fast_process_pac_info(&entry))
+ 		return NULL;
+ 
++	if (!data->phase2_verified) {
++		wpa_printf(MSG_INFO,
++			   "EAP-FAST: Reject PAC before completion of Phase 2 authentication");
++		ret->methodState = METHOD_DONE;
++		ret->decision = DECISION_FAIL;
++		return NULL;
++	}
++
+ 	eap_fast_add_pac(&data->pac, &data->current_pac, &entry);
+ 	eap_fast_pac_list_truncate(data->pac, data->max_pac_list_len);
+ 	if (data->use_pac_binary_format)
+@@ -1221,6 +1231,8 @@ static int eap_fast_process_decrypted(struct eap_sm *sm,
+ 			failed = 1;
+ 		else
+ 			resp = wpabuf_concat(resp, tmp);
++		if (tmp && data->phase2_success)
++			data->phase2_verified = true;
+ 	}
+ 
+ 	if (tlv.iresult == EAP_TLV_RESULT_SUCCESS) {
+@@ -1243,6 +1255,8 @@ static int eap_fast_process_decrypted(struct eap_sm *sm,
+ 	} else if (tlv.pac && tlv.result == EAP_TLV_RESULT_SUCCESS) {
+ 		tmp = eap_fast_process_pac(sm, data, ret, tlv.pac,
+ 					   tlv.pac_len);
++		if (!tmp && !data->phase2_verified)
++			failed = 1;
+ 		resp = wpabuf_concat(resp, tmp);
+ 	}
+ 
+@@ -1716,6 +1730,7 @@ static void * eap_fast_init_for_reauth(struct eap_sm *sm, void *priv)
+ 	    data->phase2_method->init_for_reauth)
+ 		data->phase2_method->init_for_reauth(sm, data->phase2_priv);
+ 	data->phase2_success = 0;
++	data->phase2_verified = false;
+ 	data->resuming = 1;
+ 	data->provisioning = 0;
+ 	data->anon_provisioning = 0;

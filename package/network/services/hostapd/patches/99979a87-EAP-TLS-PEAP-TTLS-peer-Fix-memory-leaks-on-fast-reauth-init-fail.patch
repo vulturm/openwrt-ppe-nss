@@ -1,0 +1,46 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:14:26 +0200
+Subject: [PATCH] EAP-TLS/PEAP/TTLS peer: Fix memory leaks on fast reauth init failure
+
+Only the main data structure was freed if eap_peer_tls_reauth_init()
+failed. This leaked the TLS connection, inner EAP method state, and other
+separately allocated buffers. Use the full deinit function instead.
+
+Upstream commit 59436b6ca.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_peer/eap_peap.c
++++ b/src/eap_peer/eap_peap.c
+@@ -1290,7 +1290,7 @@ static void * eap_peap_init_for_reauth(struct eap_sm *sm, void *priv)
+ 	os_free(data->session_id);
+ 	data->session_id = NULL;
+ 	if (eap_peer_tls_reauth_init(sm, &data->ssl)) {
+-		os_free(data);
++		eap_peap_deinit(sm, data);
+ 		return NULL;
+ 	}
+ 	if (data->phase2_priv && data->phase2_method &&
+--- a/src/eap_peer/eap_tls.c
++++ b/src/eap_peer/eap_tls.c
+@@ -334,7 +334,7 @@ static void * eap_tls_init_for_reauth(struct eap_sm *sm, void *priv)
+ 	os_free(data->session_id);
+ 	data->session_id = NULL;
+ 	if (eap_peer_tls_reauth_init(sm, &data->ssl)) {
+-		os_free(data);
++		eap_tls_deinit(sm, data);
+ 		return NULL;
+ 	}
+ 	return priv;
+--- a/src/eap_peer/eap_ttls.c
++++ b/src/eap_peer/eap_ttls.c
+@@ -1772,7 +1772,7 @@ static void * eap_ttls_init_for_reauth(struct eap_sm *sm, void *priv)
+ 	os_free(data->session_id);
+ 	data->session_id = NULL;
+ 	if (eap_peer_tls_reauth_init(sm, &data->ssl)) {
+-		os_free(data);
++		eap_ttls_deinit(sm, data);
+ 		return NULL;
+ 	}
+ 	if (data->phase2_priv && data->phase2_method &&

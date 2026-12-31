@@ -1,0 +1,32 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:11:15 +0200
+Subject: [PATCH] EAP-PEAP peer: Verify Phase 2 response length before removing EAP header
+
+PEAPv0 removes the EAP header from the inner response before encrypting
+it. That depended on the inner EAP method always returning a buffer that
+includes the full header. Verify this explicitly to avoid an integer
+underflow and reading beyond the end of the buffer should an inner method
+behave unexpectedly.
+
+Upstream commit ca2684323.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_peer/eap_peap.c
++++ b/src/eap_peer/eap_peap.c
+@@ -987,6 +987,14 @@ continue_req:
+ 
+ 	wpabuf_clear_free(in_decrypted);
+ 
++	if (resp && wpabuf_len(resp) < sizeof(struct eap_hdr)) {
++		wpa_printf(MSG_INFO,
++			   "EAP-PEAP: Too short Phase 2 response (len=%zu)",
++			   wpabuf_len(resp));
++		wpabuf_clear_free(resp);
++		resp = NULL;
++	}
++
+ 	if (resp) {
+ 		int skip_change2 = 0;
+ 		struct wpabuf *rmsg, buf;

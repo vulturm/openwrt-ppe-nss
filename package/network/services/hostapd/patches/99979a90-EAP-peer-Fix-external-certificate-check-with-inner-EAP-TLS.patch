@@ -1,0 +1,52 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Wed, 30 Dec 2026 02:44:17 +0200
+Subject: [PATCH] EAP peer: Fix external certificate check with inner EAP-TLS
+
+The tls_ext_cert_check=1 configuration for Phase 1 was replaced with the
+Phase 2 value when initializing an inner EAP method that uses TLS. The
+external validation of the server certificate was then skipped in the
+Phase 1 handshake of the following reauthentication. Store the parameter
+separately for each TLS connection.
+
+Upstream commit 97bc5386f.
+
+Fixes: 3c108b7573a0 ("EAP peer: External server certificate chain validation")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_peer/eap_tls_common.c
++++ b/src/eap_peer/eap_tls_common.c
+@@ -235,7 +235,7 @@ static int eap_tls_params_from_conf(struct eap_sm *sm,
+ 	params->openssl_ecdh_curves = config->openssl_ecdh_curves;
+ 	params->openssl_sigalgs = config->openssl_sigalgs;
+ 
+-	sm->ext_cert_check = !!(params->flags & TLS_CONN_EXT_CERT_CHECK);
++	data->ext_cert_check = !!(params->flags & TLS_CONN_EXT_CERT_CHECK);
+ 
+ 	if (!phase2)
+ 		data->client_cert_conf = params->client_cert ||
+@@ -596,6 +596,9 @@ static int eap_tls_process_input(struct eap_sm *sm, struct eap_ssl_data *data,
+ 		WPA_ASSERT(data->tls_out == NULL);
+ 	}
+ 	appl_data = NULL;
++	/* The TLS event callback is shared by the Phase 1 and Phase 2
++	 * connections, so select the value for the current one. */
++	sm->ext_cert_check = data->ext_cert_check;
+ 	data->tls_out = tls_connection_handshake(data->ssl_ctx, data->conn,
+ 						 msg, &appl_data);
+ 
+--- a/src/eap_peer/eap_tls_common.h
++++ b/src/eap_peer/eap_tls_common.h
+@@ -84,6 +84,12 @@ struct eap_ssl_data {
+ 	 * client_cert_conf: Whether client certificate has been configured
+ 	 */
+ 	bool client_cert_conf;
++
++	/**
++	 * ext_cert_check - Whether external server certificate validation is
++	 * required for this TLS connection
++	 */
++	bool ext_cert_check;
+ };
+ 
+ 

@@ -1,0 +1,70 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:14:40 +0200
+Subject: [PATCH] EAP-PEAP/TTLS peer: Clear inner method state for reauthentication
+
+The inner EAP method instance from the previous authentication was
+maintained for reauthentication even if the method does not support that
+(i.e., init_for_reauth() is not defined). For example, EAP-MSCHAPv2 would
+have continued to indicate success and to provide the old key if the
+server did not resume the TLS session. Deinitialize the inner method in
+such a case so that a new instance is used if Phase 2 is needed.
+
+In addition, the return value from init_for_reauth() was ignored. That
+function frees the data on failure, so this could have resulted in use of
+freed memory. Use the returned pointer to avoid this.
+
+Upstream commit 136d6c138.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_peer/eap_peap.c
++++ b/src/eap_peer/eap_peap.c
+@@ -1293,9 +1293,19 @@ static void * eap_peap_init_for_reauth(struct eap_sm *sm, void *priv)
+ 		eap_peap_deinit(sm, data);
+ 		return NULL;
+ 	}
+-	if (data->phase2_priv && data->phase2_method &&
+-	    data->phase2_method->init_for_reauth)
+-		data->phase2_method->init_for_reauth(sm, data->phase2_priv);
++	if (data->phase2_priv && data->phase2_method) {
++		if (data->phase2_method->init_for_reauth) {
++			data->phase2_priv =
++				data->phase2_method->init_for_reauth(
++					sm, data->phase2_priv);
++		} else {
++			/* Do not allow old state to be used in case the server
++			 * does not resume the TLS session and new Phase 2
++			 * authentication is needed. */
++			data->phase2_method->deinit(sm, data->phase2_priv);
++			data->phase2_priv = NULL;
++		}
++	}
+ 	data->phase2_success = 0;
+ 	data->phase2_eap_success = 0;
+ 	data->phase2_eap_started = 0;
+--- a/src/eap_peer/eap_ttls.c
++++ b/src/eap_peer/eap_ttls.c
+@@ -1775,9 +1775,19 @@ static void * eap_ttls_init_for_reauth(struct eap_sm *sm, void *priv)
+ 		eap_ttls_deinit(sm, data);
+ 		return NULL;
+ 	}
+-	if (data->phase2_priv && data->phase2_method &&
+-	    data->phase2_method->init_for_reauth)
+-		data->phase2_method->init_for_reauth(sm, data->phase2_priv);
++	if (data->phase2_priv && data->phase2_method) {
++		if (data->phase2_method->init_for_reauth) {
++			data->phase2_priv =
++				data->phase2_method->init_for_reauth(
++					sm, data->phase2_priv);
++		} else {
++			/* Do not allow old state to be used in case the server
++			 * does not resume the TLS session and new Phase 2
++			 * authentication is needed. */
++			data->phase2_method->deinit(sm, data->phase2_priv);
++			data->phase2_priv = NULL;
++		}
++	}
+ 	data->phase2_start = 0;
+ 	data->phase2_success = 0;
+ 	data->resuming = 1;

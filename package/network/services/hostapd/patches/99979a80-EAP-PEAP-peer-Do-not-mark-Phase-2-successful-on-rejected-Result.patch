@@ -1,0 +1,27 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Thu, 24 Dec 2026 20:11:15 +0200
+Subject: [PATCH] EAP-PEAP peer: Do not mark Phase 2 successful on rejected Result TLV
+
+phase2_success was set to 1 whenever the Result TLV was processed, i.e.,
+even if the server indicated failure or if the peer rejected the claimed
+success. The failed decision prevents this from completing the
+authentication, but phase2_success is also used to determine whether the
+keying material is available and whether the session can be used for fast
+reauthentication, so set it only if the result was accepted.
+
+Upstream commit dd8fe57f6.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/eap_peer/eap_peap.c
++++ b/src/eap_peer/eap_peap.c
+@@ -665,7 +665,7 @@ static int eap_peap_phase2_request(struct eap_sm *sm,
+ 		    iret.methodState == METHOD_MAY_CONT) {
+ 			ret->methodState = iret.methodState;
+ 			ret->decision = iret.decision;
+-			data->phase2_success = 1;
++			data->phase2_success = iret.decision != DECISION_FAIL;
+ 		}
+ 		break;
+ 	case EAP_TYPE_EXPANDED:
