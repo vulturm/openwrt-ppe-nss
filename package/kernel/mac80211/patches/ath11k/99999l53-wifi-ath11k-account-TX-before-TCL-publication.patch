@@ -1,0 +1,35 @@
+From: Giuseppe Piscitelli <ooonea@gmail.com>
+Date: Mon, 30 Nov 2026 11:37:45 +0100
+Subject: [PATCH] wifi: ath11k: account TX before TCL publication
+
+The host makes the TCL descriptor visible when it publishes the ring
+head. Completion processing can run before the subsequent pending
+count increment. Increment the count before publishing the ring head
+so a completion always has a pending frame to account for.
+
+OpenAI Codex helped review the ordering and verify the AArch64 build.
+
+Submitted, not merged yet: https://patchwork.kernel.org/patch/15036955/
+
+Fixes: d5c65159f289 ("ath11k: driver for Qualcomm IEEE 802.11ax devices")
+Signed-off-by: Giuseppe Piscitelli <ooonea@gmail.com>
+---
+--- a/drivers/net/wireless/ath/ath11k/dp_tx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_tx.c
+@@ -413,6 +413,7 @@ tcl_ring_sel:
+ 	ath11k_hal_tx_cmd_desc_setup(ab, hal_tcl_desc +
+ 					 sizeof(struct hal_tlv_hdr), &ti);
+ 
++	atomic_inc(&ar->dp.num_tx_pending);
+ 	ath11k_hal_srng_access_end(ab, tcl_ring);
+ 
+ 	ath11k_dp_shadow_start_timer(ab, tcl_ring, &dp->tx_ring_timer[ti.ring_id]);
+@@ -422,8 +423,6 @@ tcl_ring_sel:
+ 	ath11k_dbg_dump(ab, ATH11K_DBG_DP_TX, NULL, "dp tx msdu: ",
+ 			skb->data, skb->len);
+ 
+-	atomic_inc(&ar->dp.num_tx_pending);
+-
+ 	return 0;
+ 
+ fail_remove_idr:

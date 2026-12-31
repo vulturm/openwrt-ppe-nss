@@ -1,0 +1,40 @@
+From: Anatoliy Oleinikov <admin@wizle.tech>
+Date: Wed, 30 Dec 2026 22:32:25 +0300
+Subject: [PATCH] wifi: ath11k: reset the rx flags for each monitor frame
+
+In ath11k_dp_rx_mon_deliver(), rxs points to dp->rx_status, which is
+reused for every monitor frame. Upstream clears rxs->flag before setting
+the flags of the current frame. Patch 949 dropped that reset and only ORs
+new bits in, so a flag set for one frame stays set for all later ones.
+
+For example, after a single HE frame with a bad FCS, a following legacy
+frame with a good FCS is still delivered with RX_FLAG_FAILED_FCS_CRC and
+RX_FLAG_RADIOTAP_HE. The capture then reports a bad FCS for a good frame,
+and mac80211 takes the start of that frame for an HE radiotap header.
+
+The comment added by 949 says the reset would lose FCS information from
+the MSDU merge. It does not: the FCS result is passed in fcs_err, and
+RX_FLAG_FAILED_FCS_CRC is set from it after the reset.
+
+Assign RX_FLAG_ONLY_MONITOR instead of ORing it in, which restores the
+per-frame reset, and drop the misleading comment.
+
+OpenWrt pull request 28144, moved out of patch 949.
+
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
+---
+--- a/drivers/net/wireless/ath/ath11k/dp_rx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
+@@ -5980,10 +5980,7 @@ static int ath11k_dp_rx_mon_deliver(struct ath11k *ar, u32 mac_id,
+ 
+ 	header = mon_skb;
+ 
+-	/* Do not clear rxs->flag here to preserve FCS presence information
+-	 * set during MSDU merge/trim.
+-	 */
+-	rxs->flag |= RX_FLAG_ONLY_MONITOR;
++	rxs->flag = RX_FLAG_ONLY_MONITOR;
+ 
+ 	if (fcs_err)
+ 		rxs->flag |= RX_FLAG_FAILED_FCS_CRC;

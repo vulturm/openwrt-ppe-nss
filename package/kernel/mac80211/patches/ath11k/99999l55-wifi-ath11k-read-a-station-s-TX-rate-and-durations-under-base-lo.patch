@@ -1,0 +1,73 @@
+From: Christopher Griffin <christophergriffin05@gmail.com>
+Date: Sat, 14 Nov 2026 08:34:18 -0600
+Subject: [PATCH] wifi: ath11k: read a station's TX rate and durations under base_lock
+
+ath11k_update_per_peer_tx_stats() and ath11k_dp_tx_update_txcompl()
+rewrite arsta->txrate under ab->base_lock: they clear it, then fill in
+its fields one by one. ath11k_mac_op_sta_statistics() copies it into the
+station info without that lock, so a station dump that runs while a TX
+status updates the rate can copy the HE flag with an nss of 0, and
+cfg80211 warns:
+
+  WARNING: CPU: 3 PID: 30429 at net/wireless/util.c:1581 ieee80211_get_vht_max_nss+0x474/0x868 [cfg80211]
+  Call trace:
+   ieee80211_get_vht_max_nss+0x474/0x868 [cfg80211] (P)
+   cfg80211_calculate_bitrate+0x1e0/0x4f4 [cfg80211]
+   nl80211_put_sta_rate+0x50/0x1230 [cfg80211]
+   nl80211_put_sta_rate+0xa30/0x1230 [cfg80211]
+   nl80211_dump_station+0x4b8/0x7e0 [cfg80211]
+
+(the line is the nss check in the inlined
+cfg80211_calculate_bitrate_he()). It was seen once in about a day on an
+IPQ8074 AP whose stations are dumped periodically by a monitoring agent.
+
+In addition, the tx_duration and rx_duration are u64, and can also
+suffer from torn reads on 32-bit platforms.
+
+Fill the duration fields, and copy the txrate under base_lock.
+Fill the txrate from the copy outside the lock. This mirrors
+ath12k logic.
+
+Tested-on: IPQ8074 hw2.0 AHB WLAN.HK.2.9.0.1-02146-QCAHKSWPL_SILICONZ-1
+Tested-on: QCN9074 hw1.0 PCI WLAN.HK.2.5.r4-00683-QCAHKSWPL_SILICONZ-1
+Tested-on: IPQ6018 hw1.0 AHB WLAN.HK.2.5.0.1-03982-QCAHKSWPL_SILICONZ-3
+
+Upstream commit 3b39391ba0. Adapted to this tree.
+
+Fixes: d5c65159f289 ("ath11k: driver for Qualcomm IEEE 802.11ax devices")
+Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
+Reviewed-by: Baochen Qiang <baochen.qiang@oss.qualcomm.com>
+Reviewed-by: Rameshkumar Sundaram <rameshkumar.sundaram@oss.qualcomm.com>
+Link: https://patch.msgid.link/20261114-ath11k-sta-txrate-lock-v1-1-8331a03b1000@gmail.com
+[add tx_duration and rx_duration copy to the critical section]
+Signed-off-by: Jeff Johnson <jeff.johnson@oss.qualcomm.com>
+---
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -10711,20 +10711,19 @@ static void ath11k_mac_op_sta_statistics(struct ieee80211_hw *hw,
+ 	bool db2dbm = test_bit(WMI_TLV_SERVICE_HW_DB2DBM_CONVERSION_SUPPORT,
+ 			       ar->ab->wmi_ab.svc_map);
+ 
++	/* The status paths update these under base_lock */
++	spin_lock_bh(&ar->ab->base_lock);
+ 	sinfo->rx_duration = arsta->rx_duration;
+-	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_DURATION);
+-
+ 	sinfo->tx_duration = arsta->tx_duration;
++	txrate = arsta->txrate;
++	spin_unlock_bh(&ar->ab->base_lock);
++
++	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_DURATION);
+ 	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_DURATION);
+ 
+ 	sinfo->tx_retries = arsta->tx_retries;
+ 	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_RETRIES);
+ 
+-	/* The TX status paths clear and refill txrate under base_lock */
+-	spin_lock_bh(&ar->ab->base_lock);
+-	txrate = arsta->txrate;
+-	spin_unlock_bh(&ar->ab->base_lock);
+-
+ 	if (txrate.legacy || txrate.nss) {
+ 		if (txrate.legacy) {
+ 			sinfo->txrate.legacy = txrate.legacy;
