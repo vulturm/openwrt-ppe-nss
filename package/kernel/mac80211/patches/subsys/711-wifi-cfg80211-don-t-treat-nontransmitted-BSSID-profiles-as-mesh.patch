@@ -1,0 +1,39 @@
+From: Johannes Berg <johannes.berg@intel.com>
+Date: Mon, 28 Dec 2026 16:23:06 +0200
+Subject: [PATCH] wifi: cfg80211: don't treat nontransmitted BSSID profiles as mesh
+
+A nontransmitted BSSID profile has its own capability field. If
+that has neither ESS nor IBSS set, cmp_bss() handles the resulting
+entry as a mesh BSS: if it has mesh ID and mesh configuration
+elements, which it can also inherit from the transmitting BSS, it's
+compared by those and not by BSSID.
+
+Such a profile can then resolve to an unrelated mesh entry, or even
+to the entry of its own transmitting BSS, and overwrite its data.
+In the latter case the transmitting BSS is also unlinked since it
+cannot be added to its own nontrans_list, and so are the entries
+that the profiles in the following Multiple BSSID elements resolve
+to, which may include the BSS the interface is connected to.
+
+A nontransmitted BSS is always an AP, so skip profiles that would
+be handled as mesh.
+
+Upstream commit 26fab15e593f.
+
+Reported-by: Jack Stone <stoney88.js@gmail.com>
+Fixes: 0b8fb8235be8 ("cfg80211: Parsing of Multiple BSSID information in scanning")
+Signed-off-by: Johannes Berg <johannes.berg@intel.com>
+---
+--- a/net/wireless/scan.c
++++ b/net/wireless/scan.c
+@@ -2636,6 +2636,10 @@ cfg80211_parse_mbssid_data(struct wiphy *wiphy,
+ 				continue;
+ 
+ 			data.capability = get_unaligned_le16(profile + 2);
++
++			if (WLAN_CAPABILITY_IS_STA_BSS(data.capability))
++				continue;
++
+ 			bss = cfg80211_inform_single_bss_data(wiphy, &data, gfp);
+ 			if (!bss)
+ 				break;

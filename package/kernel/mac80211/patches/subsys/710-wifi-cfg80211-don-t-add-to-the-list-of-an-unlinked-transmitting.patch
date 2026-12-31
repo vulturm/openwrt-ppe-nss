@@ -1,0 +1,64 @@
+From: Johannes Berg <johannes.berg@intel.com>
+Date: Mon, 28 Dec 2026 16:22:53 +0200
+Subject: [PATCH] wifi: cfg80211: don't add to the list of an unlinked transmitting BSS
+
+The entries on a nontrans_list don't hold a reference to the
+transmitting BSS the list belongs to, unless they were created from
+it. That's only OK while the transmitting BSS is in the BSS table,
+since unlinking it also takes it off the list.
+
+However, cfg80211_parse_mbssid_data() may continue to use a
+transmitting BSS that was unlinked: a nontransmitted profile can
+resolve to the entry of its own transmitting BSS, since cmp_bss()
+compares mesh entries only by mesh ID and mesh configuration, not
+by BSSID, and the profile inherits both elements. If
+cfg80211_add_nontrans_list() then fails, e.g. because there's no
+SSID, the transmitting BSS itself is unlinked, but it's still used
+for the profiles in the following Multiple BSSID elements. If one
+of those resolves to an entry that already exists, that's added to
+the list without holding a reference. Once the transmitting BSS is
+freed the entry is left on a list in freed memory, which is then
+written to e.g. when the same beacon is received again:
+
+  BUG: KASAN: slab-use-after-free in __list_del_entry+0x3e/0x54
+  Write of size 8 at addr 000000006258eca0 by task poc/47
+  Call Trace:
+   __list_del_entry+0x3e/0x54
+   __cfg80211_unlink_bss+0xc6/0x1bf
+   cfg80211_inform_single_bss_data+0x904/0x9a8
+   cfg80211_inform_bss_data+0x68c/0x173d
+
+The bss_lock is also dropped between adding the transmitting BSS
+and handling its profiles, so it could be unlinked in other ways
+as well.
+
+Before the commit below, the reference returned by
+__cfg80211_bss_update() was leaked in this case, so the
+transmitting BSS was never freed.
+
+Refuse to add to the list of a transmitting BSS that's not in the
+table, and to add a BSS to its own list, in
+cfg80211_add_nontrans_list(). The caller handles that like the
+other failures and unlinks the entry.
+
+Upstream commit ab267d73471b.
+
+Reported-by: Jack Stone <stoney88.js@gmail.com>
+Cc: stable@vger.kernel.org
+Fixes: f3c45d5b741a ("wifi: cfg80211: release rejected nontransmitted BSS reference")
+Signed-off-by: Johannes Berg <johannes.berg@intel.com>
+---
+--- a/net/wireless/scan.c
++++ b/net/wireless/scan.c
+@@ -436,6 +436,11 @@ cfg80211_add_nontrans_list(struct cfg80211_bss *trans_bss,
+ 	const struct element *ssid_elem;
+ 	struct cfg80211_bss *bss = NULL;
+ 
++	/* transmitted BSS must be in the table to own non-transmitted ones */
++	if (nontrans_bss == trans_bss ||
++	    list_empty(&bss_from_pub(trans_bss)->list))
++		return -EINVAL;
++
+ 	rcu_read_lock();
+ 	ssid_elem = ieee80211_bss_get_elem(nontrans_bss, WLAN_EID_SSID);
+ 	if (!ssid_elem) {

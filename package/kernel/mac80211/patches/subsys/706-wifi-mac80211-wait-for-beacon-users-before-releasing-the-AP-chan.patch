@@ -1,0 +1,51 @@
+From: Kyuwon Cho <kyuwon.cho@skku.edu>
+Date: Mon, 30 Nov 2026 16:12:52 +0900
+Subject: [PATCH] wifi: mac80211: wait for beacon users before releasing the AP channel
+
+ieee80211_stop_ap() clears the beacon of the link and later releases
+its channel context, but nothing waits in between for RCU readers that
+picked up the old beacon. A driver that builds beacons from a timer can
+still be using the old beacon when the channel context is gone, and
+ieee80211_get_link_sband() then returns NULL in
+__ieee80211_beacon_add_tim(). With mac80211_hwsim, stopping an AP while
+another AP on the same radio keeps the beacon timer running gives:
+
+  KASAN: null-ptr-deref in range [0x0000000000000010-0x0000000000000017]
+  RIP: 0010:__ieee80211_beacon_add_tim (net/mac80211/tx.c:5273)
+  Call Trace:
+   <IRQ>
+   ieee80211_beacon_add_tim (net/mac80211/tx.c:5334)
+   __ieee80211_beacon_get_ap (net/mac80211/tx.c:5743)
+   __ieee80211_beacon_get (net/mac80211/tx.c:5829 net/mac80211/tx.c:5935)
+   ieee80211_beacon_get_tim (net/mac80211/tx.c:6077)
+   mac80211_hwsim_beacon_tx (drivers/net/wireless/virtual/mac80211_hwsim_main.c:2512)
+   __iterate_interfaces (net/mac80211/util.c:775)
+   ieee80211_iterate_active_interfaces_atomic (net/mac80211/util.c:811)
+   mac80211_hwsim_beacon (drivers/net/wireless/virtual/mac80211_hwsim_main.c:2548)
+
+The same window lets __mac80211_hwsim_beacon_tx() dereference a NULL
+chanctx_conf.
+
+ieee80211_stop_ap() synchronized RCU on every call until
+commit 1c0d21c4b33a ("wifi: mac80211: remove only link keys during
+stopping link AP") made the synchronize_net() depend on keys being
+removed. Wait for the RCU readers right before releasing the channel.
+
+Upstream commit 13feaad167f8.
+
+Fixes: 1c0d21c4b33a ("wifi: mac80211: remove only link keys during stopping link AP")
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Kyuwon Cho <kyuwon.cho@skku.edu>
+Link: https://patch.msgid.link/179602175450.3865049.6756750658060669769@skku.edu
+Signed-off-by: Johannes Berg <johannes.berg@intel.com>
+---
+--- a/net/mac80211/cfg.c
++++ b/net/mac80211/cfg.c
+@@ -2607,6 +2607,7 @@ static int ieee80211_stop_ap(struct wiphy *wiphy, struct net_device *dev,
+ 	local->total_ps_buffered -= skb_queue_len(&sdata->u.ap.ps.bc_buf);
+ 	ieee80211_purge_tx_queue(&local->hw, &sdata->u.ap.ps.bc_buf);
+ 
++	synchronize_net();
+ 	ieee80211_link_copy_chanctx_to_vlans(link, true);
+ 	ieee80211_link_release_channel(link);
+ 
