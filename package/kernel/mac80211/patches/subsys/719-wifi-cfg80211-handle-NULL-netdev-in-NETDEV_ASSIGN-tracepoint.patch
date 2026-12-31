@@ -1,0 +1,49 @@
+From: Taiqi Ding <yinshibai114@gmail.com>
+Date: Sun, 27 Dec 2026 17:30:56 +0800
+Subject: [PATCH] wifi: cfg80211: handle NULL netdev in NETDEV_ASSIGN tracepoint
+
+Commit 9c4f83092775 ("wifi: cfg80211: pass net_device to
+.set_monitor_channel") added a net_device parameter and NETDEV_ASSIGN
+to TRACE_EVENT(rdev_set_monitor_channel).
+
+However, nl80211_set_wiphy() calls __nl80211_set_channel() with a NULL
+net_device when configuring a monitor channel by wiphy index only,
+leading to cfg80211_set_monitor_channel() invoking
+trace_rdev_set_monitor_channel() with netdev == NULL. NETDEV_ASSIGN
+unconditionally dereferences netdev->name and netdev->ifindex, causing
+a NULL-pointer dereference whenever the tracepoint is enabled.
+
+Guard NETDEV_ASSIGN and clear name and ifindex if NULL.
+
+Upstream commit 545a4d18bfbe.
+
+Fixes: 9c4f83092775 ("wifi: cfg80211: pass net_device to .set_monitor_channel")
+Reported-by: syzbot+67f1c9765dc89db0c95a@syzkaller.appspotmail.com
+Closes: https://lore.kernel.org/all/05ddf2a3-695e-4a13-8959-83ef0e0502b4@mail.kernel.org/T/
+Signed-off-by: Taiqi Ding <yinshibai114@gmail.com>
+Link: https://patch.msgid.link/179836385615.17524.3116646410491516630@gmail.com
+[drop ERR_PTR part]
+Signed-off-by: Johannes Berg <johannes.berg@intel.com>
+---
+--- a/net/wireless/trace.h
++++ b/net/wireless/trace.h
+@@ -39,10 +39,15 @@
+ 
+ #define NETDEV_ENTRY	__array(char, name, IFNAMSIZ) \
+ 			__field(int, ifindex)
+-#define NETDEV_ASSIGN					       \
+-	do {						       \
+-		memcpy(__entry->name, netdev->name, IFNAMSIZ); \
+-		(__entry->ifindex) = (netdev->ifindex);	       \
++#define NETDEV_ASSIGN						\
++	do {							\
++		if (netdev) {					\
++			memcpy(__entry->name, netdev->name, IFNAMSIZ); \
++			(__entry->ifindex) = (netdev->ifindex);	\
++		} else {					\
++			memset(__entry->name, 0, IFNAMSIZ);	\
++			(__entry->ifindex) = 0;			\
++		}						\
+ 	} while (0)
+ #define NETDEV_PR_FMT	"netdev:%s(%d)"
+ #define NETDEV_PR_ARG	__entry->name, __entry->ifindex
