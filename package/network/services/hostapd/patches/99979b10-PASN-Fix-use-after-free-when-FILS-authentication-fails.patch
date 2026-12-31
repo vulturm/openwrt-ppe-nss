@@ -1,0 +1,42 @@
+From: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Date: Mon, 28 Dec 2026 01:07:35 +0200
+Subject: [PATCH] PASN: Fix use-after-free when FILS authentication fails
+
+pasn_fils_auth_resp() removes the STA entry if the RADIUS server rejects
+ERP or if PASN cannot be completed for another reason. That frees the
+EAPOL state machine, but ieee802_1x_receive_auth() still called
+eapol_auth_step() for it after that. That function only registers a
+timeout, so the state machine was used after having been freed when the
+timeout was processed.
+
+Register the timeout before completing FILS authentication or PASN.
+Freeing the state machine cancels it.
+
+Upstream commit 9416e3f5bfb0.
+
+Fixes: 62edb79a0c33 ("AP: Support PASN with FILS key derivation")
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Andrei-Alexandru Bleortu <me@andrei-z.com>
+---
+--- a/src/ap/ieee802_1x.c
++++ b/src/ap/ieee802_1x.c
+@@ -2292,6 +2292,10 @@ ieee802_1x_receive_auth(struct radius_msg *msg, struct radius_msg *req,
+ 	if (override_eapReq)
+ 		sm->eap_if->aaaEapReq = false;
+ 
++	/* This needs to be before ieee802_11_finish_fils_auth() since that can
++	 * free the STA entry and sm, which cancels the step. */
++	eapol_auth_step(sm);
++
+ #ifdef CONFIG_FILS
+ #ifdef NEED_AP_MLME
+ 	if (sta->flags &
+@@ -2306,8 +2310,6 @@ ieee802_1x_receive_auth(struct radius_msg *msg, struct radius_msg *req,
+ #endif /* NEED_AP_MLME */
+ #endif /* CONFIG_FILS */
+ 
+-	eapol_auth_step(sm);
+-
+ 	return RADIUS_RX_QUEUED;
+ }
+ #endif /* CONFIG_NO_RADIUS */

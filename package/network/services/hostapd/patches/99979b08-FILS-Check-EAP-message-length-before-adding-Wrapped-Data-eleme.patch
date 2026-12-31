@@ -1,0 +1,41 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Tue, 29 Dec 2026 01:45:22 +0200
+Subject: [PATCH] FILS: Check EAP message length before adding Wrapped Data element
+
+The EAP-Finish/Re-auth message from the authentication server was copied
+into the FILS Wrapped Data element without verifying that it fits there.
+A message longer than 254 octets would result in an incorrect Length
+field value and a long enough message would not fit into the allocated
+buffer which would result in the hostapd process being terminated in the
+wpabuf overflow check. This would require the authentication server (or
+the home server behind it) to send unexpectedly long messages, so this
+cannot be triggered by a station.
+
+Reject the authentication if the message does not fit into the element.
+
+This was found through code review.
+
+Upstream commit 74de2b74dc9e.
+
+Fixes: c4fd6d8aa85b ("FILS: Process FILS Authentication frame (AP)")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -4697,6 +4697,15 @@ prepare_auth_resp_fils(struct hostapd_data *hapd,
+ 
+ 	/* Wrapped Data */
+ 	if (!pmksa && erp_resp) {
++		if (wpabuf_len(erp_resp) > 254) {
++			wpa_printf(MSG_INFO,
++				   "FILS: Too long EAP message from authentication server (%zu octets)",
++				   wpabuf_len(erp_resp));
++			*resp = WLAN_STATUS_UNSPECIFIED_FAILURE;
++			wpabuf_free(data);
++			data = NULL;
++			goto fail;
++		}
+ 		wpabuf_put_u8(data, WLAN_EID_EXTENSION); /* Element ID */
+ 		wpabuf_put_u8(data, 1 + wpabuf_len(erp_resp)); /* Length */
+ 		/* Element ID Extension */

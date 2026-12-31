@@ -1,0 +1,38 @@
+From: Sai Pratyusha Magam <sai.magam@oss.qualcomm.com>
+Date: Thu, 10 Dec 2026 16:39:18 +0530
+Subject: [PATCH] PASN: Set comeback pointer to NULL for zero-length cookies
+
+The Comeback Info field in the PASN Parameters element allows the Cookie
+Length subfield to be set to 0, indicating that no Cookie subfield is
+present. When parsing such an element, the current implementation stores
+the current buffer position in pasn_params->comeback even when the
+cookie length is zero. This leaves callers with a non-NULL comeback
+pointer despite the absence of a comeback cookie.
+
+Treat a zero-length cookie as absent and set pasn_params->comeback to
+NULL to avoid ambiguity for callers that use the presence of the
+comeback pointer to determine whether a comeback cookie was included.
+
+Upstream commit 46b02cb3504f.
+
+Signed-off-by: Sai Pratyusha Magam <sai.magam@oss.qualcomm.com>
+---
+--- a/src/common/wpa_common.c
++++ b/src/common/wpa_common.c
+@@ -5072,9 +5072,13 @@ int wpa_pasn_parse_parameter_ie(const u8 *data, u8 len, bool from_ap,
+ 
+ 		pasn_params->comeback_len = *pos++;
+ 		len--;
+-		pasn_params->comeback = pos;
+-		len -=  pasn_params->comeback_len;
+-		pos += pasn_params->comeback_len;
++		if (pasn_params->comeback_len) {
++			pasn_params->comeback = pos;
++			len -=  pasn_params->comeback_len;
++			pos += pasn_params->comeback_len;
++		} else {
++			pasn_params->comeback = NULL;
++		}
+ 	}
+ 
+ 	if (params->control & WPA_PASN_CTRL_GROUP_AND_KEY_PRESENT) {

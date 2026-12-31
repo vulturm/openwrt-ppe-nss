@@ -1,0 +1,27 @@
+From: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Date: Mon, 28 Dec 2026 01:07:36 +0200
+Subject: [PATCH] FILS: Do not derive the PMK from an empty rMSK
+
+An empty rMSK is not a secret. The callers are not expected to use one,
+but check this also in fils_rmsk_to_pmk() so that a missing key cannot
+result in a PMK that is known to others.
+
+Upstream commit b9d5997f2274.
+
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Andrei-Alexandru Bleortu <me@andrei-z.com>
+---
+--- a/src/common/wpa_common.c
++++ b/src/common/wpa_common.c
+@@ -861,6 +861,11 @@ int fils_rmsk_to_pmk(int akmp, const u8 *rmsk, size_t rmsk_len,
+ 	size_t num_elem;
+ 	int res;
+ 
++	if (!rmsk || !rmsk_len) {
++		wpa_printf(MSG_DEBUG, "FILS: No rMSK available");
++		return -1;
++	}
++
+ 	/* PMK = HMAC-Hash(SNonce || ANonce, rMSK [ || DHss ]) */
+ 	wpa_printf(MSG_DEBUG, "FILS: rMSK to PMK derivation");
+ 

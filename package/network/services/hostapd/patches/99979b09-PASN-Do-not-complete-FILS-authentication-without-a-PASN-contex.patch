@@ -1,0 +1,46 @@
+From: Andrei-Alexandru Bleortu <me@andrei-z.com>
+Date: Mon, 28 Dec 2026 03:48:51 +0200
+Subject: [PATCH] PASN: Do not complete FILS authentication without a PASN context
+
+The PASN context is removed if the STA reports a failure in the third
+PASN frame. If the RADIUS server had not yet replied, the reply was
+still processed and an Access-Accept resulted in a NULL pointer
+dereference.
+
+Clear the pending flag when removing the context. Remove the context
+also when the STA starts another authentication while the reply is
+pending, since the first RADIUS message for that was otherwise processed
+as the result of PASN and the STA entry was removed.
+
+Upstream commit 87e1dcf47582.
+
+Fixes: 62edb79a0c33 ("AP: Support PASN with FILS key derivation")
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Andrei-Alexandru Bleortu <me@andrei-z.com>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -6347,6 +6347,11 @@ static void handle_auth(struct hostapd_data *hapd,
+ 	sta = ap_get_sta(hapd, sa);
+ 	if (sta) {
+ 		sta->flags &= ~WLAN_STA_PENDING_FILS_ERP;
++#ifdef CONFIG_PASN
++		if (auth_alg != WLAN_AUTH_PASN &&
++		    (sta->flags & WLAN_STA_PENDING_PASN_FILS_ERP))
++			ap_free_sta_pasn(hapd, sta);
++#endif /* CONFIG_PASN */
+ 		sta->ft_over_ds = 0;
+ 		if ((fc & WLAN_FC_RETRY) &&
+ 		    sta->last_seq_ctrl != WLAN_INVALID_MGMT_SEQ &&
+--- a/src/ap/sta_info.c
++++ b/src/ap/sta_info.c
+@@ -243,6 +243,9 @@ void ap_sta_ip6addr_del(struct hostapd_data *hapd, struct sta_info *sta)
+ 
+ void ap_free_sta_pasn(struct hostapd_data *hapd, struct sta_info *sta)
+ {
++	/* A pending RADIUS reply cannot be used without the PASN context */
++	sta->flags &= ~WLAN_STA_PENDING_PASN_FILS_ERP;
++
+ 	if (sta->pasn) {
+ 		wpa_printf(MSG_DEBUG, "PASN: Free PASN context: " MACSTR,
+ 			   MAC2STR(sta->addr));

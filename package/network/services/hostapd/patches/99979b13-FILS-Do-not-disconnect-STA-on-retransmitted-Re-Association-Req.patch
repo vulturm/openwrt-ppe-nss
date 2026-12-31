@@ -1,0 +1,31 @@
+From: Jouni Malinen <j@w1.fi>
+Date: Wed, 30 Dec 2026 02:44:17 +0200
+Subject: [PATCH] FILS: Do not disconnect STA on retransmitted (Re)Association Request
+
+If the STA retransmits the (Re)Association Request frame before the TX
+status of the first response has been processed, two response frames are
+sent. The TK was configured when the first one was acknowledged and the
+attempt to do so again for the second one was handled as an error that
+resulted in the STA being disconnected. Skip the TK configuration if the
+TK is already in use.
+
+Upstream commit 56ceb61b937f.
+
+Fixes: 2f1357fb62da ("FILS: Accept another (Re)Association Request frame during an association")
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Jouni Malinen <j@w1.fi>
+---
+--- a/src/ap/ieee802_11.c
++++ b/src/ap/ieee802_11.c
+@@ -11794,7 +11794,10 @@ skip_update:
+ 
+ #ifdef CONFIG_FILS
+ 	if (fils_auth) {
+-		if (fils_set_tk(sta->wpa_sm) < 0) {
++		/* The TK is already in use if the STA retransmitted the
++		 * (Re)Association Request frame. */
++		if (!wpa_auth_sta_fils_tk_already_set(sta->wpa_sm) &&
++		    fils_set_tk(sta->wpa_sm) < 0) {
+ 			wpa_printf(MSG_DEBUG, "FILS: TK configuration failed");
+ 			ap_sta_disconnect(hapd, sta, sta->addr,
+ 					  WLAN_REASON_UNSPECIFIED);
