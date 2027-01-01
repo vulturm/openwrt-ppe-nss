@@ -1,0 +1,39 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] adb: write the public key as little-endian
+
+The device reads the key as an array of little-endian words. Written in
+the order of a big-endian host it matches no signature, so the device
+asks for approval on every connection.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/adb/adb_auth_host.c
++++ b/adb/adb_auth_host.c
+@@ -39,6 +39,7 @@
+ 
+ #include <cutils/list.h>
+ 
++#include <endian.h>
+ #include <mbedtls/rsa.h>
+ #include <mbedtls/base64.h>
+ #include <mbedtls/entropy.h>
+@@ -173,6 +174,8 @@ static int write_public_keyfile(mbedtls_
+     char path[PATH_MAX], info[MAX_PAYLOAD];
+     uint8_t *encoded = NULL;
+     size_t encoded_length;
++    uint32_t *words = (uint32_t *)&pkey;
++    size_t i;
+     int ret = 0;
+ 
+     if (snprintf(path, sizeof(path), "%s.pub", private_key_path) >=
+@@ -186,6 +189,10 @@ static int write_public_keyfile(mbedtls_
+         return 0;
+     }
+ 
++    /* The device reads the file as a little-endian RSAPublicKey. */
++    for (i = 0; i < sizeof(pkey) / sizeof(*words); i++)
++        words[i] = htole32(words[i]);
++
+     outfile = fopen(path, "w");
+     if (!outfile) {
+         D("Failed to open '%s'\n", path);
