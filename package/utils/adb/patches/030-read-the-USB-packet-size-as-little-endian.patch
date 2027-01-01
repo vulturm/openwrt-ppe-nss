@@ -1,0 +1,20 @@
+From: Mihai Vultur <xanto@egaming.ro>
+Subject: [PATCH] adb: read the USB packet size as little-endian
+
+USB descriptors are little-endian. On a big-endian host the wrong size
+ends transfers with an empty packet in the wrong places, and the device
+stays offline.
+
+Signed-off-by: Mihai Vultur <xanto@egaming.ro>
+---
+--- a/adb/usb_linux.c
++++ b/adb/usb_linux.c
+@@ -270,7 +270,7 @@ static void find_usb_device(const char *
+                         }
+                             /* aproto 01 needs 0 termination */
+                         if(interface->bInterfaceProtocol == 0x01) {
+-                            zero_mask = ep1->wMaxPacketSize - 1;
++                            zero_mask = __le16_to_cpu(ep1->wMaxPacketSize) - 1;
+                         }
+ 
+                             // we have a match.  now we just need to figure out which is in and which is out.
